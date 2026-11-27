@@ -8,8 +8,9 @@ import { ucRequestAPI, prepareFormDataForApi } from '@/services/apiService';
 import { GlobalLoader } from '@/components/ui/global-loader';
 import { ErrorModal } from '../../components/ErrorModal';
 import { parseFrappeError } from '../../utils/errorUtils';
+import { checkUcPeriod } from '@/utils/ucPeriod';
 import {
-    UC_TYPES, GroupCard, UCProjectDetails, UCSanctionDetails, UCAttachmentRows, labelCls, inputCls,
+    UC_TYPES, GroupCard, UCProjectDetails, UCSanctionDetails, UCAttachmentRows, UCPeriodFields, labelCls, inputCls,
     type FundSanctionOption, type UCAttachmentRow,
 } from '@/components/UCRequestShared';
 
@@ -132,6 +133,11 @@ const UCRequestForm: React.FC = () => {
             alert('Please select the UC Type before submitting.');
             return;
         }
+        const period = checkUcPeriod(formData, formData);
+        if (period.errors.length) {
+            alert(`Please fix the UC period before submitting:\n\n• ${period.errors.join('\n• ')}`);
+            return;
+        }
         setIsSubmitting(true);
         try {
             const docname = await saveDraft();
@@ -232,6 +238,9 @@ const UCRequestForm: React.FC = () => {
                                     </p>
                                 )}
                             </div>
+                        </div>
+                        <div className="mt-5 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+                            <UCPeriodFields data={formData} onChange={(v) => setFormData(prev => ({ ...prev, ...v }))} />
                         </div>
                     </GroupCard>
 

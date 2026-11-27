@@ -21,6 +21,7 @@ import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButto
 import ViewProjectButton from '@/components/ViewProjectButton';
 import { UCLedgerCard } from '@/components/UCLedger';
 import { UCDocumentsCard } from '@/components/UCDocumentsCard';
+import { ucPeriodLabel } from '@/utils/ucPeriod';
 import { ActivityLog } from '@/components/ActivityLog';
 import { P11PrintModal } from '@/components/P11PrintModal';
 import { PrintBundleModal } from '@/components/PrintBundleModal';
@@ -386,6 +387,10 @@ const UCRequestDetails: React.FC = () => {
                                 <div>
                                     <p className={labelCls}>UC Type</p>
                                     <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{formData.uc_type || '—'}</p>
+                                </div>
+                                <div className="md:col-span-2">
+                                    <p className={labelCls}>UC Period</p>
+                                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{ucPeriodLabel(formData) || '—'}</p>
                                 </div>
                             </div>
                             <div className="mt-5">

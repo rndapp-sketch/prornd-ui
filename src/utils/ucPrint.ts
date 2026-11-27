@@ -2,6 +2,7 @@ import ucTemplateRaw from "@/pages/printformat/uc_request_format.html?raw";
 import { withFrappeBase } from "@/utils/frappeUrl";
 import { buildActivityLog } from "@/utils/loanRequestPrint";
 import { ToWords } from "to-words";
+import { ucPeriodLabel } from "@/utils/ucPeriod";
 
 const ucTemplate = withFrappeBase(ucTemplateRaw);
 const toWords = new ToWords({ localeCode: "en-IN", converterOptions: { ignoreDecimal: false } });
@@ -122,6 +123,7 @@ export function generateUcHtml(
         .replace("{{END_DATE}}",               fmtDate(data.prj_end_date))
         .replace("{{APPLICANT_NAME}}",         orDash(data.pi_name || data.principal_investigator_name))
         .replace("{{UC_TYPE}}",                orDash(data.uc_type))
+        .replace("{{UC_PERIOD}}",              orDash(ucPeriodLabel(data)))
         .replace("{{SANCTION_AMOUNT}}",        fmtRupee(data.total_sanction_amount))
         .replace("{{AMOUNT_IN_WORDS}}",        amountInWords(data.total_sanction_amount))
         .replace("{{DOCUMENTS_TABLE}}",        buildDocumentsTable(data))

@@ -3,6 +3,13 @@ import { getFileUrl } from "@/utils/fileUtils";
 import { cn } from '@/lib/utils';
 import { PaperclipIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { DepartmentName } from '@/components/DepartmentName';
+import { DateInputDMY } from '@/components/ui/date-input-dmy';
+import { financialYearsSince, financialYearOf } from '@/services/ucLedger';
+import { UC_PERIOD_KINDS, UC_PERIOD_KIND_LABELS, checkUcPeriod, fyOf, fyRange, type UCPeriodKind } from '@/utils/ucPeriod';
+
+// Agency formats come as Word / Excel files, so those are accepted alongside PDF and images.
+// "Print Form + Documents" merges only PDFs and images; other files are listed on its last page.
+export const UC_UPLOAD_ACCEPT = '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx';
 
 export const UC_TYPES = ['Revised UC', 'Intermediate UC', 'Final UC', 'Audited UC'];
 
@@ -59,11 +66,11 @@ export const FileField = ({
         )}
         <input
             type="file"
-            accept="application/pdf,image/png,image/jpeg"
+            accept={UC_UPLOAD_ACCEPT}
             className="w-full text-sm border border-zinc-300 dark:border-zinc-600 rounded-lg px-2 py-1.5 bg-white dark:bg-zinc-900"
             onChange={(e) => onChange(e.target.files?.[0] || null)}
         />
-        <p className="text-[11px] text-zinc-400">PDF, PNG or JPEG — these are included when R&amp;D prints the request.</p>
+        <p className="text-[11px] text-zinc-400">PDF, image, Word (.doc, .docx) or Excel (.xls, .xlsx). PDFs and images are included when R&amp;D prints the request.</p>
     </div>
 );
 
@@ -118,6 +125,91 @@ const fmtAmount = (v: any) => `₹ ${(Number(v) || 0).toLocaleString('en-IN')}`;
  * Sanctioned letter no./date and total sanctioned amount — prefilled from the
  * project's Fund Sanction, editable while `onChange` is given.
  */
+type UCPeriodValue = { uc_period_kind?: string | null; uc_period_from?: string | null; uc_period_to?: string | null };
+
+/**
+ * The period the UC covers: a financial year, since the project started, or a custom
+ * from–to range. A financial year fills both dates; "since inception" fixes the start
+ * at the project start date.
+ */
+export const UCPeriodFields = ({ data, onChange }: {
+    data: UCPeriodValue & { prj_start_date?: string | null; prj_end_date?: string | null };
+    onChange: (values: UCPeriodValue) => void;
+}) => {
+    const kind = (data.uc_period_kind || '') as UCPeriodKind | '';
+    const years = financialYearsSince(data.prj_start_date);
+    const fy = fyOf(data.uc_period_from, data.uc_period_to);
+    const { errors, warnings } = checkUcPeriod(data, data);
+    const shownErrors = kind ? errors.filter((e) => !e.startsWith('Select')) : [];
+
+    const setKind = (next: UCPeriodKind | '') => {
+        if (next === 'Financial year') {
+            const r = fyRange(fy || financialYearOf(new Date()));
+            onChange({ uc_period_kind: next, uc_period_from: r.from, uc_period_to: r.to });
+        } else if (next === 'Since inception') {
+            onChange({ uc_period_kind: next, uc_period_from: data.prj_start_date || data.uc_period_from || null, uc_period_to: data.uc_period_to || null });
+        } else {
+            onChange({ uc_period_kind: next || null, uc_period_from: data.uc_period_from || null, uc_period_to: data.uc_period_to || null });
+        }
+    };
+
+    return (
+        <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label className={labelCls}>UC Period <span className="text-red-500">*</span></label>
+                    <select value={kind} onChange={(e) => setKind(e.target.value as UCPeriodKind | '')} className={inputCls}>
+                        <option value="">Select…</option>
+                        {UC_PERIOD_KINDS.map((k) => <option key={k} value={k}>{UC_PERIOD_KIND_LABELS[k]}</option>)}
+                    </select>
+                </div>
+                {kind === 'Financial year' && (
+                    <div>
+                        <label className={labelCls}>Financial Year</label>
+                        <select
+                            value={fy}
+                            onChange={(e) => { const r = fyRange(e.target.value); onChange({ uc_period_from: r.from, uc_period_to: r.to }); }}
+                            className={inputCls}
+                        >
+                            {!fy && <option value="">Select…</option>}
+                            {years.map((y) => <option key={y} value={y}>FY {y}</option>)}
+                        </select>
+                    </div>
+                )}
+                {kind && kind !== 'Financial year' && (
+                    <>
+                        <div>
+                            <label className={labelCls}>From <span className="text-red-500">*</span></label>
+                            <DateInputDMY
+                                value={data.uc_period_from || ''}
+                                onChange={(iso) => onChange({ uc_period_from: iso || null })}
+                                disabled={kind === 'Since inception' && !!data.prj_start_date}
+                                className={inputCls}
+                            />
+                            {kind === 'Since inception' && data.prj_start_date && (
+                                <p className="mt-1 text-[11px] text-zinc-400">The project start date.</p>
+                            )}
+                        </div>
+                        <div>
+                            <label className={labelCls}>To <span className="text-red-500">*</span></label>
+                            <DateInputDMY
+                                value={data.uc_period_to || ''}
+                                onChange={(iso) => onChange({ uc_period_to: iso || null })}
+                                className={inputCls}
+                            />
+                        </div>
+                    </>
+                )}
+            </div>
+            {kind === 'Financial year' && fy && (
+                <p className="text-[11px] text-zinc-500">Covers 1 April {fy.slice(0, 4)} – 31 March {fy.slice(5)}.</p>
+            )}
+            {shownErrors.map((e) => <p key={e} className="text-[11px] text-red-600">{e}</p>)}
+            {warnings.map((w) => <p key={w} className="text-[11px] text-amber-600 dark:text-amber-400">{w}</p>)}
+        </div>
+    );
+};
+
 export const UCSanctionDetails = ({
     data, sanctions = [], onChange,
 }: {
@@ -299,7 +391,7 @@ export const UCAttachmentRows = ({
                                     {editable && (
                                         <input
                                             type="file"
-                                            accept="application/pdf,image/png,image/jpeg"
+                                            accept={UC_UPLOAD_ACCEPT}
                                             className="mt-1 w-full text-xs"
                                             onChange={(e) => {
                                                 const file = e.target.files?.[0];
@@ -335,7 +427,7 @@ export const UCAttachmentRows = ({
                         <PlusIcon className="w-4 h-4" /> Add Row
                     </button>
                     <p className="text-[11px] text-zinc-400">
-                        PDF, PNG or JPEG — included when R&amp;D prints the request. Rows without a file are not saved.
+                        PDF, image, Word (.doc, .docx) or Excel (.xls, .xlsx). Upload the agency's UC format as the file the agency publishes. PDFs and images are included when R&amp;D prints the request. Rows without a file are not saved.
                     </p>
                 </div>
             )}
