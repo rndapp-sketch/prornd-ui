@@ -2,13 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useFrappePostCall, useFrappeAuth } from 'frappe-react-sdk';
 import { cn } from '@/lib/utils';
-import { Save, Send, FolderIcon, FileCheck2, PaperclipIcon, MessageSquareIcon } from 'lucide-react';
+import { Save, Send, FolderIcon, FileCheck2, PaperclipIcon, MessageSquareIcon, LandmarkIcon } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ucRequestAPI, prepareFormDataForApi } from '@/services/apiService';
 import { GlobalLoader } from '@/components/ui/global-loader';
 import { ErrorModal } from '../../components/ErrorModal';
 import { parseFrappeError } from '../../utils/errorUtils';
-import { UC_TYPES, GroupCard, FileField, UCProjectDetails, labelCls, inputCls } from '@/components/UCRequestShared';
+import {
+    UC_TYPES, GroupCard, UCProjectDetails, UCSanctionDetails, UCAttachmentRows, labelCls, inputCls,
+    type FundSanctionOption, type UCAttachmentRow,
+} from '@/components/UCRequestShared';
 
 const FrappeButton = ({
     children, onClick, disabled, className,
@@ -41,6 +44,7 @@ const UCRequestForm: React.FC = () => {
     const projectParam = searchParams.get('project') || '';
 
     const [formData, setFormData] = useState<Record<string, any>>({});
+    const [sanctions, setSanctions] = useState<FundSanctionOption[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
@@ -61,6 +65,11 @@ const UCRequestForm: React.FC = () => {
                 if (editDocName) {
                     const doc = await fetchDocument({ doctype: 'UC Request', name: editDocName });
                     setFormData(doc?.message || {});
+                    // Only the sanction list — the saved values stay as entered
+                    if (doc?.message?.project_id) {
+                        const res = await fetchProjectDetails({ project: doc.message.project_id });
+                        setSanctions(res?.message?.sanctions || []);
+                    }
                     return;
                 }
                 if (!projectParam) {
@@ -77,7 +86,12 @@ const UCRequestForm: React.FC = () => {
                     const user = await fetchDocument({ doctype: 'User', name: currentUser });
                     applicantName = user?.message?.full_name || '';
                 } catch { /* ignore */ }
-                setFormData({ ...res.message.data, pi_name: applicantName });
+                setSanctions(res.message.sanctions || []);
+                setFormData({
+                    ...res.message.data,
+                    pi_name: applicantName,
+                    uc_attachments: [{ _key: 'first', document_type: 'Previous UC', description: '', attachment: null }],
+                });
             } catch (err) {
                 setLoadError(parseFrappeError(err));
             } finally {
@@ -179,9 +193,18 @@ const UCRequestForm: React.FC = () => {
                         <UCProjectDetails data={formData} />
                     </GroupCard>
 
-                    {/* GROUP B — UC details */}
-                    <GroupCard icon={FileCheck2} label="Utilization Certificate" badge="B">
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* GROUP B — Sanction details (prefilled from the project's sanction, editable) */}
+                    <GroupCard icon={LandmarkIcon} label="Sanction Details" badge="B">
+                        <UCSanctionDetails
+                            data={formData}
+                            sanctions={sanctions}
+                            onChange={(values) => setFormData(prev => ({ ...prev, ...values }))}
+                        />
+                    </GroupCard>
+
+                    {/* GROUP C — UC details */}
+                    <GroupCard icon={FileCheck2} label="Utilization Certificate" badge="C">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <label className={labelCls}>Name of the Applicant</label>
                                 <input
@@ -201,39 +224,27 @@ const UCRequestForm: React.FC = () => {
                                     <option value="">Select…</option>
                                     {UC_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                                 </select>
-                                {formData.uc_type === 'Audited UC' && (
+                                {formData.uc_type && (
                                     <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-                                        Audited UCs are sent to the Registrar for offline verification before Dean approval.
+                                        {formData.uc_type === 'Audited UC'
+                                            ? 'After Dean approval, Audited UCs go offline for CA audit and to the Registrar for signature.'
+                                            : 'After HoS approval, the UC goes offline to the Registrar and then the Dean for signature.'}
                                     </p>
                                 )}
                             </div>
-                            <div>
-                                <label className={labelCls}>Total Sanctioned Amount</label>
-                                <p className="px-3 py-2 text-sm font-bold text-[#D97757] bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 rounded-lg">
-                                    ₹ {(Number(formData.total_sanction_amount) || 0).toLocaleString('en-IN')}
-                                </p>
-                            </div>
                         </div>
                     </GroupCard>
 
-                    {/* GROUP C — Uploads */}
-                    <GroupCard icon={PaperclipIcon} label="File Upload" badge="C">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <FileField
-                                label="Upload Previous UC (if applicable)"
-                                value={formData.prev_uc}
-                                onChange={(f) => handleChange('prev_uc', f)}
-                            />
-                            <FileField
-                                label="Upload Format (if applicable)"
-                                value={formData.uc_format}
-                                onChange={(f) => handleChange('uc_format', f)}
-                            />
-                        </div>
+                    {/* GROUP D — Uploads */}
+                    <GroupCard icon={PaperclipIcon} label="File Upload" badge="D">
+                        <UCAttachmentRows
+                            rows={(formData.uc_attachments || []) as UCAttachmentRow[]}
+                            onChange={(rows) => handleChange('uc_attachments', rows)}
+                        />
                     </GroupCard>
 
-                    {/* GROUP D — Comment */}
-                    <GroupCard icon={MessageSquareIcon} label="Comment" badge="D">
+                    {/* GROUP E — Comment */}
+                    <GroupCard icon={MessageSquareIcon} label="Comment" badge="E">
                         <label className={labelCls}>Comment, If Any</label>
                         <textarea
                             value={formData.uc_comment_if_any || ''}

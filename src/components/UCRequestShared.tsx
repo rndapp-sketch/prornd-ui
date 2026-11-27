@@ -1,7 +1,7 @@
 import React from 'react';
 import { getFileUrl } from "@/utils/fileUtils";
 import { cn } from '@/lib/utils';
-import { PaperclipIcon } from 'lucide-react';
+import { PaperclipIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { DepartmentName } from '@/components/DepartmentName';
 
 export const UC_TYPES = ['Revised UC', 'Intermediate UC', 'Final UC', 'Audited UC'];
@@ -92,9 +92,253 @@ export const UCProjectDetails = ({ data }: { data: Record<string, any> }) => (
         />
         <InfoRow label="Funding Agency" value={data.funding_agency_name} />
         <InfoRow label="Research Scheme" value={data.funding_agency_scheme} />
-        <InfoRow label="Sanctioned Letter No." value={data.sanctioned_letter_no} />
-        <InfoRow label="Sanctioned Letter Date" value={fmtDate(data.sanctioned_letter_date)} />
         <InfoRow label="Project Start Date" value={fmtDate(data.prj_start_date)} />
         <InfoRow label="Project End Date" value={fmtDate(data.prj_end_date)} />
     </div>
 );
+
+export interface FundSanctionOption {
+    name: string | null;
+    sanctioned_letter_no?: string;
+    sanctioned_letter_date?: string;
+    total_sanctioned_amount?: number;
+}
+
+/** Values a Fund Sanction puts on the UC Request form. */
+export const sanctionToForm = (s: FundSanctionOption) => ({
+    fund_sanction: s.name,
+    sanctioned_letter_no: s.sanctioned_letter_no || '',
+    sanctioned_letter_date: s.sanctioned_letter_date || '',
+    total_sanction_amount: Number(s.total_sanctioned_amount) || 0,
+});
+
+const fmtAmount = (v: any) => `₹ ${(Number(v) || 0).toLocaleString('en-IN')}`;
+
+/**
+ * Sanctioned letter no./date and total sanctioned amount — prefilled from the
+ * project's Fund Sanction, editable while `onChange` is given.
+ */
+export const UCSanctionDetails = ({
+    data, sanctions = [], onChange,
+}: {
+    data: Record<string, any>;
+    sanctions?: FundSanctionOption[];
+    onChange?: (values: Record<string, any>) => void;
+}) => {
+    if (!onChange) {
+        return (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <InfoRow label="Sanctioned Letter No." value={data.sanctioned_letter_no} />
+                <InfoRow label="Sanctioned Letter Date" value={fmtDate(data.sanctioned_letter_date)} />
+                <InfoRow
+                    label="Total Sanctioned Amount"
+                    value={<span className="font-bold text-[#D97757]">{fmtAmount(data.total_sanction_amount)}</span>}
+                />
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-4">
+            {sanctions.length > 1 && (
+                <div className="md:w-1/2">
+                    <label className={labelCls}>Fetch from Sanction</label>
+                    <select
+                        value={data.fund_sanction || ''}
+                        onChange={(e) => {
+                            const picked = sanctions.find((s) => s.name === e.target.value);
+                            if (picked) onChange(sanctionToForm(picked));
+                        }}
+                        className={inputCls}
+                    >
+                        {!sanctions.some((s) => s.name === data.fund_sanction) && <option value="">Select…</option>}
+                        {sanctions.map((s) => (
+                            <option key={s.name ?? ''} value={s.name ?? ''}>
+                                {s.sanctioned_letter_no || s.name} — {fmtAmount(s.total_sanctioned_amount)}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label className={labelCls}>Sanctioned Letter No.</label>
+                    <input
+                        type="text"
+                        value={data.sanctioned_letter_no || ''}
+                        onChange={(e) => onChange({ sanctioned_letter_no: e.target.value })}
+                        className={inputCls}
+                    />
+                </div>
+                <div>
+                    <label className={labelCls}>Sanctioned Letter Date</label>
+                    <input
+                        type="date"
+                        value={data.sanctioned_letter_date || ''}
+                        onChange={(e) => onChange({ sanctioned_letter_date: e.target.value })}
+                        className={inputCls}
+                    />
+                </div>
+                <div>
+                    <label className={labelCls}>Total Sanctioned Amount (₹)</label>
+                    <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={data.total_sanction_amount ?? ''}
+                        onChange={(e) => onChange({ total_sanction_amount: e.target.value === '' ? 0 : Number(e.target.value) })}
+                        className={inputCls}
+                    />
+                </div>
+            </div>
+            <p className="text-[11px] text-zinc-400">
+                {sanctions.length
+                    ? "Fetched from the project's Sanction Details — correct them here if needed."
+                    : 'No Sanction Details found for this project — please enter them.'}
+            </p>
+        </div>
+    );
+};
+
+export const UC_DOCUMENT_TYPES = ['Previous UC', 'UC Format', 'Other'];
+
+export interface UCAttachmentRow {
+    name?: string;
+    _key?: string;
+    document_type?: string;
+    description?: string;
+    attachment?: string | File | null;
+}
+
+const rowKey = (row: UCAttachmentRow, idx: number) => row.name || row._key || String(idx);
+const newRow = (): UCAttachmentRow => ({
+    _key: Math.random().toString(36).slice(2),
+    document_type: 'Previous UC',
+    description: '',
+    attachment: null,
+});
+
+const FileLinkInline = ({ url }: { url: string }) => (
+    <a
+        href={getFileUrl(url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D97757] hover:underline max-w-full"
+    >
+        <PaperclipIcon className="w-3.5 h-3.5 shrink-0" />
+        <span className="truncate">{decodeURIComponent(url.split('/').pop() || 'File')}</span>
+    </a>
+);
+
+/** Documents table of a UC Request: add/remove rows while `onChange` is given. */
+export const UCAttachmentRows = ({
+    rows, onChange,
+}: {
+    rows: UCAttachmentRow[];
+    onChange?: (rows: UCAttachmentRow[]) => void;
+}) => {
+    const editable = !!onChange;
+    const update = (idx: number, patch: Partial<UCAttachmentRow>) =>
+        onChange?.(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+
+    if (!editable && rows.length === 0) {
+        return <p className="text-sm text-zinc-400 dark:text-zinc-500 italic">No documents uploaded.</p>;
+    }
+
+    const th = "px-3 py-2 text-left text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider";
+    return (
+        <div className="space-y-3">
+            <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-700 rounded-lg">
+                <table className="w-full text-sm">
+                    <thead className="bg-zinc-50 dark:bg-zinc-800/50">
+                        <tr>
+                            <th className={cn(th, 'w-10')}>#</th>
+                            <th className={cn(th, 'w-44')}>Document Type</th>
+                            <th className={th}>Description</th>
+                            <th className={th}>File</th>
+                            {editable && <th className="w-12" />}
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-200 dark:divide-zinc-700">
+                        {rows.length === 0 && (
+                            <tr>
+                                <td colSpan={5} className="px-3 py-4 text-center text-sm text-zinc-400 italic">
+                                    No documents added yet.
+                                </td>
+                            </tr>
+                        )}
+                        {rows.map((row, idx) => (
+                            <tr key={rowKey(row, idx)}>
+                                <td className="px-3 py-2 text-zinc-500">{idx + 1}</td>
+                                <td className="px-3 py-2">
+                                    {editable ? (
+                                        <select
+                                            value={row.document_type || 'Other'}
+                                            onChange={(e) => update(idx, { document_type: e.target.value })}
+                                            className={inputCls}
+                                        >
+                                            {UC_DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                                        </select>
+                                    ) : (row.document_type || 'Other')}
+                                </td>
+                                <td className="px-3 py-2">
+                                    {editable ? (
+                                        <input
+                                            type="text"
+                                            value={row.description || ''}
+                                            onChange={(e) => update(idx, { description: e.target.value })}
+                                            placeholder="e.g. UC for FY 2025-26"
+                                            className={inputCls}
+                                        />
+                                    ) : (row.description || <span className="text-zinc-400">—</span>)}
+                                </td>
+                                <td className="px-3 py-2 max-w-[260px]">
+                                    {typeof row.attachment === 'string' && row.attachment && (
+                                        <FileLinkInline url={row.attachment} />
+                                    )}
+                                    {editable && (
+                                        <input
+                                            type="file"
+                                            accept="application/pdf,image/png,image/jpeg"
+                                            className="mt-1 w-full text-xs"
+                                            onChange={(e) => {
+                                                const file = e.target.files?.[0];
+                                                if (file) update(idx, { attachment: file });
+                                            }}
+                                        />
+                                    )}
+                                </td>
+                                {editable && (
+                                    <td className="px-2 py-2 text-center">
+                                        <button
+                                            type="button"
+                                            onClick={() => onChange?.(rows.filter((_, i) => i !== idx))}
+                                            className="p-1.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
+                                            aria-label={`Remove row ${idx + 1}`}
+                                        >
+                                            <Trash2Icon className="w-4 h-4" />
+                                        </button>
+                                    </td>
+                                )}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            {editable && (
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <button
+                        type="button"
+                        onClick={() => onChange?.([...rows, newRow()])}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-300 hover:border-[#D97757] hover:text-[#D97757]"
+                    >
+                        <PlusIcon className="w-4 h-4" /> Add Row
+                    </button>
+                    <p className="text-[11px] text-zinc-400">
+                        PDF, PNG or JPEG — included when R&amp;D prints the request. Rows without a file are not saved.
+                    </p>
+                </div>
+            )}
+        </div>
+    );
+};
