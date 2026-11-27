@@ -103,6 +103,7 @@ import LoanRequestDetails from './pages/application/LoanRequestDetails.tsx';
 import LoanSettlementDetails from './pages/application/LoanSettlementDetails.tsx';
 import UCRequestForm from './pages/application/UCRequestForm.tsx';
 import UCRequestDetails from './pages/application/UCRequestDetails.tsx';
+import UCFormatLibrary from './pages/application/UCFormatLibrary.tsx';
 import { UC_REQUEST_ENABLED } from './config/features';
 import MiscellaneousCommit from './pages/application/MiscellaneousCommit.tsx';
 import MiscellaneousCommitForm from './pages/application/MiscellaneousCommitForm.tsx';
@@ -814,6 +815,14 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User">
                             <UCRequestDetails />
+                        </AuthRouteWrapper>
+                    )
+                },
+                {
+                    path: "uc-format-library",
+                    element: (
+                        <AuthRouteWrapper allowedRole="staff, RnD">
+                            <UCFormatLibrary />
                         </AuthRouteWrapper>
                     )
                 },

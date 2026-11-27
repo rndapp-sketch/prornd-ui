@@ -20,6 +20,7 @@ import {
 import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButton';
 import ViewProjectButton from '@/components/ViewProjectButton';
 import { UCLedgerCard } from '@/components/UCLedger';
+import { UCDocumentsCard } from '@/components/UCDocumentsCard';
 import { ActivityLog } from '@/components/ActivityLog';
 import { P11PrintModal } from '@/components/P11PrintModal';
 import { PrintBundleModal } from '@/components/PrintBundleModal';
@@ -411,7 +412,16 @@ const UCRequestDetails: React.FC = () => {
                         </GroupCard>
 
                         {!isDraft && (
-                            <GroupCard icon={Building2} label="R&D Office" badge="D">
+                            <UCDocumentsCard
+                                doc={{ ...formData, name: formData.name || id || '' }}
+                                badge="D"
+                                editable={isRndStaff && workflowState === 'Pending Staff Review'}
+                                onChanged={handleRefresh}
+                            />
+                        )}
+
+                        {!isDraft && (
+                            <GroupCard icon={Building2} label="R&D Office" badge="E">
                                 {staffCanEdit ? (
                                     <div className="space-y-4">
                                         <FileField
@@ -451,7 +461,7 @@ const UCRequestDetails: React.FC = () => {
                         )}
 
                         {(isOffline || isAwaitingNotification || formData.hos_printed_on || workflowState === 'Completed') && (
-                            <GroupCard icon={Stamp} label="Offline Signatures" badge="E">
+                            <GroupCard icon={Stamp} label="Offline Signatures" badge="F">
                                 {(isOffline || isAwaitingNotification) && (
                                     <div className="mb-4 p-3 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
                                         {isAwaitingNotification

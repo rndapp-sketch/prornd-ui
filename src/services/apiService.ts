@@ -325,6 +325,20 @@ export const indentGeneralFormAPI = {
     getPiProjects: `${API_BASE}.indent_general_form.indent_general_form.get_igf_pi_projects`,
 };
 
+// UC Format Library — agency UC / SoE formats kept once in MinIO (rndopsapp/uc_format_library.py)
+const UC_FORMAT_LIBRARY = 'rndopsapp.rndopsapp.uc_format_library';
+export const ucFormatLibraryAPI = {
+    list: `${UC_FORMAT_LIBRARY}.list_formats`,
+    upload: `${UC_FORMAT_LIBRARY}.upload_format`,
+    updateDetails: `${UC_FORMAT_LIBRARY}.update_format_details`,
+    replaceFile: `${UC_FORMAT_LIBRARY}.replace_format_file`,
+    setStatus: `${UC_FORMAT_LIBRARY}.set_format_status`,
+    remove: `${UC_FORMAT_LIBRARY}.delete_format`,
+    findByFile: `${UC_FORMAT_LIBRARY}.find_by_file`,
+    addUcDocument: `${UC_FORMAT_LIBRARY}.add_uc_document`,
+    removeUcDocument: `${UC_FORMAT_LIBRARY}.remove_uc_document`,
+};
+
 // Loan Request API endpoints
 export const loanRequestAPI = {
     getFields: `${API_BASE}.loan_request.loan_request.get_loan_request_fields`,
