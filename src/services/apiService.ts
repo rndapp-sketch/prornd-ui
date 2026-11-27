@@ -337,6 +337,10 @@ export const ucFormatLibraryAPI = {
     findByFile: `${UC_FORMAT_LIBRARY}.find_by_file`,
     addUcDocument: `${UC_FORMAT_LIBRARY}.add_uc_document`,
     removeUcDocument: `${UC_FORMAT_LIBRARY}.remove_uc_document`,
+    saveFill: `${UC_FORMAT_LIBRARY}.save_uc_document_fill`,
+    saveLayoutToLibrary: `${UC_FORMAT_LIBRARY}.save_mapping_to_library`,
+    previousHeadMapping: `${UC_FORMAT_LIBRARY}.get_previous_head_mapping`,
+    setUcPeriod: `${UC_FORMAT_LIBRARY}.set_uc_period`,
 };
 
 // Loan Request API endpoints

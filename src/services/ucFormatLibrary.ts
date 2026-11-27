@@ -43,6 +43,12 @@ export interface UCFilledDocumentRow {
     format_kind: UCFormatKind | null;
     source_file: string | null;
     fill_status: 'Not started' | 'In progress' | 'Verified';
+    verified_by?: string | null;
+    verified_on?: string | null;
+    /** JSON (utils/ucFill/types): DocMapping, FilledValues, HeadMapping */
+    field_mapping?: string | null;
+    filled_values?: string | null;
+    head_mapping?: string | null;
 }
 
 /** The UC Request fields the "Documents to fill" card reads. */

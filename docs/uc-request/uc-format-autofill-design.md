@@ -474,7 +474,11 @@ Files of this size (a few pages, a few sheets) are small for these libraries. Pe
 
 ## 14. Build plan
 
-> **Status (27 Nov 2026): M1 built** on `feature/uc-format-library` (frontend and backend), everything on M1's list. Left for Phase 2, as planned: the MinIO inbox and saved mappings. Record names use their own series `UCF-#####`; the `format:` naming style shares one counter across doctypes.
+> **Status (27 Nov 2026):** on `feature/uc-format-library` (frontend and backend).
+> - **M1 built:** library, first-load import, Choose format.
+> - **M2 built:** Word reader with anchors (all 19 sample Word files read), Prepare UC screen (ledger figures beside the filled document, field inspector, head groups, checklist, Mark verified), fill engine (period figures worked out from the UC ledger rows per FY, so custom periods already work), safe formulas, and **Save layout to library** brought forward from Phase 2 so a Ready format fills on pick. Staff can set the UC period in Prepare UC for requests made before the period field existed.
+> - **Next, M3:** the filled .docx (write-back), the PDF, the combined print, Forward gated on verification, and the PI's read-only review / Put Back.
+> - Left for Phase 2, as planned: the MinIO inbox, recognition, suggestions, project-year / month-wise figures, Excel. Record names use their own series `UCF-#####`; the `format:` naming style shares one counter across doctypes.
 
 **Before Phase 1: ask Accounts for the endpoints in Appendix A.** Until A.1–A.3 exist, Phase 1 can use the existing endpoints, but only for "financial year" and "since inception" periods.
 

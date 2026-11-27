@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFrappeGetCall, useFrappePostCall } from 'frappe-react-sdk';
-import { CheckCircle2, Download, FileStack, Library, Loader2, Plus, Search, Trash2, Upload, UserRound } from 'lucide-react';
+import { CheckCircle2, Download, Eye, FileStack, Library, Loader2, PenLine, Plus, Search, Trash2, Upload, UserRound } from 'lucide-react';
+import { PrepareUCModal } from '@/components/ucPrepare/PrepareUCModal';
 import { GroupCard, inputCls, labelCls } from '@/components/UCRequestShared';
 import { KindIcon, Modal, UploadFormatsModal } from '@/components/UCFormatLibraryShared';
 import { ucFormatLibraryAPI } from '@/services/apiService';
@@ -246,14 +247,19 @@ const SourceLabel = ({ row }: { row: UCFilledDocumentRow }) => (
  * The format documents (UC, Statement of Expenditure, …) R&D Staff chooses for a UC
  * Request. Filling them comes in M2; this card chooses and lists them.
  */
-export const UCDocumentsCard = ({ doc, editable, badge, onChanged }: {
+export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, onChanged }: {
     doc: UCRequestDocLike;
+    /** The whole UC Request (project, sanction, period) — what Prepare UC fills from. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    requestDoc: Record<string, any> & { name: string };
+    deptName?: string;
     editable: boolean;
     badge: string;
     onChanged: () => void;
 }) => {
     const [rows, setRows] = useState<UCFilledDocumentRow[] | null>(null);
     const [choosing, setChoosing] = useState(false);
+    const [preparing, setPreparing] = useState<UCFilledDocumentRow | null>(null);
     const [error, setError] = useState('');
     const { call: removeDocument, loading: removing } = useFrappePostCall<{ message: { uc_documents: UCFilledDocumentRow[] } }>(ucFormatLibraryAPI.removeUcDocument);
 
@@ -294,6 +300,13 @@ export const UCDocumentsCard = ({ doc, editable, badge, onChanged }: {
                                         : 'bg-zinc-100 text-zinc-500 border-zinc-200')}>
                                 {row.fill_status}
                             </span>
+                            {row.format_kind === 'Word' && (
+                                <button onClick={() => setPreparing(row)}
+                                    className={cn('inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold',
+                                        editable ? 'bg-[#D97757] text-white hover:bg-[#c66a4e]' : 'border border-zinc-200 text-zinc-700 hover:border-[#D97757]')}>
+                                    {editable ? <><PenLine className="w-3.5 h-3.5" /> Prepare</> : <><Eye className="w-3.5 h-3.5" /> View</>}
+                                </button>
+                            )}
                             {row.source_file && <a className={iconBtn} href={downloadUrl(row.source_file)} title="Download the format file"><Download className="w-4 h-4" /></a>}
                             {editable && (
                                 <button className={cn(iconBtn, 'hover:text-red-600 hover:bg-red-50')} onClick={() => remove(row)} disabled={removing} title="Remove from this request">
@@ -312,6 +325,16 @@ export const UCDocumentsCard = ({ doc, editable, badge, onChanged }: {
                         <Library className="w-3.5 h-3.5" /> Open the format library
                     </Link>
                 </div>
+            )}
+            {preparing && (
+                <PrepareUCModal
+                    doc={requestDoc}
+                    deptName={deptName}
+                    row={preparing}
+                    editable={editable}
+                    onClose={() => { setPreparing(null); onChanged(); }}
+                    onSaved={(r) => setRows((cur) => (cur ?? list).map((x) => (x.name === r.name ? r : x)))}
+                />
             )}
             {choosing && (
                 <ChooseFormatModal

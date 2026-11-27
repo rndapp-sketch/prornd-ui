@@ -419,6 +419,8 @@ const UCRequestDetails: React.FC = () => {
                         {!isDraft && (
                             <UCDocumentsCard
                                 doc={{ ...formData, name: formData.name || id || '' }}
+                                requestDoc={{ ...formData, name: formData.name || id || '' }}
+                                deptName={deptDoc?.dept_name}
                                 badge="D"
                                 editable={isRndStaff && workflowState === 'Pending Staff Review'}
                                 onChanged={handleRefresh}

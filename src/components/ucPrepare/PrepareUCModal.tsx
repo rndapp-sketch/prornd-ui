@@ -1,0 +1,506 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { EditorContent, useEditor } from '@tiptap/react';
+import { useFrappePostCall } from 'frappe-react-sdk';
+import {
+    CalendarRange, CheckCircle2, ChevronRight, Download, FileText, Layers, Library, Loader2, MousePointerClick, Save, Sigma, X,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { getFileUrl } from '@/utils/fileUtils';
+import { parseFrappeError } from '@/utils/errorUtils';
+import { readDocx, type DocxModel } from '@/utils/docx/docxModel';
+import { anchorFromSelection, buildEditorContent } from '@/utils/docx/docxToEditor';
+import { loadUcFigures, type UCFigures } from '@/utils/ucFill/figures';
+import { VARIABLE_BY_KEY, evaluateField, formatValue, type FieldResult } from '@/utils/ucFill/variables';
+import {
+    emptyMapping, newFieldId, parseJson, suggestHeadMapping,
+    type DocMapping, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
+} from '@/utils/ucFill/types';
+import { ucPeriodLabel } from '@/utils/ucPeriod';
+import { ucFormatLibraryAPI } from '@/services/apiService';
+import { downloadUrl, ghostBtn, primaryBtn, type UCFilledDocumentRow } from '@/services/ucFormatLibrary';
+import { UCPeriodFields } from '@/components/UCRequestShared';
+import { UCLedgerModal } from '@/components/UCLedger';
+import { ucEditorExtensions, UC_ALLOW } from './ucEditorExtensions';
+import { useUcFillStore, type ChipView } from './ucFillStore';
+import { LedgerFiguresPane, type LedgerHighlight } from './LedgerFiguresPane';
+import { FieldInspector } from './FieldInspector';
+import { HeadGroupsPanel } from './HeadGroupsPanel';
+
+const BUDGET_HEADS_METHOD = 'rndopsapp.rndopsapp.doctype.budget_head.budget_head.get_budget_heads_by_project';
+
+type Period = { uc_period_kind?: string | null; uc_period_from?: string | null; uc_period_to?: string | null };
+
+/** A blank (____, ……, -----) or a number is most likely an amount; anything else text. */
+const guessFormat = (original: string): UCFieldDef['format'] =>
+    /^[\s_.…\-–—]*$/.test(original) || /^[\s₹Rs.,\d]+$/i.test(original) ? 'amount' : 'text';
+
+/**
+ * Prepare UC (design §11): the agency's Word format filled from the UC ledger, next to
+ * the ledger figures, for R&D Staff to set up the fields, check every value and mark the
+ * document verified. Read-only for everyone else.
+ */
+export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved }: {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    doc: Record<string, any> & { name: string };
+    deptName?: string;
+    row: UCFilledDocumentRow;
+    editable: boolean;
+    onClose: () => void;
+    onSaved: (row: UCFilledDocumentRow) => void;
+}) => {
+    const [model, setModel] = useState<DocxModel | null>(null);
+    const [docError, setDocError] = useState<string | null>(null);
+    const [mapping, setMapping] = useState<DocMapping>(() => parseJson(row.field_mapping, emptyMapping()));
+    const [values, setValues] = useState<FilledValues>(() => parseJson(row.filled_values, {}));
+    const [headMapping, setHeadMapping] = useState<HeadMapping>(() => parseJson(row.head_mapping, {}));
+    const [changed, setChanged] = useState<Set<string>>(new Set());
+    const [figures, setFigures] = useState<UCFigures | null>(null);
+    const [figLoading, setFigLoading] = useState(false);
+    const [figError, setFigError] = useState<string | null>(null);
+    const [period, setPeriod] = useState<Period>({ uc_period_kind: doc.uc_period_kind, uc_period_from: doc.uc_period_from, uc_period_to: doc.uc_period_to });
+    const [editingPeriod, setEditingPeriod] = useState(editable && !doc.uc_period_to);
+    const [tab, setTab] = useState<'field' | 'heads'>('field');
+    const [dirty, setDirty] = useState(false);
+    const [busy, setBusy] = useState<'' | 'save' | 'verify' | 'layout' | 'period'>('');
+    const [message, setMessage] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
+    const [confirmed, setConfirmed] = useState(false);
+    const [showLedger, setShowLedger] = useState(false);
+    const valuesRef = useRef(values);
+    valuesRef.current = values;
+    const headsInit = useRef(false);
+
+    const selected = useUcFillStore((s) => s.selected);
+    const select = useUcFillStore((s) => s.select);
+    const setChips = useUcFillStore((s) => s.setChips);
+
+    const { call: fetchHeads } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>(BUDGET_HEADS_METHOD);
+    const { call: saveFill } = useFrappePostCall<{ message: { row: UCFilledDocumentRow } }>(ucFormatLibraryAPI.saveFill);
+    const { call: saveLayout } = useFrappePostCall(ucFormatLibraryAPI.saveLayoutToLibrary);
+    const { call: previousHeads } = useFrappePostCall<{ message: { head_mapping: HeadMapping | null } }>(ucFormatLibraryAPI.previousHeadMapping);
+    const { call: savePeriod } = useFrappePostCall<{ message: Period }>(ucFormatLibraryAPI.setUcPeriod);
+
+    const isWord = row.format_kind === 'Word';
+    const docWithPeriod = useMemo(() => ({ ...doc, ...period }), [doc, period]);
+
+    // ---------------------------------------------------------------- the Word file
+    useEffect(() => {
+        if (!isWord || !row.source_file) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(getFileUrl(row.source_file), { credentials: 'include' });
+                if (!res.ok) throw new Error(`The format file could not be downloaded (HTTP ${res.status}).`);
+                const { model: m } = await readDocx(await res.arrayBuffer());
+                if (!cancelled) setModel(m);
+            } catch (e) {
+                if (!cancelled) setDocError((e as Error).message);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [isWord, row.source_file]);
+
+    // ---------------------------------------------------------------- ledger figures
+    const loadFigures = useCallback(async () => {
+        if (!period.uc_period_to) { setFigError('Set the UC period to read the ledger figures.'); return; }
+        setFigLoading(true);
+        setFigError(null);
+        try {
+            const headsRes = await fetchHeads({ project_no: doc.project_no });
+            const heads = (headsRes?.message ?? []).filter((h) => h.id != null).map((h) => ({ id: Number(h.id), name: h.budget_head }));
+            const f = await loadUcFigures({
+                projectNumber: doc.project_no, projectStart: doc.prj_start_date, heads,
+                from: period.uc_period_from || null, to: period.uc_period_to,
+            });
+            setFigures(f);
+            const failed = f.heads.filter((h) => h.error);
+            if (failed.length) setFigError(`${failed.length} head(s) could not be read from Accounts; their figures are missing.`);
+        } catch (e) {
+            setFigError(parseFrappeError(e));
+        } finally {
+            setFigLoading(false);
+        }
+    }, [doc.project_no, doc.prj_start_date, fetchHeads, period.uc_period_from, period.uc_period_to]);
+
+    useEffect(() => { loadFigures(); }, [loadFigures]);
+
+    // Pre-select heads once: an earlier UC of the project with this format, then exact names
+    useEffect(() => {
+        if (!figures || headsInit.current || !mapping.groupSets.length) return;
+        headsInit.current = true;
+        (async () => {
+            let base = headMapping;
+            const empty = !Object.values(headMapping).some((m) => Object.keys(m || {}).length);
+            if (empty && row.uc_format_template) {
+                try {
+                    const prev = (await previousHeads({ docname: doc.name, uc_format_template: row.uc_format_template }))?.message?.head_mapping;
+                    if (prev) base = prev;
+                } catch { /* none */ }
+            }
+            setHeadMapping(suggestHeadMapping(mapping.groupSets, figures.heads, base));
+        })();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [figures, mapping.groupSets]);
+
+    // ---------------------------------------------------------------- values
+    const results = useMemo(() => {
+        const ctx = { doc: docWithPeriod, deptName, figures, headMapping, groupSets: mapping.groupSets };
+        return Object.fromEntries(mapping.fields.map((f) => [f.id, evaluateField(f, ctx)])) as Record<string, FieldResult>;
+    }, [docWithPeriod, deptName, figures, headMapping, mapping]);
+
+    // Bring values in line with the worked-out results (only once the ledger is read, so a
+    // slow Accounts service never wipes saved values). Checked values that change lose
+    // their tick and are highlighted.
+    useEffect(() => {
+        if (!figures) return;
+        const prev = valuesRef.current;
+        const next: FilledValues = {};
+        const flipped: string[] = [];
+        for (const f of mapping.fields) {
+            const r = results[f.id];
+            const manual = f.source.kind === 'manual';
+            const auto = manual || !r || r.error ? null : (formatValue(r.value, f.format) || null);
+            const cur = prev[f.id];
+            if (!cur) next[f.id] = { value: manual ? '' : auto ?? '', auto, overridden: false, checked: false };
+            else if (manual) next[f.id] = { ...cur, auto: null, overridden: false };
+            else if (cur.overridden) next[f.id] = { ...cur, auto };
+            else {
+                const v = auto ?? '';
+                if (v !== cur.value) {
+                    if (cur.checked) flipped.push(f.id);
+                    next[f.id] = { ...cur, value: v, auto, checked: false };
+                } else next[f.id] = { ...cur, auto };
+            }
+        }
+        const same = JSON.stringify(next) === JSON.stringify(prev);
+        if (!same) setValues(next);
+        if (flipped.length) setChanged((c) => new Set([...c, ...flipped]));
+    }, [results, figures, mapping.fields]);
+
+    // Chips shown in the editor
+    useEffect(() => {
+        const chips: Record<string, ChipView> = {};
+        for (const f of mapping.fields) {
+            const v = values[f.id];
+            const r = results[f.id];
+            const text = v?.value ?? '';
+            const state: ChipView['state'] = f.source.kind === 'manual'
+                ? (text ? 'manual' : 'empty')
+                : v?.overridden ? 'override'
+                    : r?.error && figures ? 'error'
+                        : text ? 'auto' : 'empty';
+            chips[f.id] = {
+                text, state, checked: !!v?.checked, changed: changed.has(f.id),
+                title: [f.label, r?.error || r?.explain, v?.overridden ? `Typed over: ${v.auto || 'empty'}` : ''].filter(Boolean).join(' — '),
+            };
+        }
+        setChips(chips);
+    }, [mapping.fields, values, results, figures, changed, setChips]);
+
+    useEffect(() => () => { select(null); setChips({}); }, [select, setChips]);
+
+    // ---------------------------------------------------------------- editor
+    const editor = useEditor({ extensions: ucEditorExtensions, editable, content: '' });
+    const structure = useMemo(() => JSON.stringify(mapping.fields.map((f) => [f.id, f.anchor])), [mapping.fields]);
+    useEffect(() => {
+        if (!editor || !model) return;
+        editor.chain().setMeta(UC_ALLOW, true).setContent(buildEditorContent(model, mapping.fields)).run();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editor, model, structure]);
+
+    const orderedIds = useCallback(() => {
+        const ids: string[] = [];
+        editor?.state.doc.descendants((n) => { if (n.type.name === 'ucField') ids.push(n.attrs.fid as string); });
+        return ids;
+    }, [editor]);
+
+    const focusField = (fid: string) => {
+        select(fid);
+        setTab('field');
+        document.querySelector(`.uc-doc [data-fid="${fid}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+
+    // ---------------------------------------------------------------- changes
+    const touch = () => { setDirty(true); setMessage(null); };
+    const updateField = (field: UCFieldDef) => {
+        touch();
+        setMapping((m) => ({ ...m, fields: m.fields.map((f) => (f.id === field.id ? field : f)) }));
+        // A different source makes the old check meaningless
+        setValues((v) => (v[field.id] ? { ...v, [field.id]: { ...v[field.id], checked: false } } : v));
+    };
+    const setValue = (fid: string, v: FieldValue) => {
+        touch();
+        setValues((cur) => ({ ...cur, [fid]: v }));
+        if (v.checked) setChanged((c) => { const n = new Set(c); n.delete(fid); return n; });
+    };
+    const deleteField = (fid: string) => {
+        touch();
+        setMapping((m) => ({ ...m, fields: m.fields.filter((f) => f.id !== fid) }));
+        setValues((v) => { const n = { ...v }; delete n[fid]; return n; });
+        select(null);
+    };
+    const addFieldFromSelection = () => {
+        if (!editor) return;
+        const res = anchorFromSelection(editor.state);
+        if (!res.ok) { setMessage({ tone: 'error', text: res.reason }); return; }
+        const field: UCFieldDef = { id: newFieldId(), anchor: res.anchor, original: res.original, source: { kind: 'manual' }, format: guessFormat(res.original) };
+        touch();
+        setMapping((m) => ({ ...m, fields: [...m.fields, field] }));
+        setTimeout(() => focusField(field.id), 50);
+    };
+    const nextUnchecked = () => {
+        const ids = orderedIds();
+        const start = selected ? ids.indexOf(selected) + 1 : 0;
+        const next = [...ids.slice(start), ...ids.slice(0, start)].find((id) => !values[id]?.checked);
+        if (next) focusField(next);
+        else setMessage({ tone: 'info', text: 'Every field is checked.' });
+    };
+
+    const total = mapping.fields.length;
+    const checkedCount = mapping.fields.filter((f) => values[f.id]?.checked).length;
+    const allChecked = total > 0 && checkedCount === total;
+
+    // ---------------------------------------------------------------- saving
+    const save = async (verified: boolean) => {
+        setBusy(verified ? 'verify' : 'save');
+        setMessage(null);
+        try {
+            const res = await saveFill({
+                docname: doc.name, row_name: row.name, verified: verified ? 1 : 0,
+                field_mapping: JSON.stringify(mapping), filled_values: JSON.stringify(values), head_mapping: JSON.stringify(headMapping),
+            });
+            setDirty(false);
+            if (res?.message?.row) onSaved(res.message.row);
+            setMessage({ tone: 'info', text: verified ? 'Verified and saved.' : 'Saved.' });
+            return true;
+        } catch (e) {
+            setMessage({ tone: 'error', text: parseFrappeError(e) });
+            return false;
+        } finally {
+            setBusy('');
+        }
+    };
+    const saveToLibrary = async () => {
+        if (!(await save(false))) return;
+        setBusy('layout');
+        try {
+            await saveLayout({ docname: doc.name, row_name: row.name });
+            setMessage({ tone: 'info', text: 'Field layout saved to the library. The next UC that picks this format fills automatically.' });
+        } catch (e) {
+            setMessage({ tone: 'error', text: parseFrappeError(e) });
+        } finally {
+            setBusy('');
+        }
+    };
+    const applyPeriod = async () => {
+        setBusy('period');
+        try {
+            const res = await savePeriod({ docname: doc.name, kind: period.uc_period_kind, period_from: period.uc_period_from, period_to: period.uc_period_to });
+            if (res?.message) setPeriod({ uc_period_kind: res.message.uc_period_kind, uc_period_from: res.message.uc_period_from, uc_period_to: res.message.uc_period_to });
+            setEditingPeriod(false);
+        } catch (e) {
+            setMessage({ tone: 'error', text: parseFrappeError(e) });
+        } finally {
+            setBusy('');
+        }
+    };
+    const close = () => {
+        if (dirty && !window.confirm('You have unsaved changes. Close without saving?')) return;
+        onClose();
+    };
+
+    // ---------------------------------------------------------------- what the selection draws on
+    const selectedField = mapping.fields.find((f) => f.id === selected) || null;
+    const highlight = useMemo<LedgerHighlight | null>(() => {
+        if (!selectedField) return null;
+        const s = selectedField.source;
+        if (s.kind === 'var') return { vars: [s.key] };
+        if (s.kind === 'formula') return { vars: Array.from(s.expr.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)).map((m) => m[0]).filter((k) => VARIABLE_BY_KEY.has(k)) };
+        if (s.kind === 'group') {
+            const m = headMapping[s.set] || {};
+            return { vars: [], metric: s.metric, headIds: new Set(Object.keys(m).filter((id) => m[id] === s.group)) };
+        }
+        return null;
+    }, [selectedField, headMapping]);
+
+    const statusChip = row.fill_status === 'Verified' && !dirty ? 'Verified' : dirty ? 'Unsaved changes' : row.fill_status;
+
+    return createPortal(
+        <div className="fixed inset-0 z-[9990] bg-black/60 flex flex-col">
+            {/* Header */}
+            <div className="flex items-center gap-3 flex-wrap px-4 py-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
+                <FileText className="w-4 h-4 text-[#D97757]" />
+                <div className="min-w-0">
+                    <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{editable ? 'Prepare UC' : 'UC document'} — {row.document_title}</p>
+                    <p className="text-[11px] text-zinc-500 truncate">
+                        {doc.name} · {row.source === 'Library' ? `Library format ${row.uc_format_template} v${row.format_version}` : row.source}
+                    </p>
+                </div>
+                <span className={cn('text-[10px] font-semibold px-2 py-0.5 rounded-full border',
+                    statusChip === 'Verified' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : dirty ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-zinc-100 text-zinc-600 border-zinc-200')}>
+                    {statusChip}
+                </span>
+                <div className="ml-auto flex items-center gap-2 flex-wrap">
+                    <button className={ghostBtn} onClick={() => setEditingPeriod((v) => !v)} disabled={!editable && !period.uc_period_to}>
+                        <CalendarRange className="w-4 h-4" /> {ucPeriodLabel(period) || 'Set UC period'}
+                    </button>
+                    {row.source_file && <a className={ghostBtn} href={downloadUrl(row.source_file)} title="Download the blank format"><Download className="w-4 h-4" /></a>}
+                    {editable && isWord && (
+                        <>
+                            <button className={ghostBtn} onClick={() => save(false)} disabled={!!busy}>
+                                {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save
+                            </button>
+                            {row.source === 'Library' && (
+                                <button className={ghostBtn} onClick={saveToLibrary} disabled={!!busy || !total}
+                                    title="Save these fields (not the values) to the library format, so the next UC fills automatically">
+                                    {busy === 'layout' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Library className="w-4 h-4" />} Save layout to library
+                                </button>
+                            )}
+                        </>
+                    )}
+                    <button onClick={close} className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500" aria-label="Close"><X className="w-5 h-5" /></button>
+                </div>
+            </div>
+
+            {editingPeriod && (
+                <div className="px-4 py-3 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 shrink-0">
+                    {editable ? (
+                        <div className="flex items-end gap-3 flex-wrap">
+                            <div className="flex-1 min-w-[320px]">
+                                <UCPeriodFields data={{ ...period, prj_start_date: doc.prj_start_date, prj_end_date: doc.prj_end_date }} onChange={(v) => setPeriod((p) => ({ ...p, ...v }))} />
+                            </div>
+                            <button className={primaryBtn} onClick={applyPeriod} disabled={busy === 'period' || !period.uc_period_kind || !period.uc_period_from || !period.uc_period_to}>
+                                {busy === 'period' && <Loader2 className="w-4 h-4 animate-spin" />} Use this period
+                            </button>
+                        </div>
+                    ) : <p className="text-sm text-amber-800">{ucPeriodLabel(period) || 'No UC period set.'}</p>}
+                </div>
+            )}
+
+            {message && (
+                <div className={cn('px-4 py-2 text-xs border-b shrink-0', message.tone === 'error' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200')}>
+                    {message.text}
+                </div>
+            )}
+
+            {/* Body */}
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(300px,28%)_1fr_340px]">
+                <div className="min-h-0 border-r border-zinc-200 dark:border-zinc-800 hidden lg:block">
+                    <LedgerFiguresPane figures={figures} loading={figLoading} error={figError} periodLabel={ucPeriodLabel(period)}
+                        highlight={highlight} onRefresh={loadFigures} onOpenLedger={() => setShowLedger(true)} />
+                </div>
+
+                <div className="min-h-0 flex flex-col bg-zinc-200 dark:bg-zinc-950">
+                    {editable && isWord && (
+                        <div className="flex items-center gap-2 flex-wrap px-4 py-2 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800">
+                            <button className={primaryBtn} onClick={addFieldFromSelection} disabled={!model}
+                                title="Select the blank or old value in the document (or put the cursor in an empty cell), then click">
+                                <MousePointerClick className="w-4 h-4" /> Make field from selection
+                            </button>
+                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Select a blank or an old value, or click into an empty cell.</span>
+                            <span className="ml-auto flex items-center gap-3 text-[10px] text-zinc-500">
+                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />from ledger</span>
+                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>
+                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-400" />by hand</span>
+                            </span>
+                        </div>
+                    )}
+                    <div className="flex-1 overflow-y-auto p-4 md:p-8">
+                        {!isWord ? (
+                            <div className="max-w-xl mx-auto mt-10 p-6 rounded-xl bg-white dark:bg-zinc-900 text-sm text-zinc-600 dark:text-zinc-300">
+                                <p className="font-semibold mb-2">{row.format_kind} formats are not filled here yet.</p>
+                                <p>Filling Excel formats comes in Phase 2 and PDF formats in Phase 3. Download the format to fill it by hand for now.</p>
+                            </div>
+                        ) : docError ? (
+                            <div className="max-w-xl mx-auto mt-10 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">{docError}</div>
+                        ) : !model ? (
+                            <p className="flex items-center justify-center gap-2 mt-16 text-sm text-zinc-500"><Loader2 className="w-4 h-4 animate-spin" /> Opening the format…</p>
+                        ) : (
+                            <div className={cn(
+                                'uc-doc mx-auto max-w-[860px] bg-white text-zinc-900 shadow-lg rounded-sm px-10 py-10 text-[13px] leading-relaxed',
+                                '[&_.ProseMirror]:outline-none [&_p]:my-1 [&_p]:min-h-[1em]',
+                                '[&_table]:w-full [&_table]:border-collapse [&_table]:my-2 [&_td]:border [&_td]:border-zinc-400 [&_td]:p-1.5 [&_td]:align-top [&_th]:border [&_th]:border-zinc-400',
+                                '[&_td_p]:my-0 [&_.uc-textbox]:border-l-2 [&_.uc-textbox]:border-zinc-300 [&_.uc-textbox]:pl-2',
+                            )}>
+                                <EditorContent editor={editor} />
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                <div className="min-h-0 flex flex-col bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800">
+                    <div className="flex border-b border-zinc-200 dark:border-zinc-800 shrink-0">
+                        {([['field', 'Field', Sigma], ['heads', 'Head groups', Layers]] as const).map(([k, label, Icon]) => (
+                            <button key={k} onClick={() => setTab(k)}
+                                className={cn('flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold border-b-2',
+                                    tab === k ? 'border-[#D97757] text-[#D97757]' : 'border-transparent text-zinc-500')}>
+                                <Icon className="w-3.5 h-3.5" /> {label}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-4">
+                        {tab === 'heads' ? (
+                            <HeadGroupsPanel
+                                editable={editable}
+                                groupSets={mapping.groupSets}
+                                onGroupSets={(sets) => { touch(); setMapping((m) => ({ ...m, groupSets: sets })); }}
+                                heads={figures?.heads ?? []}
+                                headMapping={headMapping}
+                                onHeadMapping={(m) => { touch(); setHeadMapping(m); }}
+                            />
+                        ) : selectedField ? (
+                            <FieldInspector
+                                key={selectedField.id}
+                                field={selectedField}
+                                result={results[selectedField.id]}
+                                value={values[selectedField.id]}
+                                editable={editable}
+                                groupSets={mapping.groupSets}
+                                onChange={updateField}
+                                onValue={(v) => setValue(selectedField.id, v)}
+                                onDelete={() => deleteField(selectedField.id)}
+                            />
+                        ) : (
+                            <div className="text-sm text-zinc-500 space-y-3">
+                                <p>{total ? 'Click a field in the document to see where its value comes from and check it.' : editable
+                                    ? 'No fields yet. Select a blank or an old value in the document and click “Make field from selection”, then choose what fills it.'
+                                    : 'This document has no fields yet.'}</p>
+                                {total > 0 && <p className="text-xs">{checkedCount} of {total} values checked.</p>}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* Footer: the check */}
+            {isWord && (
+                <div className="flex items-center gap-4 flex-wrap px-4 py-2.5 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 shrink-0">
+                    <span className={cn('text-sm font-semibold', allChecked ? 'text-emerald-700' : 'text-zinc-700 dark:text-zinc-300')}>
+                        {checkedCount} of {total} values checked
+                    </span>
+                    {changed.size > 0 && <span className="text-xs text-amber-700">{changed.size} changed since checked</span>}
+                    <button className="inline-flex items-center gap-1 text-xs font-semibold text-[#D97757] hover:underline disabled:opacity-40" onClick={nextUnchecked} disabled={!total}>
+                        Next unchecked <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    {editable && (
+                        <div className="ml-auto flex items-center gap-3">
+                            <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                                <input type="checkbox" checked={confirmed} disabled={!allChecked} onChange={(e) => setConfirmed(e.target.checked)} />
+                                I have checked every value against the UC ledger
+                            </label>
+                            <button className={primaryBtn} onClick={() => save(true)} disabled={!allChecked || !confirmed || !!busy}>
+                                {busy === 'verify' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Mark verified & save
+                            </button>
+                        </div>
+                    )}
+                    {!editable && row.verified_on && (
+                        <span className="ml-auto text-xs text-zinc-500">Verified by {row.verified_by} on {new Date(row.verified_on).toLocaleString('en-IN')}</span>
+                    )}
+                </div>
+            )}
+
+            {showLedger && <UCLedgerModal doc={docWithPeriod} deptName={deptName} onClose={() => setShowLedger(false)} />}
+        </div>,
+        document.body,
+    );
+};

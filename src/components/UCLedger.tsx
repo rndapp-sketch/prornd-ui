@@ -22,7 +22,7 @@ const download = (blob: Blob, filename: string) => {
  * UC Ledger report of a UC Request's project — from the Accounts section's UC
  * transactions — viewable, printable and downloadable (PDF / CSV).
  */
-const UCLedgerModal = ({
+export const UCLedgerModal = ({
     doc, deptName, onClose,
 }: {
     doc: Record<string, any>;
