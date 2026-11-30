@@ -16,6 +16,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { awaitingLabel } from '@/utils/cancellationLabels';
 import { useFrappeGetCall, useFrappeAuth, useFrappeGetDocList, useFrappePostCall } from 'frappe-react-sdk';
 import { GlobalLoader } from '@/components/ui/global-loader';
+import { useMyModules } from '@/hooks/useMyModules';
 import { ModuleFilterSelect } from '@/components/ModuleFilterSelect';
 import { useUserRoles } from '../components/UserRole';
 import { selectionCandidateDetailsAPI, selectionCommitteeReportAPI } from '@/services/apiService';
@@ -426,6 +427,9 @@ const PendingTask: React.FC = () => {
         return prByNo.get(task.projectNo) ?? prByName.get(task.projectNo);
     }, [prByName, prByNo]);
 
+    // Personalised modules; the on/off state is shared with the sidebar badge.
+    const { myModuleNames, active: myModulesOn, setEnabled: setMyModulesEnabled } = useMyModules();
+
     const { data, isLoading, error } = useFrappeGetCall<CategorizedPendingTaskResponse>(
         "rndopsapp.rndopsapp.doctype.module_registry.module_registry.get_categorized_pending_task",
         { page_name: "pending-task" }
@@ -610,30 +614,36 @@ const PendingTask: React.FC = () => {
         allTasks.filter(task => !(task.project_type === 'Others' && HIDDEN_OTHERS_DOCTYPES.has(task.doctype))),
         [allTasks]);
 
-    const tabCounts = React.useMemo(() => ({
-        Research: visibleTasks.filter(t => t.project_type === 'Research').length,
-        Consultancy: visibleTasks.filter(t => t.project_type === 'Consultancy').length,
-        Others: visibleTasks.filter(t => t.project_type === 'Others').length,
-        Overhead: visibleTasks.filter(t => t.project_type === 'Overhead').length,
-    }), [visibleTasks]);
+    const tabCounts = React.useMemo(() => {
+        const scoped = myModulesOn ? visibleTasks.filter(t => myModuleNames.includes(t.doctype)) : visibleTasks;
+        return {
+            Research: scoped.filter(t => t.project_type === 'Research').length,
+            Consultancy: scoped.filter(t => t.project_type === 'Consultancy').length,
+            Others: scoped.filter(t => t.project_type === 'Others').length,
+            Overhead: scoped.filter(t => t.project_type === 'Overhead').length,
+        };
+    }, [visibleTasks, myModulesOn, myModuleNames]);
 
     // Module names scoped to current project type tab
     const moduleNames = React.useMemo(() => {
-        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType);
+        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype)));
         const uniqueModules = new Set(baseTasks.map(task => task.doctype));
         return Array.from(uniqueModules).sort();
-    }, [visibleTasks, selectedProjectType]);
+    }, [visibleTasks, selectedProjectType, myModulesOn, myModuleNames]);
 
     const moduleCounts = React.useMemo(() => {
-        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType);
+        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype)));
         const counts: Record<string, number> = {};
         baseTasks.forEach(task => { counts[task.doctype] = (counts[task.doctype] ?? 0) + 1; });
         return counts;
-    }, [visibleTasks, selectedProjectType]);
+    }, [visibleTasks, selectedProjectType, myModulesOn, myModuleNames]);
 
     const filteredTasks = React.useMemo(() => {
         let tasks = visibleTasks.filter(t => t.project_type === selectedProjectType);
 
+        if (myModulesOn) {
+            tasks = tasks.filter(task => myModuleNames.includes(task.doctype));
+        }
         if (selectedModule !== 'all') {
             tasks = tasks.filter(task => task.doctype === selectedModule);
         }
@@ -652,7 +662,7 @@ const PendingTask: React.FC = () => {
             });
         }
         return tasks;
-    }, [visibleTasks, selectedProjectType, selectedModule, searchQuery]);
+    }, [visibleTasks, selectedProjectType, selectedModule, searchQuery, myModulesOn, myModuleNames]);
 
     const totalPages = Math.ceil(filteredTasks.length / itemsPerPage);
     const indexOfLastTask = currentPage * itemsPerPage;
@@ -700,6 +710,12 @@ const PendingTask: React.FC = () => {
 
     const handleModuleChange = (module: string) => {
         setSearchParams(prev => { module === 'all' ? prev.delete('module') : prev.set('module', module); return prev; });
+        setCurrentPage(1);
+    };
+
+    const handleMyModulesToggle = () => {
+        setMyModulesEnabled(!myModulesOn);
+        setSearchParams(prev => { prev.delete('module'); return prev; });
         setCurrentPage(1);
     };
 
@@ -856,9 +872,26 @@ const PendingTask: React.FC = () => {
                             onChange={handleModuleChange}
                             modules={moduleNames}
                             counts={moduleCounts}
-                            totalCount={visibleTasks.filter(t => t.project_type === selectedProjectType).length}
+                            totalCount={visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype))).length}
                             allValue="all"
                         />
+
+                        {myModuleNames.length > 0 && (
+                            <button
+                                type="button"
+                                role="switch"
+                                onClick={handleMyModulesToggle}
+                                aria-checked={myModulesOn}
+                                title={myModulesOn ? "Showing only your usual modules. Click to turn off" : "Click to show only your usual modules"}
+                                className="flex h-10 items-center gap-2 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] px-3 text-[13px] font-semibold text-[var(--psd-body)] transition-colors hover:border-[var(--psd-primary)]/50"
+                            >
+                                <span>My Modules</span>
+                                <span className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${myModulesOn ? 'bg-[var(--psd-primary)]' : 'bg-zinc-300 dark:bg-zinc-600'}`}>
+                                    <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${myModulesOn ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+                                </span>
+                                <span className={`w-6 text-[11px] font-bold ${myModulesOn ? 'text-[var(--psd-primary)]' : 'text-[var(--psd-muted)]'}`}>{myModulesOn ? 'ON' : 'OFF'}</span>
+                            </button>
+                        )}
 
                         {selectedModule !== 'all' && (
                             <>

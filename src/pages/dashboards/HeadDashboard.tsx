@@ -2,11 +2,12 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useFrappeAuth, useFrappeGetDoc, useFrappeGetCall, useFrappeGetDocList } from "frappe-react-sdk";
 import { useUserRoles } from "../../components/UserRole";
-import { AnalyticsCard, CurrentTime } from "../../components/DashboardCards";
+import { CurrentTime } from "../../components/DashboardCards";
+import "@/pages/dashboards/projectStaffDashboard.css";
 import { cn } from "@/lib/utils";
 import {
   ClipboardCheck, Briefcase, BarChart, Layers,
-  AlertCircle, Zap, Activity, Clock,
+  AlertCircle, Zap, Activity, Clock, Shield,
   ArrowRight, ChevronRight, Mail
 } from "lucide-react";
 
@@ -63,17 +64,42 @@ interface TaskRegistryResponse {
 const getStatusStyle = (status: string) => {
   const s = status?.toLowerCase() || "";
   if (["pending", "under review", "approval pending"].some(t => s.includes(t)))
-    return "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400";
+    return "bg-[var(--psd-review-bg)] text-[#B26A00] dark:text-amber-300";
   if (s.includes("approved"))
-    return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400";
+    return "bg-[var(--psd-approved-bg)] text-[#0A8A60] dark:text-emerald-300";
   if (s.includes("draft"))
-    return "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400";
+    return "bg-[var(--psd-bg)] text-[var(--psd-body)]";
   if (s.includes("rejected"))
-    return "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400";
+    return "bg-[var(--psd-returned-bg)] text-[#C02B3D] dark:text-rose-300";
   if (s.includes("forwarded") || s.includes("processed"))
-    return "bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-400";
-  return "bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400";
+    return "bg-[var(--psd-primary-light)] text-[var(--psd-primary)]";
+  return "bg-[var(--psd-info-bg)] text-[#2F5BC4] dark:text-blue-300";
 };
+
+// Small KPI card, same as the other dashboards
+const Kpi = ({ title, value, subtitle, icon, color }: { title: string; value: string; subtitle: string; icon: React.ReactNode; color: string }) => (
+  <div className="psd-card !rounded-xl flex items-center gap-2.5 border-x-[3px] px-3 py-2" style={{ borderLeftColor: color, borderRightColor: color }}>
+    <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${color}1A`, color }}>
+      {icon}
+    </div>
+    <div className="min-w-0">
+      <div className="truncate text-[10px] font-bold uppercase tracking-wider text-[var(--psd-body)]">{title}</div>
+      <div className="text-[19px] font-bold leading-tight tabular-nums text-[var(--psd-heading)]">{value}</div>
+      <div className="truncate text-[10.5px] text-[var(--psd-muted)]">{subtitle}</div>
+    </div>
+  </div>
+);
+
+// Card header with the orange bars used on the other dashboards
+const CardHead = ({ icon, title, action }: { icon: React.ReactNode; title: string; action?: React.ReactNode }) => (
+  <div className="flex items-center justify-between border-x-[3px] border-b border-x-[var(--psd-accent)] border-b-[var(--psd-border)] bg-[var(--psd-bg)] px-3.5 py-2">
+    <div className="flex items-center gap-2 text-[var(--psd-primary)]">
+      {icon}
+      <h3 className="text-[12px] font-bold uppercase tracking-wider text-[var(--psd-heading)]">{title}</h3>
+    </div>
+    {action}
+  </div>
+);
 
 const getTaskRoute = (doctype: string, id: string) => {
   if (doctype === "Fund Received") return `/fund-received/${id}`;
@@ -205,247 +231,132 @@ export function HeadDashboard() {
 
   const maxModuleCount = Math.max(...moduleBreakdown.map(m => m.count), 1);
 
+  const taskRow = (task: TaskRecord & { doctype: string }, onOpen: () => void) => (
+    <button
+      key={task.name}
+      onClick={onOpen}
+      className="psd-focus group flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-[var(--psd-primary-light)]/40"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="mb-0.5 flex items-center gap-2">
+          <span className={cn("rounded-full px-2 py-px text-[9.5px] font-bold uppercase tracking-wide", getStatusStyle(task.status))}>{task.status}</span>
+          <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--psd-muted)]">{task.doctype}</span>
+        </div>
+        <p className="truncate text-[12.5px] font-semibold text-[var(--psd-heading)]">{task.title}</p>
+        <p className="text-[10.5px] text-[var(--psd-muted)]">{task.owner} · {formatRelativeTime(task.modified)}</p>
+      </div>
+      <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 text-[var(--psd-muted)] transition-all group-hover:translate-x-0.5 group-hover:text-[var(--psd-primary)]" />
+    </button>
+  );
+
+  const loadingBlock = (
+    <div className="space-y-2 p-4">
+      <div className="psd-loadbar" />
+      {[70, 55, 80].map((w, i) => <div key={i} className="psd-shimmer h-4" style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }} />)}
+    </div>
+  );
+
+  const shortcuts = [
+    { label: "Pending Approvals", route: "/pending-task", icon: <ClipboardCheck className="h-4 w-4" />, color: "#F47721", badge: totalPending, text: totalPending > 0 ? `${totalPending} requests awaiting your action` : "No pending approvals" },
+    { label: "Department Projects", route: "/department-projects", icon: <Briefcase className="h-4 w-4" />, color: "#0DA875", badge: 0, text: "Monitor ongoing and completed projects" },
+    { label: "Task Registry", route: "/task-registry", icon: <BarChart className="h-4 w-4" />, color: "#6842D9", badge: totalProcessed, text: totalProcessed > 0 ? `${totalProcessed} documents processed` : "View all processed documents" },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#FAFAF9] dark:bg-[#18181B] font-sans">
+    <div className="psd-root min-h-screen font-sans">
       <div className="flex-1 p-0">
-        <div className="w-full">
+        <div className="w-full space-y-2.5">
 
           {/* Header */}
-          <header className="mb-3">
-            <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <div className="w-1 h-6 rounded-full bg-[#4A6CF7]" />
-                  <h1 className="text-[18px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] tracking-tight">
-                    Head's Dashboard
-                  </h1>
-                </div>
-                <p className="text-sm text-[#71717A] dark:text-[#A1A1AA] ml-3">
-                  Welcome back, <span className="font-bold text-[#27272A] dark:text-[#E4E4E7]">{fullName}</span>
-                </p>
+          <header className="psd-hero relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] px-3 py-2">
+            <div className="relative z-10 flex min-w-0 items-center gap-2.5">
+              <div className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white shadow-sm">
+                <Shield className="size-4" strokeWidth={1.8} />
               </div>
-              <CurrentTime />
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-[var(--psd-body)]">Head of Department</div>
+                <h1 className="mt-0.5 text-[16px] font-bold leading-tight tracking-[-0.01em] text-[var(--psd-heading)]">Head's Dashboard</h1>
+              </div>
+              <p className="hidden pl-2 text-xs text-[var(--psd-body)] md:block">
+                Welcome back, <span className="font-semibold text-[var(--psd-heading)]">{fullName}</span>
+              </p>
             </div>
+            <div className="relative z-10 text-[var(--psd-body)]"><CurrentTime /></div>
           </header>
 
-          {/* Quick Action Cards */}
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-3">
-            {/* Pending Approvals */}
-            <button
-              onClick={() => navigate("/pending-task")}
-              className="group relative bg-white dark:bg-[#27272A] p-5 rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm hover:shadow-md hover:border-[#4A6CF7]/40 transition-all text-left overflow-hidden"
-            >
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-amber-400 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2.5 bg-amber-50 dark:bg-amber-900/20 rounded-lg group-hover:bg-[#4A6CF7]/8 transition-colors">
-                  <ClipboardCheck className="h-5 w-5 text-amber-600 dark:text-amber-400 group-hover:text-[#4A6CF7] transition-colors" />
+          {/* Shortcuts */}
+          <section className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            {shortcuts.map((c) => (
+              <button
+                key={c.label}
+                onClick={() => navigate(c.route)}
+                className="psd-card psd-focus group relative flex items-center gap-3 overflow-hidden !rounded-xl border-x-[3px] px-3.5 py-2.5 text-left transition-all hover:-translate-y-0.5"
+                style={{ borderLeftColor: c.color, borderRightColor: c.color }}
+              >
+                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${c.color}1A`, color: c.color }}>
+                  {c.icon}
                 </div>
-                {totalPending > 0 && (
-                  <span className="px-2.5 py-0.5 bg-[#D97757] text-white text-[10px] font-bold rounded-full shadow-sm">
-                    {totalPending}
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[13px] font-bold tracking-tight text-[var(--psd-heading)]">{c.label}</h3>
+                  <p className="truncate text-[11.5px] text-[var(--psd-body)]">{c.text}</p>
+                </div>
+                {c.badge > 0 && (
+                  <span className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: c.color }}>{c.badge}</span>
                 )}
-              </div>
-              <h3 className="font-bold text-[#3F3F46] dark:text-[#E4E4E7] mb-1 text-sm tracking-tight">Pending Approvals</h3>
-              <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
-                {totalPending > 0 ? `${totalPending} requests awaiting your action` : "No pending approvals"}
-              </p>
-              <ArrowRight className="absolute bottom-5 right-5 h-4 w-4 text-[#D4D4D8] group-hover:text-[#4A6CF7] group-hover:translate-x-1 transition-all" />
-            </button>
-
-            {/* Department Projects */}
-            <button
-              onClick={() => navigate("/department-projects")}
-              className="group relative bg-white dark:bg-[#27272A] p-5 rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm hover:shadow-md hover:border-[#4A6CF7]/40 transition-all text-left overflow-hidden"
-            >
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-emerald-400 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2.5 bg-emerald-50 dark:bg-emerald-900/20 rounded-lg group-hover:bg-[#4A6CF7]/8 transition-colors">
-                  <Briefcase className="h-5 w-5 text-emerald-600 dark:text-emerald-400 group-hover:text-[#4A6CF7] transition-colors" />
-                </div>
-              </div>
-              <h3 className="font-bold text-[#3F3F46] dark:text-[#E4E4E7] mb-1 text-sm tracking-tight">Department Projects</h3>
-              <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">Monitor ongoing and completed projects</p>
-              <ArrowRight className="absolute bottom-5 right-5 h-4 w-4 text-[#D4D4D8] group-hover:text-[#4A6CF7] group-hover:translate-x-1 transition-all" />
-            </button>
-
-            {/* Task Registry */}
-            <button
-              onClick={() => navigate("/task-registry")}
-              className="group relative bg-white dark:bg-[#27272A] p-5 rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm hover:shadow-md hover:border-[#4A6CF7]/40 transition-all text-left overflow-hidden"
-            >
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-purple-400 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2.5 bg-purple-50 dark:bg-purple-900/20 rounded-lg group-hover:bg-[#4A6CF7]/8 transition-colors">
-                  <BarChart className="h-5 w-5 text-purple-600 dark:text-purple-400 group-hover:text-[#4A6CF7] transition-colors" />
-                </div>
-                {totalProcessed > 0 && (
-                  <span className="px-2.5 py-0.5 bg-zinc-700 dark:bg-zinc-600 text-white text-[10px] font-bold rounded-full">
-                    {totalProcessed}
-                  </span>
-                )}
-              </div>
-              <h3 className="font-bold text-[#3F3F46] dark:text-[#E4E4E7] mb-1 text-sm tracking-tight">Task Registry</h3>
-              <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
-                {totalProcessed > 0 ? `${totalProcessed} documents processed` : "View all processed documents"}
-              </p>
-              <ArrowRight className="absolute bottom-5 right-5 h-4 w-4 text-[#D4D4D8] group-hover:text-[#4A6CF7] group-hover:translate-x-1 transition-all" />
-            </button>
+                <ArrowRight className="h-4 w-4 flex-shrink-0 text-[var(--psd-muted)] transition-all group-hover:translate-x-1 group-hover:text-[var(--psd-primary)]" />
+              </button>
+            ))}
           </section>
 
-          {/* Stats Row */}
-          <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-3">
-            <div className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm stat-card stat-card-amber">
-              <AnalyticsCard
-                title="Pending"
-                value={isLoading ? "—" : String(totalPending)}
-                subtitle="Awaiting your approval"
-                icon={<AlertCircle className="h-4 w-4" />}
-                accentColor="#D97706"
-              />
-            </div>
-            <div className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm stat-card stat-card-green">
-              <AnalyticsCard
-                title="Processed"
-                value={isLoading ? "—" : String(totalProcessed)}
-                subtitle="Approved / Forwarded"
-                icon={<Zap className="h-4 w-4" />}
-                accentColor="#059669"
-              />
-            </div>
-            <div className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm stat-card stat-card-blue">
-              <AnalyticsCard
-                title="Active Modules"
-                value={isLoading ? "—" : String(activeModules)}
-                subtitle="Document types in use"
-                icon={<Layers className="h-4 w-4" />}
-                accentColor="#4A6CF7"
-              />
-            </div>
-            <div className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm stat-card stat-card-purple">
-              <AnalyticsCard
-                title="Today's Activity"
-                value={isLoading ? "—" : String(recentActivityCount)}
-                subtitle="Modified today"
-                icon={<Activity className="h-4 w-4" />}
-                accentColor="#7C3AED"
-              />
-            </div>
+          {/* KPIs */}
+          <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            <Kpi title="Pending" value={isLoading ? "—" : String(totalPending)} subtitle="Awaiting your approval" icon={<AlertCircle className="h-4 w-4" />} color="#F59E0B" />
+            <Kpi title="Processed" value={isLoading ? "—" : String(totalProcessed)} subtitle="Approved / Forwarded" icon={<Zap className="h-4 w-4" />} color="#0DA875" />
+            <Kpi title="Active Modules" value={isLoading ? "—" : String(activeModules)} subtitle="Document types in use" icon={<Layers className="h-4 w-4" />} color="#4775E8" />
+            <Kpi title="Today's Activity" value={isLoading ? "—" : String(recentActivityCount)} subtitle="Modified today" icon={<Activity className="h-4 w-4" />} color="#6842D9" />
           </section>
 
           {/* Two-Column: Recent Pending + Recently Processed */}
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-3">
-            {/* Recent Pending Approvals */}
-            <div className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#27272A] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ClipboardCheck className="h-4 w-4 text-[#D97757]" />
-                  <h3 className="font-bold text-[#3F3F46] dark:text-[#E4E4E7] text-[11px] uppercase tracking-widest">
-                    Recent Approvals Needed
-                  </h3>
-                </div>
-                <button
-                  onClick={() => navigate("/pending-task")}
-                  className="text-[11px] text-[#4A6CF7] hover:text-[#3b5cf6] font-bold flex items-center gap-0.5 transition-colors uppercase tracking-wide"
-                >
-                  View All <ChevronRight className="h-3 w-3" />
-                </button>
-              </div>
-              <div className="divide-y divide-[#F4F4F5] dark:divide-[#27272A]">
-                {isLoading ? (
-                  <div className="p-8 text-center text-[#A1A1AA]">
-                    <div className="w-5 h-5 border-2 border-zinc-300 border-t-[#4A6CF7] rounded-full animate-spin mx-auto mb-2" />
-                    <p className="text-xs font-medium">Loading…</p>
-                  </div>
-                ) : pendingTasks.length === 0 ? (
-                  <div className="p-8 text-center text-[#A1A1AA]">
-                    <ClipboardCheck className="h-7 w-7 mx-auto mb-2 text-[#D4D4D8]" />
+          <section className="grid grid-cols-1 items-stretch gap-2.5 lg:grid-cols-2">
+            <div className="psd-card flex h-full flex-col overflow-hidden !rounded-xl">
+              <CardHead
+                icon={<ClipboardCheck className="h-4 w-4" />}
+                title="Recent Approvals Needed"
+                action={<button onClick={() => navigate("/pending-task")} className="flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--psd-primary)] hover:text-[var(--psd-primary-hover)]">View All <ChevronRight className="h-3 w-3" /></button>}
+              />
+              <div className="divide-y divide-[var(--psd-border)]">
+                {isLoading ? loadingBlock : pendingTasks.length === 0 ? (
+                  <div className="p-8 text-center text-[var(--psd-muted)]">
+                    <ClipboardCheck className="mx-auto mb-2 h-7 w-7 opacity-40" />
                     <p className="text-xs font-bold uppercase tracking-wide">No pending approvals</p>
-                    <p className="text-xs mt-0.5 text-[#D4D4D8]">You're all caught up!</p>
+                    <p className="mt-0.5 text-xs">You're all caught up!</p>
                   </div>
                 ) : (
-                  pendingTasks.slice(0, 5).map((task) => (
-                    <button
-                      key={task.name}
-                      onClick={() => navigate(getTaskRoute(task.doctype, task.name))}
-                      className="w-full px-5 py-3 hover:bg-[#FAFAF9] dark:hover:bg-[#27272A]/50 transition-colors flex items-center gap-3 text-left group"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className={cn("px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide", getStatusStyle(task.status))}>
-                            {task.status}
-                          </span>
-                          <span className="text-[10px] text-[#A1A1AA] font-bold uppercase tracking-wide">{task.doctype}</span>
-                        </div>
-                        <p className="text-[13px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] truncate">
-                          {task.title}
-                        </p>
-                        <p className="text-[10px] text-[#A1A1AA] mt-0.5">
-                          {task.owner} · {formatRelativeTime(task.modified)}
-                        </p>
-                      </div>
-                      <ChevronRight className="h-3.5 w-3.5 text-[#D4D4D8] group-hover:text-[#4A6CF7] flex-shrink-0 transition-colors" />
-                    </button>
-                  ))
+                  pendingTasks.slice(0, 5).map((task) => taskRow(task, () => navigate(getTaskRoute(task.doctype, task.name))))
                 )}
               </div>
             </div>
 
-            {/* Recently Processed */}
-            <div className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#27272A] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <BarChart className="h-4 w-4 text-[#D97757]" />
-                  <h3 className="font-bold text-[#3F3F46] dark:text-[#E4E4E7] text-[11px] uppercase tracking-widest">
-                    Recently Processed
-                  </h3>
-                </div>
-                <button
-                  onClick={() => navigate("/task-registry")}
-                  className="text-[11px] text-[#4A6CF7] hover:text-[#3b5cf6] font-bold flex items-center gap-0.5 transition-colors uppercase tracking-wide"
-                >
-                  View All <ChevronRight className="h-3 w-3" />
-                </button>
-              </div>
-              <div className="divide-y divide-[#F4F4F5] dark:divide-[#27272A]">
-                {isLoading ? (
-                  <div className="p-8 text-center text-[#A1A1AA]">
-                    <div className="w-5 h-5 border-2 border-zinc-300 border-t-[#4A6CF7] rounded-full animate-spin mx-auto mb-2" />
-                    <p className="text-xs font-medium">Loading…</p>
-                  </div>
-                ) : registryTasks.length === 0 ? (
-                  <div className="p-8 text-center text-[#A1A1AA]">
-                    <BarChart className="h-7 w-7 mx-auto mb-2 text-[#D4D4D8]" />
+            <div className="psd-card flex h-full flex-col overflow-hidden !rounded-xl">
+              <CardHead
+                icon={<BarChart className="h-4 w-4" />}
+                title="Recently Processed"
+                action={<button onClick={() => navigate("/task-registry")} className="flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--psd-primary)] hover:text-[var(--psd-primary-hover)]">View All <ChevronRight className="h-3 w-3" /></button>}
+              />
+              <div className="divide-y divide-[var(--psd-border)]">
+                {isLoading ? loadingBlock : registryTasks.length === 0 ? (
+                  <div className="p-8 text-center text-[var(--psd-muted)]">
+                    <BarChart className="mx-auto mb-2 h-7 w-7 opacity-40" />
                     <p className="text-xs font-bold uppercase tracking-wide">No processed documents yet</p>
                   </div>
                 ) : (
-                  registryTasks.slice(0, 5).map((task) => (
-                    <button
-                      key={task.name}
-                      onClick={() => {
-                        if (task.doctype === "Fund Received") navigate(`/fund-received/${task.name}`);
-                        else if (task.doctype === "Reimbursement") navigate(`/reimbursement/${task.name}`);
-                        else navigate(`/task-registry/${task.doctype}/${task.name}`);
-                      }}
-                      className="w-full px-5 py-3 hover:bg-[#FAFAF9] dark:hover:bg-[#27272A]/50 transition-colors flex items-center gap-3 text-left group"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className={cn("px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide", getStatusStyle(task.status))}>
-                            {task.status}
-                          </span>
-                          <span className="text-[10px] text-[#A1A1AA] font-bold uppercase tracking-wide">{task.doctype}</span>
-                        </div>
-                        <p className="text-[13px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] truncate">
-                          {task.title}
-                        </p>
-                        <p className="text-[10px] text-[#A1A1AA] mt-0.5">
-                          {task.owner} · {formatRelativeTime(task.modified)}
-                        </p>
-                      </div>
-                      <ChevronRight className="h-3.5 w-3.5 text-[#D4D4D8] group-hover:text-[#4A6CF7] flex-shrink-0 transition-colors" />
-                    </button>
-                  ))
+                  registryTasks.slice(0, 5).map((task) =>
+                    taskRow(task, () => {
+                      if (task.doctype === "Fund Received") navigate(`/fund-received/${task.name}`);
+                      else if (task.doctype === "Reimbursement") navigate(`/reimbursement/${task.name}`);
+                      else navigate(`/task-registry/${task.doctype}/${task.name}`);
+                    }),
+                  )
                 )}
               </div>
             </div>
@@ -453,28 +364,16 @@ export function HeadDashboard() {
 
           {/* Module Breakdown */}
           {moduleBreakdown.length > 0 && (
-            <section className="bg-white dark:bg-[#27272A] rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden mb-3">
-              <div className="px-5 py-3.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#27272A] flex items-center gap-2">
-                <Clock className="h-4 w-4 text-[#D97757]" />
-                <h3 className="font-bold text-[#3F3F46] dark:text-[#E4E4E7] text-[11px] uppercase tracking-widest">
-                  Pending by Module
-                </h3>
-              </div>
-              <div className="p-5 space-y-3">
+            <section className="psd-card overflow-hidden !rounded-xl">
+              <CardHead icon={<Clock className="h-4 w-4" />} title="Pending by Module" />
+              <div className="space-y-2.5 p-4">
                 {moduleBreakdown.map(({ doctype, count }) => (
                   <div key={doctype} className="flex items-center gap-3">
-                    <span className="text-[12px] font-semibold text-zinc-700 dark:text-[#D4D4D8] w-44 truncate flex-shrink-0">
-                      {doctype}
-                    </span>
-                    <div className="flex-1 bg-[#F4F4F5] dark:bg-[#3F3F46] rounded-full h-2 overflow-hidden">
-                      <div
-                        className="bg-[#4A6CF7] h-full rounded-full transition-all duration-700"
-                        style={{ width: `${(count / maxModuleCount) * 100}%` }}
-                      />
+                    <span className="w-44 flex-shrink-0 truncate text-[12px] font-semibold text-[var(--psd-heading)]">{doctype}</span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--psd-bg)]">
+                      <div className="h-full rounded-full bg-gradient-to-r from-[#6842D9] to-[#4775E8] transition-all duration-700" style={{ width: `${(count / maxModuleCount) * 100}%` }} />
                     </div>
-                    <span className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] w-6 text-right flex-shrink-0">
-                      {count}
-                    </span>
+                    <span className="w-6 flex-shrink-0 text-right text-[12px] font-bold tabular-nums text-[var(--psd-heading)]">{count}</span>
                   </div>
                 ))}
               </div>
@@ -482,10 +381,10 @@ export function HeadDashboard() {
           )}
 
           {/* Footer */}
-          <footer className="text-center text-[#A1A1AA] dark:text-zinc-500 mt-6 pb-4">
+          <footer className="pb-3 pt-1 text-center text-[var(--psd-muted)]">
             <div className="flex items-center justify-center gap-1.5 text-[11px]">
               <Mail className="size-3" />
-              <p>For any query, e-mail to <a href="mailto:ernd@iitg.ac.in" className="text-[#D97757] hover:underline font-bold">ernd@iitg.ac.in</a></p>
+              <p>For any query, e-mail to <a href="mailto:ernd@iitg.ac.in" className="font-bold text-[var(--psd-primary)] hover:underline">ernd@iitg.ac.in</a></p>
             </div>
           </footer>
         </div>
