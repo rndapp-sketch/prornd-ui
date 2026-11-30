@@ -306,11 +306,34 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         setMapping((m) => ({ ...m, fields: [...m.fields, field] }));
         return field.id;
     };
-    const addFieldFromSelection = () => {
-        if (!editor) return;
-        const id = createField(editor.state, contextLabelAt(editor.state, editor.state.selection.from));
-        if (id) setTimeout(() => focusField(id), 50);
+    /**
+     * Make a field where the cursor is (or from the selection) and ask what goes there,
+     * right at the cursor. On a selected field, reopen its box. Button, Ctrl/⌘+Enter, F2.
+     */
+    const makeFieldAtCaret = (view: EditorView) => {
+        if (!editable || !model) return;
+        const sel = view.state.selection;
+        const at = (pos: number) => {
+            try {
+                const c = view.coordsAtPos(pos);
+                return { x: c.left, y: c.bottom };
+            } catch {
+                return { x: window.innerWidth / 2, y: window.innerHeight / 3 };
+            }
+        };
+        if (sel instanceof NodeSelection && chipAt(sel.node)) {
+            const fid = chipAt(sel.node)!;
+            openQuick({ fid, ...at(sel.from), context: contextLabelAt(view.state, sel.from) });
+            return;
+        }
+        const context = contextLabelAt(view.state, sel.from);
+        const id = createField(view.state, context);
+        if (id) {
+            const pos = at(sel.from);
+            setTimeout(() => openQuick({ fid: id, ...pos, context }), 30);
+        }
     };
+    const addFieldFromSelection = () => { if (editor) makeFieldAtCaret(editor.view); };
     // Double-click a blank or word: make it a field and ask what goes there, right there
     dblClick.current = (view, pos, event) => {
         if (!editable || !model) return false;
@@ -391,6 +414,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
 
     keyDown.current = (view, event) => {
         if (!editable || !model) return false;
+        // Shortcut for "Make field from selection"
+        if ((event.key === 'Enter' && (event.ctrlKey || event.metaKey)) || event.key === 'F2') {
+            makeFieldAtCaret(view);
+            return true;
+        }
         if (event.key === 'Enter') return true; // the agency's layout stays as it is
         if (event.key !== 'Backspace' && event.key !== 'Delete') return false;
         const back = event.key === 'Backspace';
@@ -625,10 +653,12 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                     {editable && isWord && (
                         <div className="flex items-center gap-2 flex-wrap px-4 py-2 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800">
                             <button className={primaryBtn} onClick={addFieldFromSelection} disabled={!model}
-                                title="Select the blank or old value in the document (or put the cursor in an empty cell), then click">
+                                onMouseDown={(e) => e.preventDefault() /* keep the cursor where it is in the document */}
+                                title="Click where the value goes (or select a blank / old value), then press Ctrl+Enter or F2 — or click here">
                                 <MousePointerClick className="w-4 h-4" /> Make field from selection
+                                <kbd className="ml-1 px-1.5 py-0.5 rounded bg-white/25 text-[10px] font-mono">Ctrl+Enter</kbd>
                             </button>
-                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Click and <b>type</b> straight into the form, or <b>double-click</b> a blank to fill it from the ledger.</span>
+                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Click where the value goes and press <b>Ctrl+Enter</b> (or F2), <b>double-click</b> a blank, or just <b>type</b> into the form.</span>
                             <span className="ml-auto flex items-center gap-3 text-[10px] text-zinc-500">
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />from ledger</span>
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>
