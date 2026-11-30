@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DynamicFormRenderer, type FormField, type LinkOption } from '@/components/forms/DynamicFormRenderer';
 import { isFieldVisible } from '@/utils/evalExpression';
-import { prepareFormDataForApi } from '@/services/apiService';
+import { prepareFormDataForApi, directPurchaseAPI } from '@/services/apiService';
 import { ErrorModal } from '@/components/ErrorModal';
 import { useIsOverheadProject } from '@/hooks/useIsOverheadProject';
 import { useProjectStaffApplicant } from '@/hooks/useProjectStaffApplicant';
@@ -111,6 +111,21 @@ const Reimbursement: React.FC = () => {
     const { call: editForm, error: editError } = useFrappePostCall('rndopsapp.rndopsapp.doctype.reimbursement.reimbursement.edit_reimbursement');
     const { call: submitForm, error: submitError } = useFrappePostCall('rndopsapp.rndopsapp.doctype.reimbursement.reimbursement.submit_reimbursement');
     const { call: fetchPiDetails } = useFrappePostCall('rndopsapp.rndopsapp.doctype.project_registration.project_registration.get_user_details_for_pi');
+    // Fallback for people who are not PIs: get_user_details_for_pi can come back without a
+    // designation (or department), so fill the gaps from the general user record.
+    const { call: fetchUserBasics } = useFrappePostCall<{ message: any }>(directPurchaseAPI.getUserDetails);
+    const withBasics = useCallback(async (email: string, details: any) => {
+        let designation = details?.designation || "";
+        let department = details?.applicant_department || "";
+        if (!designation || !department) {
+            try {
+                const r = await fetchUserBasics({ user_email: email });
+                designation = designation || r?.message?.designation_name || "";
+                department = department || r?.message?.department_name || "";
+            } catch { /* keep what we have */ }
+        }
+        return { designation, department };
+    }, [fetchUserBasics]);
     const { call: fetchProjectDetails } = useFrappePostCall<{ message: any }>('frappe.client.get');
     const { call: getListCall } = useFrappePostCall('frappe.client.get_list');
 
@@ -442,12 +457,12 @@ const Reimbursement: React.FC = () => {
             if (fieldname === 'reimbursement_for_id' && value) {
                 const result = await fetchPiDetails({ user_email: value });
                 if (result?.message) {
-                    const details = result.message;
+                    const details = await withBasics(value, result.message);
                     setFormData(prev => ({
                         ...prev,
                         reimbursement_for_id: value,
-                        reimbursement_for_designation: details.designation || "",
-                        reimbursement_for_department: details.applicant_department || ""
+                        reimbursement_for_designation: details.designation,
+                        reimbursement_for_department: details.department
                     }));
                 }
             } else if (fieldname === 'reimbursement_for_id' && !value) {
@@ -460,13 +475,13 @@ const Reimbursement: React.FC = () => {
             if (fieldname === 'reimb_applying_for_mail' && value) {
                 const result = await fetchPiDetails({ user_email: value });
                 if (result?.message) {
-                    const details = result.message;
+                    const basics = await withBasics(value, result.message);
                     setFormData(prev => ({
                         ...prev,
                         reimb_applying_for_mail: value,
-                        reimb_applying_for_name: details.principal_investigator_name || "",
-                        reimb_applying_for_designation: details.designation || "",
-                        reimb_applying_for_department: details.applicant_department || "",
+                        reimb_applying_for_name: result.message.principal_investigator_name || "",
+                        reimb_applying_for_designation: basics.designation,
+                        reimb_applying_for_department: basics.department,
                     }));
                 }
             } else if (fieldname === 'reimb_applying_for_mail' && !value) {
@@ -482,12 +497,12 @@ const Reimbursement: React.FC = () => {
             if (fieldname === 'applicant_webmail' && value) {
                 const result = await fetchPiDetails({ user_email: value });
                 if (result?.message) {
-                    const details = result.message;
+                    const details = await withBasics(value, result.message);
                     setFormData(prev => ({
                         ...prev,
                         applicant_webmail: value,
-                        applicant_designation: details.designation || "",
-                        applicant_department: details.applicant_department || ""
+                        applicant_designation: details.designation,
+                        applicant_department: details.department
                     }));
                 }
             } else if (fieldname === 'applicant_webmail' && !value) {

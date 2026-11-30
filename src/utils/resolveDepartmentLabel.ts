@@ -81,5 +81,32 @@ async function lookupDepartmentLabel(key: string): Promise<string> {
     // fall back to the other strategy before giving up and showing the raw value.
     const [first, second] = key.length > 3 ? [byDocName, byDeptId] : [byDeptId, byDocName];
 
-    return (await first()) || (await second()) || key;
+    // Some accounts can't read the Department_prornd list/resource endpoints but can still
+    // resolve a link value through get_value (this is how the application detail pages do it).
+    const byGetValue = async (field: "name" | "dept_id"): Promise<string | null> => {
+        try {
+            const params = new URLSearchParams({
+                doctype: "Department_prornd",
+                filters: JSON.stringify({ [field]: key }),
+                fieldname: "dept_name",
+            });
+            const res = await fetch(
+                `${FRAPPE_BASE_URL}/api/method/frappe.client.get_value?${params.toString()}`,
+                { credentials: "include" },
+            );
+            if (!res.ok) return null;
+            const json = await res.json();
+            return json?.message?.dept_name || null;
+        } catch {
+            return null;
+        }
+    };
+
+    return (
+        (await first()) ||
+        (await second()) ||
+        (await byGetValue("name")) ||
+        (await byGetValue("dept_id")) ||
+        key
+    );
 }
