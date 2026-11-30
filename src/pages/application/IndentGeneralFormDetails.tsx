@@ -35,6 +35,7 @@ import { ProjectLedgerModal } from "@/components/ProjectLedgerModal";
 import IndentGeneralFormActionButtons from "@/components/IndentGeneralFormActionButtons";
 import ProjectDetailsOverview from "@/pages/ProjectDetailsOverview";
 import { generateIgfPrintHtml } from "@/utils/igfPrint";
+import { useIsProjectStaffViewer } from '@/hooks/useProjectStaffApplicant';
 
 // ---------------------------------------------------------------------------
 // Workflow pipeline
@@ -251,6 +252,8 @@ const IndentGeneralFormDetails: React.FC = () => {
     const [isCommittedForGate, setIsCommittedForGate] = useState<boolean | null>(null);
     const [deptName, setDeptName] = useState("");
     const [prPreviewName, setPrPreviewName] = useState<string | null>(null);
+    // Project staff may not view project details.
+    const isProjectStaffViewer = useIsProjectStaffViewer();
 
     const { currentUser } = useFrappeAuth();
     const { roles } = useUserRoles(currentUser ?? null);
@@ -721,7 +724,7 @@ const IndentGeneralFormDetails: React.FC = () => {
                                 NIQ Form
                             </button>
                         )}
-                    {projectName && (
+                    {projectName && !isProjectStaffViewer && (
                         <button
                             onClick={() => setPrPreviewName(projectName)}
                             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 shadow-sm transition-all"

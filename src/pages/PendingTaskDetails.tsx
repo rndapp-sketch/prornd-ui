@@ -87,6 +87,7 @@ import { CancellationRequestView } from "@/components/CancellationRequestView";
 import { resolveBudgetHeadLabel } from "@/utils/resolveBudgetHeadLabel";
 import { resolveDepartmentLabel } from "@/utils/resolveDepartmentLabel";
 import { CancellationStatusBanner } from "../components/CancellationStatusBanner";
+import { useIsProjectStaffViewer } from '@/hooks/useProjectStaffApplicant';
 
 // Fields to hide from the overview
 const HIDDEN_FIELDS = [
@@ -3083,6 +3084,8 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
 
     // Project preview modal state
     const [prPreviewName, setPrPreviewName] = useState<string | null>(null);
+    // Project staff may not view project details.
+    const isProjectStaffViewer = useIsProjectStaffViewer();
     const [prPreviewLoading, setPrPreviewLoading] = useState(false);
     // Kafka Staging Commit Status Gate
     const [isCommittedForGate, setIsCommittedForGate] = useState<boolean | null>(null);
@@ -4006,7 +4009,7 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                     {/* View linked Project Registration — hidden when this doctype has no
                         DOCTYPE_PR_LINKS mapping at all (e.g. Leave Module, which links to a
                         PI, not a project), since the button would otherwise silently no-op. */}
-                    {doctype !== "Project Registration" && data && DOCTYPE_PR_LINKS[doctype] && (
+                    {doctype !== "Project Registration" && data && DOCTYPE_PR_LINKS[doctype] && !isProjectStaffViewer && (
                         <button
                             onClick={async () => {
                                 const directName = extractPRName(doctype, data);
