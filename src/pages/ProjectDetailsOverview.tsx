@@ -3414,7 +3414,8 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
     const location = useLocation();
     // Opened from the Task Registry: a read-only look at the project, so no Add Sanction /
     // Add Fund buttons, no "Funds Received" banner and no Applications tab.
-    const hideActions = hideActionsProp || !!(location.state as { fromTaskRegistry?: boolean } | null)?.fromTaskRegistry;
+    const hideActions = hideActionsProp || !!(location.state as { fromTaskRegistry?: boolean; readOnlyView?: boolean } | null)?.fromTaskRegistry
+        || !!(location.state as { readOnlyView?: boolean } | null)?.readOnlyView;
     const [activeTab, setActiveTab] = useState("overview");
     const [activityViewType, setActivityViewType] = useState<"fund" | "sanction">("sanction");
     const activityStreamRef = useRef<ActivityStreamHandle>(null);

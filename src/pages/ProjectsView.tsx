@@ -742,9 +742,13 @@ export function ProjectsView({ initialTab }: ProjectsViewProps) {
           ? doRndApprovalProjects
           : null;
     // Keep only the projects routed to this user; show the whole queue if that list can't be loaded.
-    const roleApprovalQueue = assignedPendingProjectNames
-      ? roleQueue?.filter((p) => assignedPendingProjectNames.has(p.name))
-      : roleQueue;
+    // A Permanent Employee (faculty) who also holds an approver role is a PI first: their view is
+    // limited to their own projects (PI / owner), without the role-wide approval queue.
+    const roleApprovalQueue = isPermanentEmployee
+      ? []
+      : assignedPendingProjectNames
+        ? roleQueue?.filter((p) => assignedPendingProjectNames.has(p.name))
+        : roleQueue;
 
     const combined = [
       ...(roleApprovalQueue ?? []),
@@ -783,6 +787,7 @@ export function ProjectsView({ initialTab }: ProjectsViewProps) {
     ownedLoading,
     ownedError,
     isHosRnd,
+    isPermanentEmployee,
     assignedPendingProjectNames,
     hosAprovalProjects,
     hosLoading,

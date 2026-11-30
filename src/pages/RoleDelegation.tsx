@@ -277,14 +277,22 @@ export default function RoleDelegation() {
                         <label className={labelClasses}>Access (roles)</label>
                         <div className="flex flex-wrap gap-2 pt-1">
                           {delegable.map((r) => (
-                            <label key={r} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold transition-colors",
+                            <label key={r} className={cn("flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold transition-colors",
+                              delegable.length === 1 ? "cursor-not-allowed opacity-90" : "cursor-pointer",
                               roles.includes(r) ? "border-[var(--psd-primary)] bg-[var(--psd-primary-light)] text-[var(--psd-primary)]" : "border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-heading)] hover:border-[var(--psd-primary)]/50")}>
-                              <input type="checkbox" className="h-4 w-4 accent-[#6842D9]" checked={roles.includes(r)}
+                              <input type="checkbox" className="h-4 w-4 accent-[#6842D9]"
+                                // With a single role there is nothing to choose: it is always given, so it cannot be changed
+                                checked={delegable.length === 1 ? true : roles.includes(r)}
+                                disabled={delegable.length === 1}
+                                readOnly={delegable.length === 1}
                                 onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} />
                               {r}
                             </label>
                           ))}
                         </div>
+                        {delegable.length === 1 && (
+                          <p className="mt-1 text-[11px] text-[var(--psd-muted)]">This is the only access you can give, so it is fixed.</p>
+                        )}
                       </div>
                     </div>
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
