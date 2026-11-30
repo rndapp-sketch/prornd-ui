@@ -320,6 +320,8 @@ const MemoizedFormField = memo(
                         field.fieldname === "ps_department" ||
                         field.fieldname === "implementation_department" ||
                         field.fieldname === "applicant_department" ||
+                        field.fieldname === "reimbursement_for_department" ||
+                        field.fieldname === "reimb_applying_for_department" ||
                         field.fieldname === "account_head") &&
                         value)
                         // Keep the native select's own text permanently transparent
@@ -343,7 +345,9 @@ const MemoizedFormField = memo(
                     field.fieldname === "upfa_department" ||
                     field.fieldname === "ps_department" ||
                     field.fieldname === "implementation_department" ||
-                    field.fieldname === "applicant_department") &&
+                    field.fieldname === "applicant_department" ||
+                    field.fieldname === "reimbursement_for_department" ||
+                    field.fieldname === "reimb_applying_for_department") &&
                     value && (
                       <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[calc(100%-2.5rem)] pointer-events-none z-20">
                         <DepartmentName name={value} />
@@ -374,6 +378,8 @@ const MemoizedFormField = memo(
                       field.fieldname === "ps_department" ||
                       field.fieldname === "implementation_department" ||
                       field.fieldname === "applicant_department" ||
+                      field.fieldname === "reimbursement_for_department" ||
+                      field.fieldname === "reimb_applying_for_department" ||
                       field.fieldname === "account_head") &&
                       value)
                       // Keep text permanently transparent (not just on blur) so it
@@ -396,7 +402,9 @@ const MemoizedFormField = memo(
                   field.fieldname === "upfa_department" ||
                   field.fieldname === "ps_department" ||
                   field.fieldname === "implementation_department" ||
-                  field.fieldname === "applicant_department") &&
+                  field.fieldname === "applicant_department" ||
+                  field.fieldname === "reimbursement_for_department" ||
+                  field.fieldname === "reimb_applying_for_department") &&
                   value ? (
                   <>
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[calc(100%-2.5rem)] pointer-events-none z-20">

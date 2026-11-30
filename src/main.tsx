@@ -42,6 +42,7 @@ import AddFundSanction from './pages/AddFundSanction.tsx';
 // import { UserCreation } from './pages/UserCreation.tsx'; // This one was correct as named
 // import UserList from './pages/UserList.tsx';
 import ProjectsView from './pages/ProjectsView.tsx';
+import RndStaffModules from './pages/RndStaffModules.tsx';
 import { OtherPIView } from './pages/OtherPIView.tsx';
 import ProjectDetails from './pages/ProjectDetails.tsx'; // Import ProjectDetails
 import ProjectDetailsOverview from './pages/ProjectDetailsOverview.tsx';
@@ -60,6 +61,7 @@ import InstituteReportingModule from './pages/dashboards/InstituteReportingModul
 import { StudentDashboard } from './pages/dashboards/StudentDashboard.tsx';
 import { IndependentResearcherDashboard } from './pages/dashboards/IndependentResearcherDashboard.tsx';
 import Reimbursement from './pages/reimbursement/Reimbursement.tsx';
+import ApplicationTypeList from './pages/ApplicationTypeList.tsx';
 import PendingTask from './pages/PendingTask.tsx';
 import PendingApplication from './pages/PendingApplication.tsx';
 import PendingTaskDetails from './pages/PendingTaskDetails.tsx';
@@ -338,6 +340,14 @@ const router = createBrowserRouter(
                     ),
                 },
                 {
+                    path: "rnd-staff-modules",
+                    element: (
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                            <RndStaffModules />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
                     path: "co-projects",
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User">
@@ -510,6 +520,14 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User"> {/* Adjust role as needed */}
                             <HRPortal />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
+                    path: "application-list",
+                    element: (
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                            <ApplicationTypeList />
                         </AuthRouteWrapper>
                     ),
                 },
