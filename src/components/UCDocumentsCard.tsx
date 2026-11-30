@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFrappeGetCall, useFrappePostCall } from 'frappe-react-sdk';
-import { CheckCircle2, Download, Eye, FileStack, Library, Loader2, PenLine, Plus, Search, Trash2, Upload, UserRound } from 'lucide-react';
+import { CheckCircle2, Eye, FileSearch, FileStack, Library, Loader2, PenLine, Plus, Search, Trash2, Upload, UserRound } from 'lucide-react';
 import { PrepareUCModal } from '@/components/ucPrepare/PrepareUCModal';
+import { ViewFileButton } from '@/components/FilePreviewModal';
 import { GroupCard, inputCls, labelCls } from '@/components/UCRequestShared';
 import { KindIcon, Modal, UploadFormatsModal } from '@/components/UCFormatLibraryShared';
 import { ucFormatLibraryAPI } from '@/services/apiService';
 import {
-    agencyMatches, downloadUrl, ghostBtn, iconBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat, type VerifiedCopy,
+    agencyMatches, ghostBtn, iconBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat, type VerifiedCopy,
     type UCRequestDocLike,
 } from '@/services/ucFormatLibrary';
 import { parseFrappeError } from '@/utils/errorUtils';
@@ -319,18 +320,22 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
                                 </button>
                             )}
                             {row.filled_pdf && (
-                                <a href={downloadUrl(row.filled_pdf)} title="The filled PDF — print and sign this"
+                                <ViewFileButton url={row.filled_pdf} title={`${row.document_title} (filled PDF — print and sign this)`}
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold border border-emerald-300 text-emerald-700 hover:bg-emerald-50">
-                                    <Download className="w-3.5 h-3.5" /> PDF
-                                </a>
+                                    <Eye className="w-3.5 h-3.5" /> PDF
+                                </ViewFileButton>
                             )}
                             {row.filled_file && (
-                                <a href={downloadUrl(row.filled_file)} title="The agency's file with the values filled in"
+                                <ViewFileButton url={row.filled_file} title={`${row.document_title} (filled agency file)`}
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold border border-zinc-200 text-zinc-700 hover:border-[#D97757]">
-                                    <Download className="w-3.5 h-3.5" /> .docx
-                                </a>
+                                    <Eye className="w-3.5 h-3.5" /> .docx
+                                </ViewFileButton>
                             )}
-                            {row.source_file && <a className={iconBtn} href={downloadUrl(row.source_file)} title="Download the blank format"><Download className="w-4 h-4" /></a>}
+                            {row.source_file && (
+                                <ViewFileButton url={row.source_file} title={`${row.document_title} (blank format)`} className={iconBtn}>
+                                    <FileSearch className="w-4 h-4" />
+                                </ViewFileButton>
+                            )}
                             {editable && (
                                 <button className={cn(iconBtn, 'hover:text-red-600 hover:bg-red-50')} onClick={() => remove(row)} disabled={removing} title="Remove from this request">
                                     <Trash2 className="w-4 h-4" />

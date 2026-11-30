@@ -1,8 +1,8 @@
 import React from 'react';
-import { getFileUrl } from "@/utils/fileUtils";
 import { cn } from '@/lib/utils';
-import { PaperclipIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { DepartmentName } from '@/components/DepartmentName';
+import { FileViewLink } from '@/components/FilePreviewModal';
 import { DateInputDMY } from '@/components/ui/date-input-dmy';
 import { financialYearsSince, financialYearOf } from '@/services/ucLedger';
 import { UC_PERIOD_KINDS, UC_PERIOD_KIND_LABELS, checkUcPeriod, fyOf, fyRange, type UCPeriodKind } from '@/utils/ucPeriod';
@@ -53,17 +53,7 @@ export const FileField = ({
 }) => (
     <div className="space-y-1">
         <label className={labelCls}>{label}</label>
-        {typeof value === 'string' && value && (
-            <a
-                href={getFileUrl(value)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 mb-2 px-3 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-md text-sm font-medium"
-            >
-                <PaperclipIcon className="w-3.5 h-3.5" />
-                {decodeURIComponent(value.split('/').pop() || 'File')}
-            </a>
-        )}
+        {typeof value === 'string' && value && <FileViewLink url={value} title={label} className="mb-2" />}
         <input
             type="file"
             accept={UC_UPLOAD_ACCEPT}
@@ -310,17 +300,7 @@ const newRow = (): UCAttachmentRow => ({
     attachment: null,
 });
 
-const FileLinkInline = ({ url }: { url: string }) => (
-    <a
-        href={getFileUrl(url)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-[#D97757] hover:underline max-w-full"
-    >
-        <PaperclipIcon className="w-3.5 h-3.5 shrink-0" />
-        <span className="truncate">{decodeURIComponent(url.split('/').pop() || 'File')}</span>
-    </a>
-);
+const FileLinkInline = ({ url, title }: { url: string; title?: string }) => <FileViewLink url={url} title={title} compact />;
 
 /** Documents table of a UC Request: add/remove rows while `onChange` is given. */
 export const UCAttachmentRows = ({
@@ -386,7 +366,7 @@ export const UCAttachmentRows = ({
                                 </td>
                                 <td className="px-3 py-2 max-w-[260px]">
                                     {typeof row.attachment === 'string' && row.attachment && (
-                                        <FileLinkInline url={row.attachment} />
+                                        <FileLinkInline url={row.attachment} title={[row.document_type, row.description].filter(Boolean).join(' — ')} />
                                     )}
                                     {editable && (
                                         <input

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { CancellationLockBanner } from "@/components/CancellationLock";
-import { getFileUrl } from "@/utils/fileUtils";
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { useParams, useNavigate } from 'react-router-dom';
 import { useFrappePostCall, useFrappeAuth, useFrappeGetCall, useFrappeGetDoc } from 'frappe-react-sdk';
@@ -8,7 +7,7 @@ import { useUserRoles } from '@/components/UserRole';
 import { cn } from '@/lib/utils';
 import {
     CalendarIcon, EditIcon, Send, ChevronRight, CheckCircle2, XCircle, Clock,
-    FolderIcon, FileCheck2, LandmarkIcon, PaperclipIcon, Printer, Building2, Stamp, UploadIcon, Files, Save,
+    FolderIcon, FileCheck2, LandmarkIcon, Printer, Building2, Stamp, UploadIcon, Files, Save,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { GlobalLoader } from '@/components/ui/global-loader';
@@ -21,6 +20,7 @@ import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButto
 import ViewProjectButton from '@/components/ViewProjectButton';
 import { UCLedgerCard } from '@/components/UCLedger';
 import { UCDocumentsCard } from '@/components/UCDocumentsCard';
+import { FileViewLink } from '@/components/FilePreviewModal';
 import { ucPeriodLabel } from '@/utils/ucPeriod';
 import { ActivityLog } from '@/components/ActivityLog';
 import { P11PrintModal } from '@/components/P11PrintModal';
@@ -130,15 +130,7 @@ const FileLink = ({ label, url }: { label: string; url?: string }) => (
     <div className="space-y-1">
         <p className={labelCls}>{label}</p>
         {url ? (
-            <a
-                href={getFileUrl(url)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-3 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-md text-sm font-medium max-w-full"
-            >
-                <PaperclipIcon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{decodeURIComponent(url.split('/').pop() || 'File')}</span>
-            </a>
+            <FileViewLink url={url} title={label} />
         ) : (
             <p className="text-sm text-zinc-400 dark:text-zinc-500 italic">Not uploaded</p>
         )}

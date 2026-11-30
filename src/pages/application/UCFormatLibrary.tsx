@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useFrappeGetCall, useFrappePostCall } from 'frappe-react-sdk';
 import {
-    Archive, ArchiveRestore, Download, FileText, History, Library, Loader2, Pencil, Plus, RefreshCw, Search, Trash2,
+    Archive, ArchiveRestore, Download, Eye, FileText, History, Library, Loader2, Pencil, Plus, RefreshCw, Search, Trash2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { ViewFileButton } from '@/components/FilePreviewModal';
 import { ErrorModal } from '@/components/ErrorModal';
 import { fileToBase64, ucFormatLibraryAPI } from '@/services/apiService';
 import {
@@ -233,6 +234,7 @@ const UCFormatLibrary: React.FC = () => {
                                             </td>
                                             <td className="px-4 py-2.5">
                                                 <div className="flex justify-end gap-0.5">
+                                                    <ViewFileButton url={f.file_url} title={f.title} className={iconBtn}><Eye className="w-4 h-4" /></ViewFileButton>
                                                     <a className={iconBtn} href={downloadUrl(f.file_url)} title="Download the agency's file"><Download className="w-4 h-4" /></a>
                                                     {f.working_file_url && (
                                                         <a className={iconBtn} href={downloadUrl(f.working_file_url)} title="Download the converted working copy"><FileText className="w-4 h-4" /></a>
