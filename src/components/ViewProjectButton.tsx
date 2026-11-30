@@ -7,6 +7,7 @@ import { ResizeEdges } from '@/components/ResizeEdges';
 import { FolderOpenIcon, XIcon } from 'lucide-react';
 import ProjectDetailsOverview from '@/pages/ProjectDetailsOverview';
 import { DOCTYPE_PR_LINKS, type PRLinkStrategy } from '@/utils/projectTypeMapping';
+import { useIsProjectStaffViewer } from '@/hooks/useProjectStaffApplicant';
 
 function extractPRName(doctype: string, data: Record<string, any>): string | null {
     const mapping = DOCTYPE_PR_LINKS[doctype];
@@ -66,6 +67,8 @@ const ViewProjectButton = ({
 }) => {
     const [prPreviewName, setPrPreviewName] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
+    // Project staff may not view project details, so they get no button.
+    const hideForProjectStaff = useIsProjectStaffViewer();
 
     // Keep the preview open across page navigation (see lib/persistentPopups).
     const mountPath = useRef(window.location.pathname);
@@ -80,7 +83,7 @@ const ViewProjectButton = ({
         }
     }, []);
 
-    if (!data) return null;
+    if (!data || hideForProjectStaff) return null;
 
     const handleClick = async () => {
         const directName = extractPRName(doctype, data);

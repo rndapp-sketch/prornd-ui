@@ -6140,7 +6140,7 @@ const IndentCumSanctionSheetForm: React.FC = () => {
                   )}
                 </div>
               )}
-              {(formData.project_ref ||
+              {!staffMode && (formData.project_ref ||
                 formData.project_no ||
                 formData.project_code ||
                 projectRefParam ||
