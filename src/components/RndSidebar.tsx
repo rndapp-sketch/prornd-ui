@@ -949,6 +949,16 @@ export function AppSidebar() {
                     <div className="mx-3 mt-3 mb-2 p-1.5 space-y-0.5 rounded-xl bg-[var(--psd-surface)]/70 ring-1 ring-[var(--psd-border)] backdrop-blur-sm">
                         <SidebarMenuItem>
                             <SidebarMenuButton
+                                onClick={() => navigate("/rnd-staff-modules")}
+                                className={utilButtonClass(isActivePath("/rnd-staff-modules"))}
+                                tooltip="R&D (Dealing Staff)"
+                            >
+                                <UsersIcon className="!w-5 !h-5 flex-shrink-0 text-[var(--psd-primary)]" strokeWidth={1.75} />
+                                {expanded && <span>R&D (Dealing Staff)</span>}
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                            <SidebarMenuButton
                                 onClick={() => setIsHelpOpen(true)}
                                 className={utilButtonClass(isHelpOpen, "manual")}
                                 tooltip="User Manual"
