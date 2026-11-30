@@ -138,7 +138,7 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, onCh
                     {v.overridden && <p className="mt-1 text-[11px] text-amber-700">Typed over the worked-out value ({v.auto || 'empty'}). The PI and approvers see this.</p>}
                 </div>
                 <label className={cn('flex items-center gap-2 font-semibold', v.checked ? 'text-emerald-700' : 'text-zinc-700 dark:text-zinc-300')}>
-                    <input type="checkbox" disabled={!editable || !v.value} checked={v.checked} onChange={(e) => onValue({ ...v, checked: e.target.checked })} />
+                    <input type="checkbox" disabled={!editable || (!v.value && src.kind !== 'manual')} checked={v.checked} onChange={(e) => onValue({ ...v, checked: e.target.checked })} />
                     <CheckCircle2 className="w-4 h-4" /> Checked against the ledger
                 </label>
             </div>

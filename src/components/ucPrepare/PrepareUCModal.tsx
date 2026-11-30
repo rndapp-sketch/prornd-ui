@@ -10,7 +10,7 @@ import { getFileUrl } from '@/utils/fileUtils';
 import { parseFrappeError } from '@/utils/errorUtils';
 import { readDocx, type DocxModel } from '@/utils/docx/docxModel';
 import { anchorFromSelection, buildEditorContent, contextLabelAt, wordRangeAt } from '@/utils/docx/docxToEditor';
-import { TextSelection, type EditorState } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection, type EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { loadUcFigures, type UCFigures } from '@/utils/ucFill/figures';
 import { VARIABLE_BY_KEY, evaluateField, formatValue, type FieldResult, type VariableDef } from '@/utils/ucFill/variables';
@@ -19,6 +19,7 @@ import {
     type DocMapping, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
 } from '@/utils/ucFill/types';
 import { ucPeriodLabel } from '@/utils/ucPeriod';
+import { isDeletionField } from '@/utils/docx/blanks';
 import { ucFormatLibraryAPI } from '@/services/apiService';
 import { changedFieldIds, downloadUrl, ghostBtn, primaryBtn, type UCFilledDocumentRow, type VerifiedCopy } from '@/services/ucFormatLibrary';
 import { bytesToBase64, combinePdfs, makeDocumentOutputs } from '@/utils/ucFill/outputs';
@@ -94,6 +95,10 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const closeQuick = useUcFillStore((s) => s.closeQuick);
     const setQuickEnabled = useUcFillStore((s) => s.setQuickEnabled);
     const dblClick = useRef<(view: EditorView, pos: number, event: MouseEvent) => boolean>(() => false);
+    const typeIn = useRef<(view: EditorView, text: string) => boolean>(() => false);
+    const keyDown = useRef<(view: EditorView, event: KeyboardEvent) => boolean>(() => false);
+    // After the content is rebuilt (a field added / grown), put the cursor back next to it
+    const pendingCursor = useRef<{ fid: string; side: 'before' | 'after' } | null>(null);
 
     const { call: fetchHeads } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>(BUDGET_HEADS_METHOD);
     const { call: saveFill } = useFrappePostCall<{ message: { row: UCFilledDocumentRow } }>(ucFormatLibraryAPI.saveFill);
@@ -210,13 +215,14 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             const v = values[f.id];
             const r = results[f.id];
             const text = v?.value ?? '';
+            const deleted = !text && isDeletionField(f);
             const state: ChipView['state'] = f.source.kind === 'manual'
-                ? (text ? 'manual' : 'empty')
+                ? (text ? 'manual' : deleted ? 'deleted' : 'empty')
                 : v?.overridden ? 'override'
                     : r?.error && figures ? 'error'
                         : text ? 'auto' : 'empty';
             chips[f.id] = {
-                text, state, checked: !!v?.checked, changed: changed.has(f.id),
+                text: deleted ? f.original : text, state, checked: !!v?.checked, changed: changed.has(f.id),
                 title: [f.label, r?.error || r?.explain, v?.overridden ? `Typed over: ${v.auto || 'empty'}` : ''].filter(Boolean).join(' — '),
             };
         }
@@ -233,12 +239,27 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         extensions: ucEditorExtensions,
         editable,
         content: '',
-        editorProps: { handleDoubleClick: (view, pos, event) => dblClick.current(view, pos, event) },
+        editorProps: {
+            handleDoubleClick: (view, pos, event) => dblClick.current(view, pos, event),
+            handleTextInput: (view, _from, _to, text) => typeIn.current(view, text),
+            handleKeyDown: (view, event) => keyDown.current(view, event),
+            handlePaste: (view, event) => {
+                const text = event.clipboardData?.getData('text/plain')?.replace(/\s*\n\s*/g, ' ') || '';
+                return text ? typeIn.current(view, text) : true;
+            },
+        },
     });
     const structure = useMemo(() => JSON.stringify(mapping.fields.map((f) => [f.id, f.anchor])), [mapping.fields]);
     useEffect(() => {
         if (!editor || !model) return;
         editor.chain().setMeta(UC_ALLOW, true).setContent(buildEditorContent(model, mapping.fields)).run();
+        const want = pendingCursor.current;
+        if (want) {
+            pendingCursor.current = null;
+            let at = -1;
+            editor.state.doc.descendants((n, pos) => { if (at < 0 && n.type.name === 'ucField' && n.attrs.fid === want.fid) at = pos; });
+            if (at >= 0) editor.chain().focus().setTextSelection(want.side === 'after' ? at + 1 : at).run();
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editor, model, structure]);
 
@@ -302,6 +323,116 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         if (id) setTimeout(() => openQuick({ fid: id, x: event.clientX, y: event.clientY, context }), 30);
         return true;
     };
+    // ---------------------------------------------------------------- typing in the document
+    // Everything typed or deleted becomes a field, so the filled .docx and the PDF show
+    // exactly what is on screen and every change is visible to whoever checks it.
+    const fieldOf = (id: string) => mapping.fields.find((f) => f.id === id);
+    /** Change a field's value from the keyboard (functional, so fast typing never loses keys). */
+    const editValue = (fid: string, change: (value: string) => string) => {
+        const field = fieldOf(fid);
+        if (!field) return;
+        touch();
+        setValues((cur) => {
+            const v = cur[fid] ?? { value: '', auto: null, overridden: false, checked: false };
+            const value = change(v.value);
+            return {
+                ...cur,
+                // Typed by hand: Staff wrote it, so it counts as checked. Over a ledger value: check again.
+                [fid]: field.source.kind === 'manual'
+                    ? { ...v, value, overridden: false, checked: true }
+                    : { ...v, value, overridden: value !== (v.auto ?? ''), checked: false },
+            };
+        });
+    };
+    const chipAt = (node: { type: { name: string }; attrs: Record<string, unknown> } | null | undefined) =>
+        node?.type.name === 'ucField' ? (node.attrs.fid as string) : null;
+    /** A hand-entered field from `state`'s selection / cursor with `value`, cursor after it. */
+    const newTypedField = (state: EditorState, value: string) => {
+        const id = createField(state);
+        if (!id) return;
+        setValues((cur) => ({ ...cur, [id]: { value, auto: null, overridden: false, checked: true } }));
+        pendingCursor.current = { fid: id, side: 'after' };
+        select(id);
+    };
+    /** Grow a deletion field over one more character to its left / right. */
+    const growDeletion = (view: EditorView, fid: string, side: 'left' | 'right') => {
+        const field = fieldOf(fid);
+        if (!field || !('spans' in field.anchor)) return;
+        let chipPos = -1;
+        view.state.doc.descendants((n, pos) => { if (chipPos < 0 && n.type.name === 'ucField' && n.attrs.fid === fid) chipPos = pos; });
+        if (chipPos < 0) return;
+        const $chip = view.state.doc.resolve(side === 'left' ? chipPos : chipPos + 1);
+        const next = side === 'left' ? $chip.nodeBefore : $chip.nodeAfter;
+        const src = next?.isText ? next.marks.find((m) => m.type.name === 'ucSrc')?.attrs as { r: number; o: number } | undefined : undefined;
+        if (!next || !src) return;
+        const idx = side === 'left' ? src.o + next.text!.length - 1 : src.o;
+        const ch = next.text![side === 'left' ? next.text!.length - 1 : 0];
+        const spans = [...field.anchor.spans];
+        const hit = spans.find((sp) => sp.r === src.r && (side === 'left' ? sp.s === idx + 1 : sp.e === idx));
+        if (hit) { if (side === 'left') hit.s = idx; else hit.e = idx + 1; } else spans.push({ r: src.r, s: idx, e: idx + 1 });
+        updateField({ ...field, anchor: { spans }, original: side === 'left' ? ch + field.original : field.original + ch });
+        setValues((cur) => ({ ...cur, [fid]: { value: '', auto: null, overridden: false, checked: true } }));
+        pendingCursor.current = { fid, side: side === 'left' ? 'before' : 'after' };
+    };
+
+    typeIn.current = (view, text) => {
+        if (!editable || !model) return true;
+        const sel = view.state.selection;
+        if (sel instanceof NodeSelection && chipAt(sel.node)) { editValue(chipAt(sel.node)!, () => text); return true; }
+        if (sel.empty) {
+            const before = chipAt(sel.$from.nodeBefore);
+            if (before) { editValue(before, (v) => v + text); return true; }
+            const after = chipAt(sel.$from.nodeAfter);
+            if (after) { editValue(after, (v) => text + v); return true; }
+        }
+        newTypedField(view.state, text);
+        return true;
+    };
+
+    keyDown.current = (view, event) => {
+        if (!editable || !model) return false;
+        if (event.key === 'Enter') return true; // the agency's layout stays as it is
+        if (event.key !== 'Backspace' && event.key !== 'Delete') return false;
+        const back = event.key === 'Backspace';
+        const sel = view.state.selection;
+        if (sel instanceof NodeSelection && chipAt(sel.node)) {
+            const fid = chipAt(sel.node)!;
+            const f = fieldOf(fid);
+            if (f?.source.kind === 'manual' && !isDeletionField(f)) deleteField(fid); else editValue(fid, () => '');
+            return true;
+        }
+        if (!sel.empty) { newTypedField(view.state, ''); return true; } // delete the selected agency text
+        const near = back ? sel.$from.nodeBefore : sel.$from.nodeAfter;
+        const fid = chipAt(near);
+        if (fid) {
+            const f = fieldOf(fid);
+            const current = values[fid]?.value ?? '';
+            if (current) {
+                const next = back ? current.slice(0, -1) : current.slice(1);
+                // A typed field emptied by Backspace gives its blank back
+                if (!next && f?.source.kind === 'manual' && !isDeletionField(f)) deleteField(fid);
+                else editValue(fid, () => next);
+            } else if (f && isDeletionField(f)) {
+                growDeletion(view, fid, back ? 'left' : 'right');
+            }
+            return true;
+        }
+        // Delete one character of the agency's text
+        const from = back ? sel.from - 1 : sel.from;
+        const to = back ? sel.from : sel.from + 1;
+        const ch = from < 0 ? '' : view.state.doc.textBetween(Math.max(0, from), to);
+        if (!ch) return true;
+        // A blank is not text to delete: step over it (typing there fills the blank)
+        if (/[_….\-–—]/.test(ch)) {
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, back ? from : to)));
+            return true;
+        }
+        const state = view.state.apply(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+        newTypedField(state, '');
+        if (pendingCursor.current) pendingCursor.current.side = back ? 'before' : 'after';
+        return true;
+    };
+
     const previewOf = (v: VariableDef) =>
         formatValue(v.get({ doc: docWithPeriod, deptName, figures, headMapping, groupSets: mapping.groupSets }), v.format);
     const nextUnchecked = () => {
@@ -497,7 +628,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                                 title="Select the blank or old value in the document (or put the cursor in an empty cell), then click">
                                 <MousePointerClick className="w-4 h-4" /> Make field from selection
                             </button>
-                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Tip: <b>double-click</b> a blank (or an old value) to make it a field and say what goes there.</span>
+                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Click and <b>type</b> straight into the form, or <b>double-click</b> a blank to fill it from the ledger.</span>
                             <span className="ml-auto flex items-center gap-3 text-[10px] text-zinc-500">
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />from ledger</span>
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>

@@ -7,7 +7,7 @@
  */
 import JSZip from 'jszip';
 import { W, loadDocumentXml, parseDocumentDom } from './docxModel';
-import { effectiveSpans } from './blanks';
+import { effectiveSpans, isDeletionField } from './blanks';
 import type { FilledValues, UCFieldDef } from '@/utils/ucFill/types';
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -31,8 +31,8 @@ export async function buildFilledDocx(original: ArrayBuffer, fields: UCFieldDef[
     const edits = new Map<number, Edit[]>();
     for (const field of fields) {
         const value = values[field.id]?.value ?? '';
-        // An empty value leaves the agency's blank as it was
-        if (!value) continue;
+        // An empty value leaves the agency's blank as it was, unless Staff deleted real text
+        if (!value && !isDeletionField(field)) continue;
         if ('p' in field.anchor) {
             const p = model.paraNodes[field.anchor.p];
             if (!p) continue;

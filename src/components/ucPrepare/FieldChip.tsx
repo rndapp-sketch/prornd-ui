@@ -24,12 +24,13 @@ export const FieldChip = ({ node }: NodeViewProps) => {
                 state === 'manual' && 'bg-sky-50 border-sky-300 text-sky-900',
                 state === 'error' && 'bg-red-50 border-red-400 text-red-700',
                 state === 'empty' && 'bg-zinc-100 border-dashed border-zinc-400 text-zinc-500',
+                state === 'deleted' && 'bg-red-50 border-red-300 text-red-500 line-through',
                 chip?.changed && 'ring-2 ring-amber-400',
                 selected && 'ring-2 ring-[#D97757] ring-offset-1',
             )}
         >
             {chip?.checked && <span className="text-emerald-600 font-bold">✓</span>}
-            {chip?.text || <span className="italic">{state === 'error' ? 'error' : 'value'}</span>}
+            {chip?.text || <span className="italic">{state === 'error' ? 'error' : state === 'deleted' ? 'deleted' : 'value'}</span>}
         </NodeViewWrapper>
     );
 };

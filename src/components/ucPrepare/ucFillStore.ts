@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ChipState = 'auto' | 'override' | 'manual' | 'error' | 'empty';
+export type ChipState = 'auto' | 'override' | 'manual' | 'error' | 'empty' | 'deleted';
 
 export interface ChipView {
     text: string;

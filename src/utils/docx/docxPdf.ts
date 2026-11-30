@@ -10,7 +10,7 @@
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import type { DocxBlock, DocxModel, DocxPara } from './docxModel';
-import { effectiveSpans } from './blanks';
+import { effectiveSpans, isDeletionField } from './blanks';
 import type { FilledValues, UCFieldDef } from '@/utils/ucFill/types';
 
 // Private-use characters mark where a value starts / ends until the text is escaped
@@ -29,7 +29,7 @@ export function renderFilledHtml(model: DocxModel, fields: UCFieldDef[], values:
             if (v) byPara.set(f.anchor.p, [...(byPara.get(f.anchor.p) || []), v]);
             continue;
         }
-        if (!v) continue; // empty value: the agency's blank stays
+        if (!v && !isDeletionField(f)) continue; // empty value: the agency's blank stays (deleted text goes)
         effectiveSpans(model, f.anchor.spans)
             .forEach((sp, i) => byRun.set(sp.r, [...(byRun.get(sp.r) || []), { s: sp.s, e: sp.e, text: i === 0 ? v : '' }]));
     }

@@ -89,3 +89,11 @@ export function effectiveSpans(model: DocxModel, spans: Span[]): Span[] {
     // Earlier runs first, so the value still lands where the blank starts
     return [...before, first, ...middle, ...(last === first ? [] : [last]), ...after];
 }
+
+/**
+ * A hand-entered field with an empty value on real text deletes that text (Staff deleted
+ * it in the editor). An empty value on a blank, or on an insert point, leaves the agency's
+ * blank as it was.
+ */
+export const isDeletionField = (f: { source: { kind: string }; original: string }) =>
+    f.source.kind === 'manual' && !!f.original && !/^[\s_….\-–—]*$/.test(f.original);
