@@ -57,6 +57,8 @@ export interface DocxModel {
     paraNodes: Element[];
     /** Run id → the same text in a text box's mc:Fallback copy. */
     twins: Map<number, Element[]>;
+    /** Run id → its paragraph's run list and position in it (for blanks spread over runs). */
+    runPlace: Map<number, { runs: DocxRun[]; i: number }>;
 }
 
 const isW = (n: Node, name: string): n is Element =>
@@ -223,7 +225,14 @@ export function parseDocumentDom(xdoc: Document): DocxModel {
         return { kind: 'table', rows };
     };
 
-    return { blocks: parseBlocks(body), textNodes, paraNodes, twins };
+    const blocks = parseBlocks(body);
+    const runPlace = new Map<number, { runs: DocxRun[]; i: number }>();
+    const index = (list: DocxBlock[]) => list.forEach((b) => {
+        if (b.kind === 'p') b.runs.forEach((r, i) => { if (r.id >= 0) runPlace.set(r.id, { runs: b.runs, i }); });
+        else b.rows.forEach((row) => row.forEach((c) => index(c.blocks)));
+    });
+    index(blocks);
+    return { blocks, textNodes, paraNodes, twins, runPlace };
 }
 
 /** Load a .docx (bytes) and read its main document. */

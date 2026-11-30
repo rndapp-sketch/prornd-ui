@@ -10,6 +10,7 @@ import type { JSONContent } from '@tiptap/react';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import type { DocxBlock, DocxModel, DocxPara } from './docxModel';
+import { effectiveSpans } from './blanks';
 import type { FieldAnchor, UCFieldDef } from '@/utils/ucFill/types';
 
 interface Placement {
@@ -30,7 +31,8 @@ export function buildEditorContent(model: DocxModel, fields: UCFieldDef[]): JSON
             byPara.set(field.anchor.p, [...(byPara.get(field.anchor.p) || []), field]);
             continue;
         }
-        const spans = [...spansOf(field.anchor)].sort((a, b) => a.r - b.r || a.s - b.s);
+        // The whole blank around the field goes, not just the part it was placed on
+        const spans = effectiveSpans(model, spansOf(field.anchor));
         spans.forEach((sp, i) => byRun.set(sp.r, [...(byRun.get(sp.r) || []), { field, s: sp.s, e: sp.e, chip: i === 0 }]));
     }
     byRun.forEach((list) => list.sort((a, b) => a.s - b.s));
@@ -145,4 +147,50 @@ export function anchorFromSelection(state: EditorState): AnchorResult {
     const $to = state.doc.resolve(to);
     if ($from.parent !== $to.parent) return { ok: false, reason: 'Keep the selection inside one line or cell.' };
     return { ok: true, anchor: { spans }, original };
+}
+
+const LEADER_CH = /[_….\-–—]/;
+const LEAF = '\uE000';
+
+/**
+ * The blank or word under a double-click: a run of blank characters (____, ……, -----)
+ * across text nodes, else the word. null outside text; {from, to} equal in an empty line.
+ */
+export function wordRangeAt(state: EditorState, pos: number): { from: number; to: number } | null {
+    const $pos = state.doc.resolve(pos);
+    const parent = $pos.parent;
+    if (!parent.isTextblock) return null;
+    if (!parent.textContent) return { from: pos, to: pos };
+    // One character per position; fields and breaks are a private-use mark and stop the range
+    const text = parent.textBetween(0, parent.content.size, undefined, LEAF);
+    let i = Math.min($pos.parentOffset, text.length - 1);
+    const isLeader = (c: string | undefined) => !!c && LEADER_CH.test(c);
+    const isWord = (c: string | undefined) => !!c && /\S/.test(c) && c !== LEAF && !LEADER_CH.test(c);
+    if (!isLeader(text[i]) && !isWord(text[i]) && (isLeader(text[i - 1]) || isWord(text[i - 1]))) i -= 1;
+    const test = isLeader(text[i]) ? isLeader : isWord(text[i]) ? isWord : null;
+    if (!test) return { from: pos, to: pos };
+    let a = i;
+    let b = i + 1;
+    while (a > 0 && test(text[a - 1])) a--;
+    while (b < text.length && test(text[b])) b++;
+    const start = $pos.start();
+    return { from: start + a, to: start + b };
+}
+
+/** The words that say what belongs at `pos`: a table cell's column header and row label, or the text before it. */
+export function contextLabelAt(state: EditorState, pos: number): string {
+    const $pos = state.doc.resolve(pos);
+    const clean = (s: string) => s.replace(/[_….\-–—]{2,}/g, ' ').replace(/\s+/g, ' ').trim();
+    for (let d = $pos.depth; d > 0; d--) {
+        if ($pos.node(d).type.name !== 'tableCell') continue;
+        const row = $pos.node(d - 1);
+        const table = $pos.node(d - 2);
+        const col = $pos.index(d - 1);
+        const header = table.firstChild && table.firstChild !== row ? clean(table.firstChild.maybeChild(col)?.textContent || '') : '';
+        const rowLabel = col > 0 ? clean(row.firstChild?.textContent || '') : '';
+        const here = clean($pos.parent.textBetween(0, $pos.parentOffset, undefined, ' '));
+        return [header, rowLabel, here].filter(Boolean).join(' — ');
+    }
+    const before = clean($pos.parent.textBetween(0, $pos.parentOffset, undefined, ' '));
+    return before.length > 90 ? before.slice(-90) : before;
 }

@@ -7,6 +7,7 @@
  */
 import JSZip from 'jszip';
 import { W, loadDocumentXml, parseDocumentDom } from './docxModel';
+import { effectiveSpans } from './blanks';
 import type { FilledValues, UCFieldDef } from '@/utils/ucFill/types';
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -46,7 +47,7 @@ export async function buildFilledDocx(original: ArrayBuffer, fields: UCFieldDef[
             p.appendChild(r);
             continue;
         }
-        const spans = [...field.anchor.spans].sort((a, b) => a.r - b.r || a.s - b.s);
+        const spans = effectiveSpans(model, field.anchor.spans);
         spans.forEach((sp, i) => edits.set(sp.r, [...(edits.get(sp.r) || []), { s: sp.s, e: sp.e, text: i === 0 ? value : '' }]));
     }
 
