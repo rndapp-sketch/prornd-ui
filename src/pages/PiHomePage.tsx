@@ -844,25 +844,25 @@ export function PiHomePage() {
                         <li key={`${a.doctype}-${a.id}`}>
                           <button
                             onClick={() => navigate(a.route)}
-                            className="psd-focus group block w-full px-4 py-3 text-left transition-colors hover:bg-[var(--psd-primary-light)]/40"
+                            className="psd-focus group block w-full px-3.5 py-1.5 text-left transition-colors hover:bg-[var(--psd-primary-light)]/40"
                           >
                             {/* Line 1: what it is, and where it stands */}
                             <span className="flex items-center justify-between gap-3">
                               <span className="flex min-w-0 items-center gap-2">
                                 <span className={cn("size-2 shrink-0 rounded-full", stateDot(a.workflow_state))} />
-                                <span className="truncate text-[13.5px] font-bold text-[var(--psd-heading)]">{a.title || a.doctype}</span>
+                                <span className="truncate text-[12.5px] font-bold text-[var(--psd-heading)]">{a.title || a.doctype}</span>
                               </span>
                               <span className="flex shrink-0 items-center gap-2">
-                                <span className="hidden text-[11px] text-[var(--psd-muted)] sm:inline">
+                                <span className="hidden text-[10.5px] text-[var(--psd-muted)] sm:inline">
                                   {created ? "Created" : "Updated"} {relativeTime(a.modified)}
                                 </span>
-                                <span className={cn("rounded-full px-2.5 py-0.5 text-[11px] font-semibold", statePill(a.workflow_state))}>{a.workflow_state}</span>
-                                <ChevronRight className="size-4 text-[var(--psd-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--psd-primary)]" />
+                                <span className={cn("rounded-full px-2 py-px text-[10.5px] font-semibold", statePill(a.workflow_state))}>{a.workflow_state}</span>
+                                <ChevronRight className="size-3.5 text-[var(--psd-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--psd-primary)]" />
                               </span>
                             </span>
 
                             {/* Line 2: ID and project, plain muted text */}
-                            <span className="mt-0.5 block truncate pl-4 font-mono text-[11px] text-[var(--psd-muted)]">
+                            <span className="block truncate pl-4 font-mono text-[10.5px] leading-tight text-[var(--psd-muted)]">
                               {a.title ? `${a.doctype} · ` : ""}{a.id}{a.projectNo ? `  ·  ${a.projectNo}` : ""}
                             </span>
 
@@ -870,13 +870,13 @@ export function PiHomePage() {
                             {(() => {
                               const c = a.latestComment;
                               if (c === undefined)
-                                return <span className="mt-1.5 block h-3 w-2/3 animate-pulse rounded bg-zinc-200/70 pl-4 dark:bg-zinc-700/50" />;
+                                return <span className="mt-1 block h-2.5 w-2/3 animate-pulse rounded bg-zinc-200/70 pl-4 dark:bg-zinc-700/50" />;
                               if (c === null)
-                                return <span className="mt-1.5 block pl-4 text-[12px] italic text-[var(--psd-muted)]">No comments yet</span>;
+                                return <span className="block pl-4 text-[11px] italic leading-tight text-[var(--psd-muted)]">No comments yet</span>;
                               const putBack = /put\s*back/i.test(c.text.slice(0, 40));
                               return putBack ? (
                                 <span
-                                  className="ml-4 mt-1.5 flex items-start gap-2 rounded-lg border border-[var(--psd-returned)]/35 bg-[var(--psd-returned-bg)] px-2.5 py-1.5 text-[12px]"
+                                  className="ml-4 mt-1 flex items-start gap-2 rounded-md border border-[var(--psd-returned)]/35 bg-[var(--psd-returned-bg)] px-2 py-1 text-[11.5px]"
                                   title={`${c.user}${c.role ? ` (${c.role})` : ""}, ${relativeTime(c.timestamp)}: ${c.text}`}
                                 >
                                   <RotateCcw className="mt-0.5 size-3.5 shrink-0 text-[var(--psd-returned)]" />
@@ -891,7 +891,7 @@ export function PiHomePage() {
                                   </span>
                                 </span>
                               ) : (
-                                <span className="mt-1.5 flex items-center gap-1.5 pl-4 text-[12px]">
+                                <span className="flex items-center gap-1.5 pl-4 text-[11.5px] leading-tight">
                                   <MessageSquare className="size-3 shrink-0 text-[var(--psd-muted)]" />
                                   <span className="shrink-0 font-bold text-[var(--psd-heading)]">{c.user}</span>
                                   {c.role && <span className="shrink-0 font-semibold text-[#0B6B63] dark:text-teal-300">{c.role}</span>}
