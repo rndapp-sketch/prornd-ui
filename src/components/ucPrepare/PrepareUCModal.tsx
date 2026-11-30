@@ -9,9 +9,11 @@ import { cn } from '@/lib/utils';
 import { getFileUrl } from '@/utils/fileUtils';
 import { parseFrappeError } from '@/utils/errorUtils';
 import { readDocx, type DocxModel } from '@/utils/docx/docxModel';
-import { anchorFromSelection, buildEditorContent } from '@/utils/docx/docxToEditor';
+import { anchorFromSelection, buildEditorContent, contextLabelAt, wordRangeAt } from '@/utils/docx/docxToEditor';
+import { TextSelection, type EditorState } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { loadUcFigures, type UCFigures } from '@/utils/ucFill/figures';
-import { VARIABLE_BY_KEY, evaluateField, formatValue, type FieldResult } from '@/utils/ucFill/variables';
+import { VARIABLE_BY_KEY, evaluateField, formatValue, type FieldResult, type VariableDef } from '@/utils/ucFill/variables';
 import {
     emptyMapping, newFieldId, parseJson, suggestHeadMapping,
     type DocMapping, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
@@ -27,6 +29,7 @@ import { useUcFillStore, type ChipView } from './ucFillStore';
 import { LedgerFiguresPane, type LedgerHighlight } from './LedgerFiguresPane';
 import { FieldInspector } from './FieldInspector';
 import { HeadGroupsPanel } from './HeadGroupsPanel';
+import { QuickFieldPopover } from './QuickFieldPopover';
 
 const BUDGET_HEADS_METHOD = 'rndopsapp.rndopsapp.doctype.budget_head.budget_head.get_budget_heads_by_project';
 
@@ -86,6 +89,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const selected = useUcFillStore((s) => s.selected);
     const select = useUcFillStore((s) => s.select);
     const setChips = useUcFillStore((s) => s.setChips);
+    const quick = useUcFillStore((s) => s.quick);
+    const openQuick = useUcFillStore((s) => s.openQuick);
+    const closeQuick = useUcFillStore((s) => s.closeQuick);
+    const setQuickEnabled = useUcFillStore((s) => s.setQuickEnabled);
+    const dblClick = useRef<(view: EditorView, pos: number, event: MouseEvent) => boolean>(() => false);
 
     const { call: fetchHeads } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>(BUDGET_HEADS_METHOD);
     const { call: saveFill } = useFrappePostCall<{ message: { row: UCFilledDocumentRow } }>(ucFormatLibraryAPI.saveFill);
@@ -215,10 +223,18 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         setChips(chips);
     }, [mapping.fields, values, results, figures, changed, setChips]);
 
-    useEffect(() => () => { select(null); setChips({}); }, [select, setChips]);
+    useEffect(() => {
+        setQuickEnabled(editable);
+        return () => { select(null); setChips({}); closeQuick(); setQuickEnabled(false); };
+    }, [editable, select, setChips, closeQuick, setQuickEnabled]);
 
     // ---------------------------------------------------------------- editor
-    const editor = useEditor({ extensions: ucEditorExtensions, editable, content: '' });
+    const editor = useEditor({
+        extensions: ucEditorExtensions,
+        editable,
+        content: '',
+        editorProps: { handleDoubleClick: (view, pos, event) => dblClick.current(view, pos, event) },
+    });
     const structure = useMemo(() => JSON.stringify(mapping.fields.map((f) => [f.id, f.anchor])), [mapping.fields]);
     useEffect(() => {
         if (!editor || !model) return;
@@ -257,15 +273,37 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         setValues((v) => { const n = { ...v }; delete n[fid]; return n; });
         select(null);
     };
-    const addFieldFromSelection = () => {
-        if (!editor) return;
-        const res = anchorFromSelection(editor.state);
-        if (!res.ok) { setMessage({ tone: 'error', text: res.reason }); return; }
-        const field: UCFieldDef = { id: newFieldId(), anchor: res.anchor, original: res.original, source: { kind: 'manual' }, format: guessFormat(res.original) };
+    /** A new field from a selection / cursor in `state`; its id, or null (message shown). */
+    const createField = (state: EditorState, label?: string): string | null => {
+        const res = anchorFromSelection(state);
+        if (!res.ok) { setMessage({ tone: 'error', text: res.reason }); return null; }
+        const field: UCFieldDef = {
+            id: newFieldId(), anchor: res.anchor, original: res.original, source: { kind: 'manual' },
+            format: guessFormat(res.original), label: label ? label.slice(0, 80) : undefined,
+        };
         touch();
         setMapping((m) => ({ ...m, fields: [...m.fields, field] }));
-        setTimeout(() => focusField(field.id), 50);
+        return field.id;
     };
+    const addFieldFromSelection = () => {
+        if (!editor) return;
+        const id = createField(editor.state, contextLabelAt(editor.state, editor.state.selection.from));
+        if (id) setTimeout(() => focusField(id), 50);
+    };
+    // Double-click a blank or word: make it a field and ask what goes there, right there
+    dblClick.current = (view, pos, event) => {
+        if (!editable || !model) return false;
+        if ((event.target as HTMLElement | null)?.closest?.('[data-fid]')) return true; // the chip opens its own box
+        const range = wordRangeAt(view.state, pos);
+        if (!range) return false;
+        const state = view.state.apply(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+        const context = contextLabelAt(view.state, range.from);
+        const id = createField(state, context);
+        if (id) setTimeout(() => openQuick({ fid: id, x: event.clientX, y: event.clientY, context }), 30);
+        return true;
+    };
+    const previewOf = (v: VariableDef) =>
+        formatValue(v.get({ doc: docWithPeriod, deptName, figures, headMapping, groupSets: mapping.groupSets }), v.format);
     const nextUnchecked = () => {
         const ids = orderedIds();
         const start = selected ? ids.indexOf(selected) + 1 : 0;
@@ -459,7 +497,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                                 title="Select the blank or old value in the document (or put the cursor in an empty cell), then click">
                                 <MousePointerClick className="w-4 h-4" /> Make field from selection
                             </button>
-                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Select a blank or an old value, or click into an empty cell.</span>
+                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Tip: <b>double-click</b> a blank (or an old value) to make it a field and say what goes there.</span>
                             <span className="ml-auto flex items-center gap-3 text-[10px] text-zinc-500">
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />from ledger</span>
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>
@@ -566,6 +604,32 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                     )}
                 </div>
             )}
+
+            {quick && editable && (() => {
+                const f = mapping.fields.find((x) => x.id === quick.fid);
+                if (!f) return null;
+                return (
+                    <QuickFieldPopover
+                        key={f.id}
+                        x={quick.x}
+                        y={quick.y}
+                        field={f}
+                        value={values[f.id]}
+                        context={quick.context || f.label || ''}
+                        previewOf={previewOf}
+                        onPick={(v) => { updateField({ ...f, source: { kind: 'var', key: v.key }, format: v.format, label: f.label || v.label }); closeQuick(); }}
+                        onManual={(text) => {
+                            updateField({ ...f, source: { kind: 'manual' } });
+                            setValue(f.id, { value: text, auto: null, overridden: false, checked: false });
+                            closeQuick();
+                        }}
+                        onFormat={(fmt) => updateField({ ...f, format: fmt })}
+                        onRemove={() => { deleteField(f.id); closeQuick(); }}
+                        onMore={() => { closeQuick(); focusField(f.id); }}
+                        onClose={closeQuick}
+                    />
+                );
+            })()}
 
             {showLedger && <UCLedgerModal doc={docWithPeriod} deptName={deptName} onClose={() => setShowLedger(false)} />}
         </div>,

@@ -25,6 +25,8 @@ export interface VariableDef {
     format: FieldFormat;
     /** Where the value comes from, shown when Staff checks it. */
     source: string;
+    /** How agency formats word this figure, for suggestions. */
+    synonyms?: string[];
     get: (ctx: FillContext) => VarValue;
 }
 
@@ -156,3 +158,62 @@ export const FORMAT_LABELS: Record<FieldFormat, string> = {
     date: 'Date (DD-MM-YYYY)',
     text: 'Text',
 };
+
+/** The wording agency formats use for each figure (GFR 12-A, SERB / ANRF, DST, DBT, BRNS, ICMR). */
+const SYNONYMS: Record<string, string[]> = {
+    project_title: ['title of the project', 'name of the project', 'project title'],
+    pi_name: ['name of the pi', 'principal investigator', 'name of pi', 'investigator'],
+    funding_agency: ['agency', 'sanctioning authority', 'funding agency', 'name of the agency'],
+    scheme: ['scheme', 'name of the scheme', 'programme'],
+    project_start: ['date of commencement', 'commencement', 'start date'],
+    project_end: ['date of completion', 'completion', 'end date'],
+    institute_name: ['institute', 'institution', 'name of institute', 'grantee institution', 'organisation'],
+    sanction_letter_no: ['sanction no', 'sanction order no', 'sanction letter', 'letter no', 'order no'],
+    sanction_letter_date: ['sanction date', 'dated', 'date of sanction'],
+    total_sanction_amount: ['total project cost', 'sanctioned cost', 'total sanctioned', 'sanctioned amount', 'project cost', 'funds allocated'],
+    period_to: ['as on', 'up to', 'ending on', 'period ending'],
+    period_from: ['from', 'period from'],
+    period_fy: ['for the year', 'financial year', 'year'],
+    period_fy_long: ['for the year', 'financial year', 'fy'],
+    opening_balance: ['unspent balance', 'carried forward', 'brought forward', 'opening balance', 'unspent balance of grants received'],
+    fund_received: ['grant received during the year', 'grants received', 'amount received', 'funds released', 'released', 'received during', 'grant received', 'funds assigned', 'releases'],
+    total_available: ['total available funds', 'total funds available', 'total amount available', 'total'],
+    committed: ['committed', 'commitment', 'committed liabilities'],
+    expenditure: ['expenditure incurred', 'actual expenditure', 'expenditure', 'spent', 'amount utilised', 'utilised', 'utilized'],
+    closing_balance: ['closing balance', 'unspent', 'balance', 'unspent balance carried forward', 'amount to be carried forward'],
+    cumulative_received: ['total received', 'cumulative receipt', 'funds received till'],
+    cumulative_expenditure: ['total expenditure', 'cumulative expenditure'],
+    outstanding_commitments: ['outstanding', 'liabilities', 'pending payment'],
+    uc_type: ['provisional', 'audited', 'type of uc'],
+    today: ['date', 'place and date'],
+};
+UC_VARIABLES.forEach((v) => { v.synonyms = SYNONYMS[v.key] || []; });
+
+const STOP = new Set(['the', 'of', 'in', 'on', 'to', 'for', 'and', 'a', 'an', 'is', 'by', 'at', 'as', 'rs', 'inr', 'during', 'this', 'that', 'be', 'with', 'from', 'any', 'if']);
+// Plural / singular alike ("grants" = "grant", "balances" = "balance")
+const stem = (w: string) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
+
+/** Figures that fit the words around a blank, best first (simple word overlap; Staff picks). */
+export function suggestVariables(context: string, limit = 6): VariableDef[] {
+    const ctx = context.toLowerCase();
+    const ctxWords = new Set(words(context));
+    if (!ctxWords.size) return [];
+    return UC_VARIABLES
+        .map((v) => {
+            let score = 0;
+            for (const phrase of [...(v.synonyms || []), v.label]) {
+                const pw = words(phrase);
+                if (!pw.length) continue;
+                const hits = pw.filter((w) => ctxWords.has(w)).length;
+                // A whole phrase found counts most, the more so the longer it is ("year" alone says little)
+                const whole = ctx.includes(phrase.toLowerCase()) || words(context).join(' ').includes(pw.join(' ')) ? 2 * Math.min(1, pw.length / 3) : 0;
+                score = Math.max(score, hits / pw.length + whole);
+            }
+            return { v, score };
+        })
+        .filter((x) => x.score >= 0.5)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map((x) => x.v);
+}

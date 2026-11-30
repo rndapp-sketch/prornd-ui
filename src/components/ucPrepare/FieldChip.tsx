@@ -8,6 +8,7 @@ export const FieldChip = ({ node }: NodeViewProps) => {
     const chip = useUcFillStore((s) => s.chips[fid]);
     const selected = useUcFillStore((s) => s.selected === fid);
     const select = useUcFillStore((s) => s.select);
+    const openQuick = useUcFillStore((s) => s.openQuick);
     const state = chip?.state ?? 'empty';
     return (
         <NodeViewWrapper
@@ -15,6 +16,7 @@ export const FieldChip = ({ node }: NodeViewProps) => {
             data-fid={fid}
             title={chip?.title}
             onMouseDown={(e: React.MouseEvent) => { e.preventDefault(); select(fid); }}
+            onDoubleClick={(e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); openQuick({ fid, x: e.clientX, y: e.clientY, context: '' }); }}
             className={cn(
                 'uc-field inline-flex items-center gap-0.5 mx-px px-1 rounded border cursor-pointer align-baseline text-[0.95em] leading-snug',
                 state === 'auto' && 'bg-emerald-50 border-emerald-300 text-emerald-900',
