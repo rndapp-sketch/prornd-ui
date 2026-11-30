@@ -144,13 +144,18 @@ const ChooseFormatModal = ({ doc, onClose, onAdded }: {
                 <div className="space-y-2">
                     <p className="text-xs text-zinc-500">The format files the PI attached. Each is checked against the library: if the exact file is already there, its library format is used.</p>
                     {piFiles.map((f) => (
-                        <button key={f.url} onClick={() => checkPiFile(f)}
-                            className={cn('w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg border text-sm',
-                                piChoice?.file.url === f.url ? 'border-[#D97757] bg-[#D97757]/5' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800')}>
-                            <KindIcon kind={/\.xlsx?$/i.test(fileName(f.url)) ? 'Excel' : /\.pdf$/i.test(fileName(f.url)) ? 'PDF' : 'Word'} />
-                            <span className="flex-1 min-w-0 truncate">{fileName(f.url)}</span>
-                            <span className="text-xs text-zinc-400">{f.label}</span>
-                        </button>
+                        <div key={f.url} className="flex items-center gap-1">
+                            <button onClick={() => checkPiFile(f)}
+                                className={cn('flex-1 min-w-0 text-left flex items-center gap-2 px-3 py-2 rounded-lg border text-sm',
+                                    piChoice?.file.url === f.url ? 'border-[#D97757] bg-[#D97757]/5' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800')}>
+                                <KindIcon kind={/\.xlsx?$/i.test(fileName(f.url)) ? 'Excel' : /\.pdf$/i.test(fileName(f.url)) ? 'PDF' : 'Word'} />
+                                <span className="flex-1 min-w-0 truncate">{fileName(f.url)}</span>
+                                <span className="text-xs text-zinc-400">{f.label}</span>
+                            </button>
+                            <ViewFileButton url={f.url} title={`PI's upload — ${f.label}`} className={iconBtn}>
+                                <Eye className="w-4 h-4" />
+                            </ViewFileButton>
+                        </div>
                     ))}
                     {piChoice && (
                         <div className="mt-3 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 text-sm">

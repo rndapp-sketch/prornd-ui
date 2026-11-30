@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { getFileUrl } from '@/utils/fileUtils';
 import { downloadUrl } from '@/services/ucFormatLibrary';
 import { ucFormatLibraryAPI } from '@/services/apiService';
+import { useFloatingWindow } from '@/hooks/useFloatingWindow';
+import { ResizeEdges } from '@/components/ResizeEdges';
 import { readDocx } from '@/utils/docx/docxModel';
 import { renderFilledHtml } from '@/utils/docx/docxPdf';
 
@@ -82,44 +84,64 @@ export const FilePreviewModal = ({ url, title, onClose }: { url: string; title?:
         return () => window.removeEventListener('keydown', onKey);
     }, [onClose]);
 
+    // A floating window like View Project: drag by the title bar, resize from the edges,
+    // and the page behind stays usable (e.g. the PI's format open beside the form).
+    const { rect, moveHandlers, edgeHandlers } = useFloatingWindow({ isOpen: true, maxWidth: 1100, minWidth: 420, minHeight: 320, persistKey: 'file-preview' });
+    const download = () => {
+        const a = document.createElement('a');
+        a.href = downloadUrl(url);
+        a.click();
+    };
+    const barBtn = 'p-1.5 rounded-lg text-zinc-500 hover:text-[#D97757] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors';
+
     return createPortal(
-        <div className="fixed inset-0 z-[99995] bg-black/70 flex flex-col" onMouseDown={onClose}>
-            <div className="flex items-center gap-3 px-4 py-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0" onMouseDown={(e) => e.stopPropagation()}>
-                <Eye className="w-4 h-4 text-[#D97757]" />
-                <div className="min-w-0 flex-1">
-                    <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{title || name}</p>
-                    {title && <p className="text-[11px] text-zinc-500 truncate">{name}</p>}
+        <div className="fixed inset-0 z-[9999] pointer-events-none" role="dialog" aria-modal="false">
+            <div
+                className="pointer-events-auto absolute flex flex-col bg-claude-bg dark:bg-zinc-900 rounded-2xl shadow-2xl overflow-hidden"
+                style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, border: '2px solid #A1A1AA' }}
+            >
+                <div
+                    {...moveHandlers}
+                    className="flex items-center gap-3 px-4 py-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-300 dark:border-zinc-600 shrink-0 cursor-move select-none touch-none"
+                >
+                    <Eye className="w-4 h-4 text-[#D97757] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100 truncate">{title || name}</p>
+                        {title && <p className="text-[11px] text-zinc-500 truncate">{name}</p>}
+                    </div>
+                    {view.kind === 'src' && view.frame === 'iframe' && (
+                        <button onClick={() => window.open(view.src, '_blank', 'noopener')} title="Open in a new tab" className={barBtn}>
+                            <ExternalLink className="w-4 h-4" />
+                        </button>
+                    )}
+                    <button onClick={download} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#D97757] text-white hover:bg-[#c66a4e]">
+                        <Download className="w-3.5 h-3.5" /> Download
+                    </button>
+                    <button onClick={onClose} className={barBtn} aria-label="Close file viewer"><X className="w-5 h-5" /></button>
                 </div>
-                {view.kind === 'src' && view.frame === 'iframe' && (
-                    <a href={view.src} target="_blank" rel="noopener noreferrer" title="Open in a new tab"
-                        className="p-2 rounded-lg text-zinc-500 hover:text-[#D97757] hover:bg-zinc-100 dark:hover:bg-zinc-800"><ExternalLink className="w-4 h-4" /></a>
-                )}
-                <a href={downloadUrl(url)} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-[#D97757] text-white hover:bg-[#c66a4e]">
-                    <Download className="w-4 h-4" /> Download
-                </a>
-                <button onClick={onClose} className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500" aria-label="Close"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="flex-1 min-h-0 bg-zinc-300 dark:bg-zinc-950 relative" onMouseDown={(e) => e.stopPropagation()}>
-                {view.kind === 'loading' && (
-                    <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-700"><Loader2 className="w-4 h-4 animate-spin" /> Opening {name}…</p>
-                )}
-                {view.kind === 'src' && view.frame === 'iframe' && <iframe src={view.src} title={name} className="w-full h-full border-0 bg-white" />}
-                {view.kind === 'src' && view.frame === 'img' && (
-                    <div className="w-full h-full overflow-auto flex items-start justify-center p-6"><img src={view.src} alt={name} className="max-w-full shadow-lg bg-white" /></div>
-                )}
-                {view.kind === 'html' && (
-                    <div className="w-full h-full flex flex-col">
-                        <p className="px-4 py-1.5 text-xs bg-amber-50 text-amber-800 border-b border-amber-200 shrink-0">{view.note}</p>
-                        <iframe title={name} className="flex-1 w-full border-0" sandbox=""
-                            srcDoc={`<!doctype html><html><head><meta charset="utf-8"><style>${DOCX_STYLE}</style></head><body><div class="page">${view.html}</div></body></html>`} />
-                    </div>
-                )}
-                {view.kind === 'none' && (
-                    <div className="max-w-md mx-auto mt-16 p-6 rounded-xl bg-white dark:bg-zinc-900 text-sm text-zinc-700 dark:text-zinc-300 text-center">
-                        <p className="mb-4">{view.message}</p>
-                        <a href={downloadUrl(url)} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-semibold bg-[#D97757] text-white"><Download className="w-4 h-4" /> Download</a>
-                    </div>
-                )}
+                <div className="flex-1 min-h-0 bg-zinc-300 dark:bg-zinc-950 relative">
+                    {view.kind === 'loading' && (
+                        <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-700"><Loader2 className="w-4 h-4 animate-spin" /> Opening {name}…</p>
+                    )}
+                    {view.kind === 'src' && view.frame === 'iframe' && <iframe src={view.src} title={name} className="w-full h-full border-0 bg-white" />}
+                    {view.kind === 'src' && view.frame === 'img' && (
+                        <div className="w-full h-full overflow-auto flex items-start justify-center p-4"><img src={view.src} alt={name} className="max-w-full shadow-lg bg-white" /></div>
+                    )}
+                    {view.kind === 'html' && (
+                        <div className="w-full h-full flex flex-col">
+                            <p className="px-4 py-1.5 text-xs bg-amber-50 text-amber-800 border-b border-amber-200 shrink-0">{view.note}</p>
+                            <iframe title={name} className="flex-1 w-full border-0" sandbox=""
+                                srcDoc={`<!doctype html><html><head><meta charset="utf-8"><style>${DOCX_STYLE}</style></head><body><div class="page">${view.html}</div></body></html>`} />
+                        </div>
+                    )}
+                    {view.kind === 'none' && (
+                        <div className="max-w-md mx-auto mt-12 p-6 rounded-xl bg-white dark:bg-zinc-900 text-sm text-zinc-700 dark:text-zinc-300 text-center">
+                            <p className="mb-4">{view.message}</p>
+                            <button onClick={download} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-semibold bg-[#D97757] text-white"><Download className="w-4 h-4" /> Download</button>
+                        </div>
+                    )}
+                </div>
+                <ResizeEdges edgeHandlers={edgeHandlers} />
             </div>
         </div>,
         document.body,
