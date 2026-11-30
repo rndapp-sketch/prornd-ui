@@ -11,8 +11,9 @@ import { useIsOverheadProject } from '@/hooks/useIsOverheadProject';
 import { ErrorModal } from '@/components/ErrorModal';
 import { parseFrappeError } from '@/utils/errorUtils';
 import {
-    APPROVAL_ATTACH, COMMITTEE_TABLE, ITEMS_TABLE, MIN_COMMITTEE_MEMBERS, STAFF_ROLE,
-    formatINR, isDraftDoc, itemsTotal, newChildRow, projectOptionLabel,
+    APPROVAL_ATTACH, COMMITTEE_TABLE, ITEMS_TABLE, MIN_COMMITTEE_MEMBERS, STAFF_ROLE, TOTAL_FIELD,
+    needsCommittee, withCommitteeVisibility,
+    isDraftDoc, itemsTotal, newChildRow, projectOptionLabel,
     searchProjects, shapeVendorPaymentFields,
 } from './vendorPaymentShared';
 
@@ -248,7 +249,11 @@ const VendorPaymentForm: React.FC = () => {
         }));
     }, []);
 
+    // total_amt mirrors the item amounts live; the backend recomputes it on save.
     const total = useMemo(() => itemsTotal(formData[ITEMS_TABLE]), [formData]);
+    const displayData = useMemo(() => ({ ...formData, [TOTAL_FIELD]: total.toFixed(2) }), [formData, total]);
+    const committeeNeeded = needsCommittee(total);
+    const visibleFields = useMemo(() => withCommitteeVisibility(fields, total), [fields, total]);
 
     const handleSave = async () => {
         if (isSaving) return;
@@ -262,8 +267,11 @@ const VendorPaymentForm: React.FC = () => {
             // Blank rows the form seeded but the applicant never filled.
             data[ITEMS_TABLE] = (data[ITEMS_TABLE] as any[] || []).filter((r) =>
                 ['date', 'vendor_name', 'particulars', 'amount', 'attach'].some((k) => r?.[k]));
-            data[COMMITTEE_TABLE] = (data[COMMITTEE_TABLE] as any[] || []).filter((r) =>
-                ['webmail_id', 'name1', 'designation'].some((k) => String(r?.[k] || '').trim()));
+            // The committee only applies above ₹2 lakh — rows typed earlier are dropped once the total falls.
+            data[COMMITTEE_TABLE] = committeeNeeded
+                ? (data[COMMITTEE_TABLE] as any[] || []).filter((r) =>
+                    ['webmail_id', 'name1', 'designation'].some((k) => String(r?.[k] || '').trim()))
+                : [];
             if (editDocName) data.name = editDocName;
 
             const res = await saveDoc({ data: JSON.stringify(data) });
@@ -302,14 +310,14 @@ const VendorPaymentForm: React.FC = () => {
                     <p>
                         {isStaff
                             ? 'Save the draft, then commit the amount against the project on the next page. The form can be submitted once the commitment is made.'
-                            : `Save the draft, then submit it from the next page. Before submitting, add at least one item, ${MIN_COMMITTEE_MEMBERS} committee members, the procurement approval (PDF) and accept the declarations.`}
+                            : `Save the draft, then submit it from the next page. Before submitting, add at least one item, ${committeeNeeded ? `${MIN_COMMITTEE_MEMBERS} committee members, ` : ''}the procurement approval (PDF) and accept the declarations.`}
                     </p>
                 </div>
 
                 <FrappeCard className="space-y-6">
                     <DynamicFormRenderer
-                        fields={fields}
-                        formData={formData}
+                        fields={visibleFields}
+                        formData={displayData}
                         linkOptions={linkOptions}
                         onChange={handleChange}
                         onFileChange={handleFileChange}
@@ -322,12 +330,6 @@ const VendorPaymentForm: React.FC = () => {
                         asyncSearchFields={isStaff && !projectParam ? { project_name: searchProjects } : undefined}
                         overheadFund={isOverheadProject}
                     />
-                    <div className="flex justify-end border-t border-zinc-200 dark:border-zinc-800 pt-4">
-                        <div className="text-right">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Total Amount</p>
-                            <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">{formatINR(total)}</p>
-                        </div>
-                    </div>
                 </FrappeCard>
 
                 <div className="mt-8 flex flex-wrap justify-end gap-4">

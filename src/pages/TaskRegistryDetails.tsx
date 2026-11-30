@@ -38,6 +38,7 @@ import { generateIcssHtml } from '@/utils/icssPrint';
 import { resolveDepartmentLabel } from '@/utils/resolveDepartmentLabel';
 import { resolveBudgetHeadLabel } from '@/utils/resolveBudgetHeadLabel';
 import { DOCTYPE_PR_LINKS, type PRLinkStrategy } from '@/utils/projectTypeMapping';
+import { useIsProjectStaffViewer } from '@/hooks/useProjectStaffApplicant';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 const MINIO_HOST = import.meta.env.VITE_MINIO_HOST || '172.16.134.179';
@@ -1993,6 +1994,8 @@ const TaskRegistryDetails: React.FC = () => {
     const [resolvedApplicantName, setResolvedApplicantName] = useState<string>("");
 
     const [prPreviewName, setPrPreviewName] = useState<string | null>(null);
+    // Project staff may not view project details.
+    const isProjectStaffViewer = useIsProjectStaffViewer();
     const [prPreviewLoading, setPrPreviewLoading] = useState(false);
 
     const [displayData, setDisplayData] = useState<Record<string, any>>({});
@@ -2560,7 +2563,7 @@ const TaskRegistryDetails: React.FC = () => {
                             )}
                         </div>
                         <div className="flex items-center gap-3 flex-wrap">
-                            {doctype !== 'Project Registration' && data && (
+                            {doctype !== 'Project Registration' && data && !isProjectStaffViewer && (
                                 <button
                                     onClick={async () => {
                                         const mapping = DOCTYPE_PR_LINKS[doctype];

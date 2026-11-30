@@ -357,7 +357,7 @@ const router = createBrowserRouter(
                     // This is the parent route for the APPROVED project view
                     path: "project-details-overview/:projectName",
                     element: (
-                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User" blockProjectStaff>
                             <ProjectDetailsOverview />
                         </AuthRouteWrapper>
                     ),
@@ -368,7 +368,7 @@ const router = createBrowserRouter(
                     // This is now a nested route. The URL will be /project-details-overview/:projectName/add-fund-sanction
                     path: "project-details-overview/:projectName/add-fund-sanction",
                     element: (
-                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User" blockProjectStaff>
                             <AddFundSanction />
                         </AuthRouteWrapper>
                     ),
@@ -378,7 +378,7 @@ const router = createBrowserRouter(
                 {
                     path: "project-details-overview/:projectName/proforma-invoice",
                     element: (
-                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User" blockProjectStaff>
                             <ProInvForm />
                         </AuthRouteWrapper>
                     ),
@@ -398,7 +398,7 @@ const router = createBrowserRouter(
                 {
                     path: "project-ledger-full/:projectName",
                     element: (
-                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User" blockProjectStaff>
                             <ProjectLedgerFull />
                         </AuthRouteWrapper>
                     ),
@@ -408,7 +408,7 @@ const router = createBrowserRouter(
                 {
                     path: "project-details/:projectName",
                     element: (
-                        <AuthRouteWrapper allowedRole="All_ProRnd_User">
+                        <AuthRouteWrapper allowedRole="All_ProRnd_User" blockProjectStaff>
                             <ProjectDetails />
                         </AuthRouteWrapper>
                     ),
