@@ -12,7 +12,7 @@
  */
 import JSZip from 'jszip';
 
-const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 export type Align = 'left' | 'center' | 'right' | 'justify';
@@ -88,8 +88,17 @@ const textElementsIn = (el: Element, skipFallback: boolean): Element[] => {
 };
 
 export function parseDocumentXml(xml: string): DocxModel {
+    return parseDocumentDom(loadDocumentXml(xml));
+}
+
+export function loadDocumentXml(xml: string): Document {
     const xdoc = new DOMParser().parseFromString(xml, 'application/xml');
     if (xdoc.getElementsByTagName('parsererror').length) throw new Error('The Word file could not be read (document.xml is not valid).');
+    return xdoc;
+}
+
+/** The model of an already-parsed document.xml; its element lists point into `xdoc`. */
+export function parseDocumentDom(xdoc: Document): DocxModel {
     const body = xdoc.getElementsByTagNameNS(W, 'body')[0];
     if (!body) throw new Error('The Word file has no document body.');
 

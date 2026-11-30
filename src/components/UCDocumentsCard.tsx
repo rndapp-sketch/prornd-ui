@@ -7,10 +7,11 @@ import { GroupCard, inputCls, labelCls } from '@/components/UCRequestShared';
 import { KindIcon, Modal, UploadFormatsModal } from '@/components/UCFormatLibraryShared';
 import { ucFormatLibraryAPI } from '@/services/apiService';
 import {
-    agencyMatches, downloadUrl, ghostBtn, iconBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat,
+    agencyMatches, downloadUrl, ghostBtn, iconBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat, type VerifiedCopy,
     type UCRequestDocLike,
 } from '@/services/ucFormatLibrary';
 import { parseFrappeError } from '@/utils/errorUtils';
+import { parseJson } from '@/utils/ucFill/types';
 import { cn } from '@/lib/utils';
 
 type Tab = 'pi' | 'library' | 'upload';
@@ -293,6 +294,16 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
                             <div className="min-w-0 flex-1">
                                 <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{row.document_title}</p>
                                 <SourceLabel row={row} />
+                                {(() => {
+                                    const copies = parseJson<VerifiedCopy[]>(row.verified_copies, []);
+                                    const last = copies[copies.length - 1];
+                                    return last ? (
+                                        <span className="block text-[11px] text-zinc-400">
+                                            Copy {last.copy} · verified by {last.by} on {new Date(last.on).toLocaleString('en-IN')}
+                                            {row.fill_status !== 'Verified' && ' · being corrected'}
+                                        </span>
+                                    ) : null;
+                                })()}
                             </div>
                             <span className={cn('text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap',
                                 row.fill_status === 'Verified' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -307,7 +318,19 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
                                     {editable ? <><PenLine className="w-3.5 h-3.5" /> Prepare</> : <><Eye className="w-3.5 h-3.5" /> View</>}
                                 </button>
                             )}
-                            {row.source_file && <a className={iconBtn} href={downloadUrl(row.source_file)} title="Download the format file"><Download className="w-4 h-4" /></a>}
+                            {row.filled_pdf && (
+                                <a href={downloadUrl(row.filled_pdf)} title="The filled PDF — print and sign this"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold border border-emerald-300 text-emerald-700 hover:bg-emerald-50">
+                                    <Download className="w-3.5 h-3.5" /> PDF
+                                </a>
+                            )}
+                            {row.filled_file && (
+                                <a href={downloadUrl(row.filled_file)} title="The agency's file with the values filled in"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold border border-zinc-200 text-zinc-700 hover:border-[#D97757]">
+                                    <Download className="w-3.5 h-3.5" /> .docx
+                                </a>
+                            )}
+                            {row.source_file && <a className={iconBtn} href={downloadUrl(row.source_file)} title="Download the blank format"><Download className="w-4 h-4" /></a>}
                             {editable && (
                                 <button className={cn(iconBtn, 'hover:text-red-600 hover:bg-red-50')} onClick={() => remove(row)} disabled={removing} title="Remove from this request">
                                     <Trash2 className="w-4 h-4" />
@@ -318,6 +341,11 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
                 </ul>
             )}
             {error && <p className="text-xs text-red-600 mt-3">{error}</p>}
+            {editable && list.length > 0 && list.some((r) => r.fill_status !== 'Verified' || !r.filled_pdf) && (
+                <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
+                    Forward to PI is available once every document is verified and its files are created.
+                </p>
+            )}
             {editable && (
                 <div className="mt-4 flex items-center gap-3">
                     <button className={primaryBtn} onClick={() => setChoosing(true)}><Plus className="w-4 h-4" /> Add document</button>
@@ -331,6 +359,7 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
                     doc={requestDoc}
                     deptName={deptName}
                     row={preparing}
+                    allRows={list}
                     editable={editable}
                     onClose={() => { setPreparing(null); onChanged(); }}
                     onSaved={(r) => setRows((cur) => (cur ?? list).map((x) => (x.name === r.name ? r : x)))}

@@ -45,11 +45,31 @@ export interface UCFilledDocumentRow {
     fill_status: 'Not started' | 'In progress' | 'Verified';
     verified_by?: string | null;
     verified_on?: string | null;
+    /** Latest verified copy's files (M3) */
+    filled_file?: string | null;
+    filled_pdf?: string | null;
+    /** JSON VerifiedCopy[] */
+    verified_copies?: string | null;
+    idx?: number;
     /** JSON (utils/ucFill/types): DocMapping, FilledValues, HeadMapping */
     field_mapping?: string | null;
     filled_values?: string | null;
     head_mapping?: string | null;
 }
+
+/** One verified copy of a document (Copy 1, Copy 2, … after each Put Back). */
+export interface VerifiedCopy {
+    copy: number;
+    on: string;
+    by: string;
+    pdf: string;
+    file: string | null;
+    values: Record<string, { value: string }>;
+}
+
+/** Fields whose value differs between two sets of values. */
+export const changedFieldIds = (a: Record<string, { value: string }> = {}, b: Record<string, { value: string }> = {}) =>
+    new Set([...Object.keys(a), ...Object.keys(b)].filter((id) => (a[id]?.value ?? '') !== (b[id]?.value ?? '')));
 
 /** The UC Request fields the "Documents to fill" card reads. */
 export interface UCRequestDocLike {

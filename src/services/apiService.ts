@@ -341,6 +341,9 @@ export const ucFormatLibraryAPI = {
     saveLayoutToLibrary: `${UC_FORMAT_LIBRARY}.save_mapping_to_library`,
     previousHeadMapping: `${UC_FORMAT_LIBRARY}.get_previous_head_mapping`,
     setUcPeriod: `${UC_FORMAT_LIBRARY}.set_uc_period`,
+    storeOutputs: `${UC_FORMAT_LIBRARY}.store_uc_document_outputs`,
+    storeCombinedPdf: `${UC_FORMAT_LIBRARY}.store_uc_combined_pdf`,
+    docxToPdf: `${UC_FORMAT_LIBRARY}.docx_to_pdf`,
 };
 
 // Loan Request API endpoints

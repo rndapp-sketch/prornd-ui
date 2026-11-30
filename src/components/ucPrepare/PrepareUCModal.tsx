@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useFrappePostCall } from 'frappe-react-sdk';
 import {
-    CalendarRange, CheckCircle2, ChevronRight, Download, FileText, Layers, Library, Loader2, MousePointerClick, Save, Sigma, X,
+    CalendarRange, CheckCircle2, ChevronRight, Download, FileDown, FileText, Layers, Library, Loader2, MousePointerClick, Save, Sigma, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getFileUrl } from '@/utils/fileUtils';
@@ -18,7 +18,8 @@ import {
 } from '@/utils/ucFill/types';
 import { ucPeriodLabel } from '@/utils/ucPeriod';
 import { ucFormatLibraryAPI } from '@/services/apiService';
-import { downloadUrl, ghostBtn, primaryBtn, type UCFilledDocumentRow } from '@/services/ucFormatLibrary';
+import { changedFieldIds, downloadUrl, ghostBtn, primaryBtn, type UCFilledDocumentRow, type VerifiedCopy } from '@/services/ucFormatLibrary';
+import { bytesToBase64, combinePdfs, makeDocumentOutputs } from '@/utils/ucFill/outputs';
 import { UCPeriodFields } from '@/components/UCRequestShared';
 import { UCLedgerModal } from '@/components/UCLedger';
 import { ucEditorExtensions, UC_ALLOW } from './ucEditorExtensions';
@@ -40,21 +41,33 @@ const guessFormat = (original: string): UCFieldDef['format'] =>
  * the ledger figures, for R&D Staff to set up the fields, check every value and mark the
  * document verified. Read-only for everyone else.
  */
-export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved }: {
+export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editable, onClose, onSaved }: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     doc: Record<string, any> & { name: string };
     deptName?: string;
     row: UCFilledDocumentRow;
+    /** Every document of the request, in order — for the combined PDF. */
+    allRows: UCFilledDocumentRow[];
     editable: boolean;
     onClose: () => void;
     onSaved: (row: UCFilledDocumentRow) => void;
 }) => {
+    const [row, setRow] = useState<UCFilledDocumentRow>(initialRow);
+    const sourceBytes = useRef<ArrayBuffer | null>(null);
     const [model, setModel] = useState<DocxModel | null>(null);
     const [docError, setDocError] = useState<string | null>(null);
     const [mapping, setMapping] = useState<DocMapping>(() => parseJson(row.field_mapping, emptyMapping()));
     const [values, setValues] = useState<FilledValues>(() => parseJson(row.filled_values, {}));
     const [headMapping, setHeadMapping] = useState<HeadMapping>(() => parseJson(row.head_mapping, {}));
-    const [changed, setChanged] = useState<Set<string>>(new Set());
+    // Changed since the previous copy: for the PI, against the copy they put back; for
+    // Staff correcting after a Put Back, against the last verified copy
+    const [changed, setChanged] = useState<Set<string>>(() => {
+        const copies = parseJson<VerifiedCopy[]>(initialRow.verified_copies, []);
+        const last = copies[copies.length - 1];
+        if (!last) return new Set();
+        if (!editable) return copies.length >= 2 ? changedFieldIds(last.values, copies[copies.length - 2].values) : new Set();
+        return initialRow.fill_status === 'Verified' ? new Set() : changedFieldIds(parseJson(initialRow.filled_values, {}), last.values);
+    });
     const [figures, setFigures] = useState<UCFigures | null>(null);
     const [figLoading, setFigLoading] = useState(false);
     const [figError, setFigError] = useState<string | null>(null);
@@ -62,7 +75,7 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
     const [editingPeriod, setEditingPeriod] = useState(editable && !doc.uc_period_to);
     const [tab, setTab] = useState<'field' | 'heads'>('field');
     const [dirty, setDirty] = useState(false);
-    const [busy, setBusy] = useState<'' | 'save' | 'verify' | 'layout' | 'period'>('');
+    const [busy, setBusy] = useState<'' | 'save' | 'verify' | 'layout' | 'period' | 'outputs'>('');
     const [message, setMessage] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
     const [confirmed, setConfirmed] = useState(false);
     const [showLedger, setShowLedger] = useState(false);
@@ -79,6 +92,9 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
     const { call: saveLayout } = useFrappePostCall(ucFormatLibraryAPI.saveLayoutToLibrary);
     const { call: previousHeads } = useFrappePostCall<{ message: { head_mapping: HeadMapping | null } }>(ucFormatLibraryAPI.previousHeadMapping);
     const { call: savePeriod } = useFrappePostCall<{ message: Period }>(ucFormatLibraryAPI.setUcPeriod);
+    const { call: storeOutputs } = useFrappePostCall<{ message: { row: UCFilledDocumentRow; copy: number } }>(ucFormatLibraryAPI.storeOutputs);
+    const { call: storeCombined } = useFrappePostCall(ucFormatLibraryAPI.storeCombinedPdf);
+    const { call: docxToPdf } = useFrappePostCall<{ message: { status: string; pdf?: string } }>(ucFormatLibraryAPI.docxToPdf);
 
     const isWord = row.format_kind === 'Word';
     const docWithPeriod = useMemo(() => ({ ...doc, ...period }), [doc, period]);
@@ -91,7 +107,9 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
             try {
                 const res = await fetch(getFileUrl(row.source_file), { credentials: 'include' });
                 if (!res.ok) throw new Error(`The format file could not be downloaded (HTTP ${res.status}).`);
-                const { model: m } = await readDocx(await res.arrayBuffer());
+                const buf = await res.arrayBuffer();
+                sourceBytes.current = buf.slice(0);
+                const { model: m } = await readDocx(buf);
                 if (!cancelled) setModel(m);
             } catch (e) {
                 if (!cancelled) setDocError((e as Error).message);
@@ -270,8 +288,8 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
                 field_mapping: JSON.stringify(mapping), filled_values: JSON.stringify(values), head_mapping: JSON.stringify(headMapping),
             });
             setDirty(false);
-            if (res?.message?.row) onSaved(res.message.row);
-            setMessage({ tone: 'info', text: verified ? 'Verified and saved.' : 'Saved.' });
+            if (res?.message?.row) { setRow(res.message.row); onSaved(res.message.row); }
+            setMessage({ tone: 'info', text: verified ? 'Verified and saved. Creating the files…' : 'Saved.' });
             return true;
         } catch (e) {
             setMessage({ tone: 'error', text: parseFrappeError(e) });
@@ -280,6 +298,40 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
             setBusy('');
         }
     };
+    /** The filled .docx and PDF of this verified copy, then the request's combined PDF. */
+    const createFiles = async () => {
+        if (!model || !sourceBytes.current) return;
+        setBusy('outputs');
+        try {
+            const out = await makeDocumentOutputs({
+                original: sourceBytes.current, model, fields: mapping.fields, values, title: row.document_title,
+                serverPdf: async (fileName, b64) => {
+                    const r = await docxToPdf({ file_name: fileName, file_data: b64 });
+                    return r?.message?.status === 'success' && r.message.pdf ? r.message.pdf : null;
+                },
+            });
+            const stored = await storeOutputs({ docname: doc.name, row_name: row.name, docx_data: bytesToBase64(out.docx), pdf_data: bytesToBase64(out.pdf) });
+            const updated = stored?.message?.row;
+            if (updated) { setRow(updated); onSaved(updated); }
+            // Every verified document, in the request's order (this one from the fresh bytes)
+            const sources = allRows
+                .map((r) => (r.name === row.name ? out.pdf : r.fill_status === 'Verified' && r.filled_pdf ? r.filled_pdf : null))
+                .filter((x): x is Uint8Array | string => !!x);
+            if (sources.length) await storeCombined({ docname: doc.name, pdf_data: bytesToBase64(await combinePdfs(sources)) });
+            setChanged(new Set());
+            setMessage({
+                tone: 'info',
+                text: `Verified — Copy ${stored?.message?.copy ?? ''} created (PDF ${out.route === 'libreoffice' ? 'by LibreOffice, identical to the Word file' : 'laid out in the browser'}). ` +
+                    'The combined PDF of all documents is now the "UC Prepared by R&D Office" file.',
+            });
+        } catch (e) {
+            setMessage({ tone: 'error', text: `The document is verified, but its files could not be created: ${parseFrappeError(e)} Use “Create files” to try again.` });
+        } finally {
+            setBusy('');
+        }
+    };
+    const verify = async () => { if (await save(true)) await createFiles(); };
+
     const saveToLibrary = async () => {
         if (!(await save(false))) return;
         setBusy('layout');
@@ -344,6 +396,16 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
                     <button className={ghostBtn} onClick={() => setEditingPeriod((v) => !v)} disabled={!editable && !period.uc_period_to}>
                         <CalendarRange className="w-4 h-4" /> {ucPeriodLabel(period) || 'Set UC period'}
                     </button>
+                    {row.filled_pdf && (
+                        <a className={ghostBtn} href={downloadUrl(row.filled_pdf)} title="The filled PDF (print and sign this)">
+                            <FileDown className="w-4 h-4" /> PDF
+                        </a>
+                    )}
+                    {row.filled_file && (
+                        <a className={ghostBtn} href={downloadUrl(row.filled_file)} title="The agency's file with the values filled in">
+                            <FileDown className="w-4 h-4" /> Filled .docx
+                        </a>
+                    )}
                     {row.source_file && <a className={ghostBtn} href={downloadUrl(row.source_file)} title="Download the blank format"><Download className="w-4 h-4" /></a>}
                     {editable && isWord && (
                         <>
@@ -488,8 +550,14 @@ export const PrepareUCModal = ({ doc, deptName, row, editable, onClose, onSaved 
                                 <input type="checkbox" checked={confirmed} disabled={!allChecked} onChange={(e) => setConfirmed(e.target.checked)} />
                                 I have checked every value against the UC ledger
                             </label>
-                            <button className={primaryBtn} onClick={() => save(true)} disabled={!allChecked || !confirmed || !!busy}>
-                                {busy === 'verify' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Mark verified & save
+                            {row.fill_status === 'Verified' && !row.filled_pdf && !dirty && (
+                                <button className={ghostBtn} onClick={createFiles} disabled={!!busy || !model}>
+                                    {busy === 'outputs' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />} Create files
+                                </button>
+                            )}
+                            <button className={primaryBtn} onClick={verify} disabled={!allChecked || !confirmed || !!busy}>
+                                {busy === 'verify' || busy === 'outputs' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                                {busy === 'outputs' ? 'Creating files…' : 'Mark verified & save'}
                             </button>
                         </div>
                     )}

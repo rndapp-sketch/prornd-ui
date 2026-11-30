@@ -29,7 +29,17 @@ export const getUcAttachments = (data: Record<string, any>) => [
             label: [row.document_type || "Document", row.description].filter(Boolean).join(" — "),
             url: row.attachment as string,
         })),
-    ...OFFICE_ATTACH_FIELDS.filter(({ field }) => hasFile(data[field])).map(({ field, label }) => ({ label, url: data[field] as string })),
+    // The filled UC documents (M3). Once their combined PDF is the "UC Prepared by R&D
+    // Office" file it already holds every document, so they are not added twice.
+    ...(hasFile(data.staff_prepared_uc) && /\/combined\//.test(data.staff_prepared_uc)
+        ? []
+        : ((data.uc_documents || []) as any[])
+            .filter((row) => hasFile(row.filled_pdf))
+            .map((row) => ({ label: `Filled: ${row.document_title}`, url: row.filled_pdf as string }))),
+    ...OFFICE_ATTACH_FIELDS.filter(({ field }) => hasFile(data[field])).map(({ field, label }) => ({
+        label: field === "staff_prepared_uc" && /\/combined\//.test(data[field]) ? "UC Documents (filled, all)" : label,
+        url: data[field] as string,
+    })),
 ];
 
 const esc = (v: any) =>
