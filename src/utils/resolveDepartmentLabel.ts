@@ -11,6 +11,7 @@ import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
  */
 // Department names effectively never change, so each one is looked up at most once per
 // page load: resolved labels are kept here, and concurrent callers share one in-flight request.
+let departmentList: Promise<Array<{ name?: string; dept_name?: string; dept_id?: string }>> | undefined;
 const resolved = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 // Unresolved values (unknown department / transient error) are not re-requested for a minute.
@@ -81,5 +82,55 @@ async function lookupDepartmentLabel(key: string): Promise<string> {
     // fall back to the other strategy before giving up and showing the raw value.
     const [first, second] = key.length > 3 ? [byDocName, byDeptId] : [byDeptId, byDocName];
 
-    return (await first()) || (await second()) || key;
+    // Some accounts can't read the Department_prornd list/resource endpoints but can still
+    // resolve a link value through get_value (this is how the application detail pages do it).
+    const byGetValue = async (field: "name" | "dept_id"): Promise<string | null> => {
+        try {
+            const params = new URLSearchParams({
+                doctype: "Department_prornd",
+                filters: JSON.stringify({ [field]: key }),
+                fieldname: "dept_name",
+            });
+            const res = await fetch(
+                `${FRAPPE_BASE_URL}/api/method/frappe.client.get_value?${params.toString()}`,
+                { credentials: "include" },
+            );
+            if (!res.ok) return null;
+            const json = await res.json();
+            return json?.message?.dept_name || null;
+        } catch {
+            return null;
+        }
+    };
+
+    // Last resort: read the whole (small) department list once and match the reference against
+    // its name or dept_id, the same list the ID-card and staff forms already load.
+    const fromList = async (): Promise<string | null> => {
+        try {
+            departmentList ??= fetch(
+                `${FRAPPE_BASE_URL}/api/resource/Department_prornd?${new URLSearchParams({
+                    fields: JSON.stringify(["name", "dept_name", "dept_id"]),
+                    limit_page_length: "0",
+                }).toString()}`,
+                { credentials: "include" },
+            )
+                .then((r) => (r.ok ? r.json() : null))
+                .then((j) => (Array.isArray(j?.data) ? (j.data as Array<{ name?: string; dept_name?: string; dept_id?: string }>) : []))
+                .catch(() => []);
+            const rows = await departmentList;
+            const hit = rows.find((d) => d.name === key || d.dept_id === key);
+            return hit?.dept_name || null;
+        } catch {
+            return null;
+        }
+    };
+
+    const label =
+        (await first()) ||
+        (await second()) ||
+        (await byGetValue("name")) ||
+        (await byGetValue("dept_id")) ||
+        (await fromList());
+    if (!label) console.warn(`[department] could not resolve "${key}" to a name (Department_prornd name / dept_id / list all missed)`);
+    return label || key;
 }

@@ -54,6 +54,7 @@ import { useSWRConfig } from "swr";
 import { useUserRoles } from "./UserRole";
 import { selectionCommitteeReportAPI } from "@/services/apiService";
 import { useAppwriteSession } from "@/hooks/useAppwriteSession";
+import { useMyModules } from "@/hooks/useMyModules";
 import { useUnreadCount } from "@/hooks/useUnreadCount";
 import { HelpModule } from "./HelpModule";
 import { AddStudentModal } from "./AddStudentModal";
@@ -137,6 +138,9 @@ export function AppSidebar() {
         return new Set(piLeaveModules.map((l: { name: string }) => l.name));
     }, [isPermanentEmployee, piLeaveModules]);
 
+    // "My Modules" filter shared with the Pending Task page
+    const { myModuleNames, active: myModulesOn } = useMyModules(isRndStaffRole);
+
     // Fetch pending task count
     const { data: pendingTaskData } = useFrappeGetCall<{
         message: {
@@ -172,6 +176,7 @@ export function AppSidebar() {
             if (SIDEBAR_HIDDEN_DOCTYPES.has(record.doctype)) return;
             const shouldIncludeGroup = !!record.mod_vis || record.doctype === "Advance Settlement";
             const isHosPending = record.status === "Pending HoS Approval";
+            if (myModulesOn && !myModuleNames.includes(record.doctype)) return;
             if (!shouldIncludeGroup && !(isHosRnd && isHosPending)) return;
             if (isHeadApprover && record.doctype === "Project Registration" && allowedProjectNames && !allowedProjectNames.has(record.name) && !(isHosRnd && isHosPending)) return;
             if (isPermanentEmployee && record.doctype === "Leave Module" && allowedLeaveNames) {
@@ -188,7 +193,7 @@ export function AppSidebar() {
             count++;
         });
         return count;
-    }, [pendingTaskData, isHeadApprover, allowedProjectNames, isPermanentEmployee, allowedLeaveNames, isHosRnd, isAdoRnd, currentUser]);
+    }, [pendingTaskData, isHeadApprover, allowedProjectNames, isPermanentEmployee, allowedLeaveNames, isHosRnd, isAdoRnd, currentUser, myModulesOn, myModuleNames]);
 
     const pendingDirectorPdfCount = pendingDirectorPdfData?.message?.data?.length ?? 0;
 
@@ -942,6 +947,16 @@ export function AppSidebar() {
                 {/* Footer: utility links + profile */}
                 <SidebarFooter className={cn("p-0 border-t border-[var(--psd-border)]", sidebarBg)}>
                     <div className="mx-3 mt-3 mb-2 p-1.5 space-y-0.5 rounded-xl bg-[var(--psd-surface)]/70 ring-1 ring-[var(--psd-border)] backdrop-blur-sm">
+                        <SidebarMenuItem>
+                            <SidebarMenuButton
+                                onClick={() => navigate("/rnd-staff-modules")}
+                                className={utilButtonClass(isActivePath("/rnd-staff-modules"))}
+                                tooltip="R&D (Dealing Staff)"
+                            >
+                                <UsersIcon className="!w-5 !h-5 flex-shrink-0 text-[var(--psd-primary)]" strokeWidth={1.75} />
+                                {expanded && <span>R&D (Dealing Staff)</span>}
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
                         <SidebarMenuItem>
                             <SidebarMenuButton
                                 onClick={() => setIsHelpOpen(true)}
