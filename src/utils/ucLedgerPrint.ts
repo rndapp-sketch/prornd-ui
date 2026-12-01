@@ -17,6 +17,10 @@ export interface UCLedgerReport {
     totals: UCLedgerTotals | null;
     totalsError?: string;
     heads: UCLedgerHead[];
+    /** Heading of the report; "UC LEDGER" when not given. */
+    title?: string;
+    /** Printed period, e.g. "01 Apr 2026 – 31 Mar 2027"; else from financialYear. */
+    periodLabel?: string;
 }
 
 const esc = (v: unknown) =>
@@ -136,7 +140,7 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>UC Ledger — ${esc(doc.project_no)}</title>
+<title>${esc(report.title ? report.title.charAt(0) + report.title.slice(1).toLowerCase() : "UC Ledger")} — ${esc(doc.project_no)}</title>
 <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: "Times New Roman", Times, serif; font-size: 9.5pt; color: #111; background: #ccc; }
@@ -188,11 +192,13 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
             <div class="sub">Research and Development Section</div>
         </div>
     </div>
-    <h1>UC LEDGER</h1>
+    <h1>${esc(report.title || "UC LEDGER")}</h1>
     <table class="meta">
         <tr>
             <td class="label">Project No.</td><td>${esc(doc.project_no || "-")}</td>
-            <td class="label">UC Request</td><td>${esc(doc.name || "-")} (${esc(doc.uc_type || "-")})</td>
+            ${doc.uc_type
+                ? `<td class="label">UC Request</td><td>${esc(doc.name || "-")} (${esc(doc.uc_type)})</td>`
+                : `<td class="label">Report</td><td>Project Ledger (all budget heads)</td>`}
         </tr>
         <tr><td class="label">Project Title</td><td colspan="3">${esc(doc.project_title || "-")}</td></tr>
         <tr>
@@ -201,7 +207,7 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
         </tr>
         <tr>
             <td class="label">Funding Agency</td><td>${esc(doc.funding_agency_name || "-")}</td>
-            <td class="label">Period</td><td>${esc(ucLedgerYearLabel(report.financialYear))}</td>
+            <td class="label">Period</td><td>${esc(report.periodLabel || ucLedgerYearLabel(report.financialYear))}</td>
         </tr>
     </table>
     ${totalsHtml}
@@ -224,7 +230,7 @@ export function generateUCLedgerCsv(report: UCLedgerReport): string {
     };
     const lines = [
         ["UC Ledger", report.doc.project_no, report.doc.project_title],
-        ["Period", ucLedgerYearLabel(report.financialYear)],
+        ["Period", report.periodLabel || ucLedgerYearLabel(report.financialYear)],
         [],
         ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Paid", "Balance", "Status"],
     ];

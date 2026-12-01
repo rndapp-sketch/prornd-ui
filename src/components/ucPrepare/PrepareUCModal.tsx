@@ -843,6 +843,10 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                 budgetHeadList={ledgerHeads}
                 manualCommitments={[]}
                 persistOnNavigate={false}
+                initialDateRange={{ from: period.uc_period_from, to: period.uc_period_to }}
+                reportDoc={docWithPeriod}
+                reportDeptName={deptName}
+                reportTitle="UC LEDGER"
             />
         </div>,
         document.body,

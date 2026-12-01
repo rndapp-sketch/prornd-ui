@@ -3,8 +3,13 @@ import { usePersistentPopups } from '@/lib/persistentPopups';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { ResizeEdges } from '@/components/ResizeEdges';
 import { createPortal } from 'react-dom';
-import { FileSpreadsheet as LedgerIcon, FileText, X } from 'lucide-react';
+import { Download, FileSpreadsheet as LedgerIcon, FileText, Loader2, X } from 'lucide-react';
+import { FRAPPE_BASE_URL } from '@/utils/frappeUrl';
+import { htmlToPdfBytes } from '@/utils/pdfBundle';
+import { generateUCLedgerHtml, type UCLedgerHead } from '@/utils/ucLedgerPrint';
+import { isVoidRow, type UCLedgerRow } from '@/services/ucLedger';
 import { cn } from '@/lib/utils';
+import { DateInputDMY } from '@/components/ui/date-input-dmy';
 import { fetchOverheadLedger, isOverheadProjectNo, OVERHEAD_BUDGET_HEAD_ID } from "@/services/overheadLedger";
 
 export interface BudgetEntry {
@@ -55,6 +60,13 @@ interface ProjectLedgerModalProps {
     persistOnNavigate?: boolean;
     /** App ID (frapAppId) of the ledger row to highlight and scroll into view; its head is selected on open. */
     highlightAppId?: string;
+    /** From / To (YYYY-MM-DD) the date filter starts with each time the window opens, e.g. a UC period. */
+    initialDateRange?: { from?: string | null; to?: string | null };
+    /** For the PDF header: a document with the project block (e.g. the UC Request), its department and the heading. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    reportDoc?: Record<string, any>;
+    reportDeptName?: string;
+    reportTitle?: string;
 }
 
 export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
@@ -65,6 +77,10 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
     onPaymentClick,
     persistOnNavigate = true,
     highlightAppId,
+    initialDateRange,
+    reportDoc,
+    reportDeptName,
+    reportTitle,
 }) => {
     const highlightRowRef = useRef<HTMLTableRowElement | null>(null);
     const [activeLedgerHeadId, setActiveLedgerHeadId] = useState<string | number>('');
@@ -72,6 +88,15 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
     const [isLedgerLoading, setIsLedgerLoading] = useState(false);
     const [ledgerError, setLedgerError] = useState<string | null>(null);
     const [selectedYear, setSelectedYear] = useState<string>("all");
+    // Specific From / To dates (inclusive); empty = no limit
+    const [dateFrom, setDateFrom] = useState(initialDateRange?.from || '');
+    const [dateTo, setDateTo] = useState(initialDateRange?.to || '');
+    useEffect(() => {
+        if (!isOpen) return;
+        setDateFrom(initialDateRange?.from || '');
+        setDateTo(initialDateRange?.to || '');
+        if (initialDateRange?.from || initialDateRange?.to) setSelectedYear('all');
+    }, [isOpen, initialDateRange?.from, initialDateRange?.to]);
     const [ledgerView, setLedgerView] = useState<'transactions' | 'yearly'>('transactions');
     const [expandedYear, setExpandedYear] = useState<string | null>(null);
 
@@ -207,12 +232,101 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
         return rows;
     }, [ledgerTransactions]);
 
-    const filteredLedgerTransactions = useMemo(() => {
-        if (selectedYear === "all") return ledgerTransactions;
-        return ledgerTransactions.filter((txn) =>
-            txn.transactionDate && getFinancialYear(txn.transactionDate) === selectedYear
-        );
-    }, [ledgerTransactions, selectedYear]);
+    /** The FY / From–To selection, shared by the table and the PDF. */
+    const inSelection = (transactionDate?: string | null) => {
+        const d = (transactionDate || '').slice(0, 10);
+        if (selectedYear !== "all" && !(transactionDate && getFinancialYear(transactionDate) === selectedYear)) return false;
+        if ((dateFrom || dateTo) && !d) return false;
+        if (dateFrom && d < dateFrom) return false;
+        if (dateTo && d > dateTo) return false;
+        return true;
+    };
+    const filteredLedgerTransactions = useMemo(
+        () => ledgerTransactions.filter((txn) => inSelection(txn.transactionDate)),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [ledgerTransactions, selectedYear, dateFrom, dateTo],
+    );
+
+    // ---------------------------------------------------------------- PDF report
+    const [isDownloading, setIsDownloading] = useState(false);
+    const [downloadError, setDownloadError] = useState<string | null>(null);
+    const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const periodLabel = dateFrom || dateTo
+        ? `${dateFrom ? fmtDay(dateFrom) : 'Start'} – ${dateTo ? fmtDay(dateTo) : 'Today'}`
+        : selectedYear !== 'all' ? `FY ${selectedYear}` : 'All transactions';
+
+    /** The ledger as the A4-landscape PDF report (same layout as the UC Ledger report), for the selection on screen. */
+    const downloadPdf = async () => {
+        setIsDownloading(true);
+        setDownloadError(null);
+        try {
+            const heads = visibleHeads.length ? visibleHeads : budgetHeadList;
+            const overhead = isOverheadProjectNo(projectName);
+            const results = await Promise.allSettled(heads.map(async (h) => {
+                if (overhead) return (await fetchOverheadLedger(String(projectName))) as unknown as UCLedgerRow[];
+                const res = await fetch(`/ledger-api/commit-payment-transactions?projectNumber=${encodeURIComponent(String(projectName))}&accountHeadId=${encodeURIComponent(String(h.id))}`);
+                if (!res.ok) throw new Error(`Ledger service returned ${res.status}`);
+                const data = await res.json();
+                return (Array.isArray(data) ? data : []) as UCLedgerRow[];
+            }));
+            const reportHeads: UCLedgerHead[] = heads
+                .map((h, i): UCLedgerHead => {
+                    const r = results[i];
+                    return r.status === 'fulfilled'
+                        ? { id: Number(h.id), name: h.name, rows: r.value.filter((row) => inSelection(row.transactionDate)) }
+                        : { id: Number(h.id), name: h.name, rows: [], error: String((r.reason as Error)?.message || r.reason) };
+                })
+                .filter((h) => h.error || h.rows.length > 0);
+            const live = reportHeads.flatMap((h) => h.rows.filter((row) => !isVoidRow(row)));
+            const sum = (pick: (row: UCLedgerRow) => number | null | undefined) => live.reduce((t, row) => t + (Number(pick(row)) || 0), 0);
+            const last = (pick: (row: UCLedgerRow) => number | null | undefined) =>
+                reportHeads.reduce((t, h) => { const rows = h.rows.filter((row) => !isVoidRow(row)); return t + (Number(pick(rows[rows.length - 1] || ({} as UCLedgerRow))) || 0); }, 0);
+
+            let doc = reportDoc;
+            if (!doc) {
+                // The project block for the header, looked up by project number
+                const q = new URLSearchParams({
+                    doctype: 'Project Registration',
+                    filters: JSON.stringify({ project_no: projectName }),
+                    fieldname: JSON.stringify(['project_title', 'principal_investigator_name', 'implementation_department']),
+                });
+                const res = await fetch(`${FRAPPE_BASE_URL}/api/method/frappe.client.get_value?${q}`, { credentials: 'include' }).then((x) => x.json()).catch(() => null);
+                doc = { project_no: projectName, ...(res?.message || {}) };
+            }
+            const html = generateUCLedgerHtml({
+                doc: doc!,
+                deptName: reportDeptName,
+                financialYear: '',
+                periodLabel,
+                title: reportTitle || 'PROJECT LEDGER',
+                heads: reportHeads,
+                totals: {
+                    projectNumber: String(projectName),
+                    totalFundReceived: sum((row) => (row.transactionType === 'FUND_RECEIVED' ? row.fundReceivedAmount : 0)),
+                    totalCommitted: sum((row) => row.commitAmount),
+                    totalPaid: sum((row) => row.paymentAmount),
+                    availableCommitAmount: last((row) => row.commitableBalance),
+                    availablePaymentAmount: last((row) => row.paymentBalance),
+                },
+            });
+            const bytes = await htmlToPdfBytes(html, 'landscape');
+            const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Ledger-${projectName}${dateFrom || dateTo ? `-${dateFrom || 'start'}_to_${dateTo || 'today'}` : selectedYear !== 'all' ? `-FY${selectedYear}` : ''}.pdf`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (e) {
+            setDownloadError(`The PDF could not be made: ${(e as Error).message || e}`);
+        } finally {
+            setIsDownloading(false);
+        }
+    };
+    const rangeActive = !!(dateFrom || dateTo);
+    const rangeTotals = useMemo(() => filteredLedgerTransactions.reduce(
+        (t, x) => ({ received: t.received + (x.fundReceivedAmount || 0), committed: t.committed + (x.commitAmount || 0), paid: t.paid + (x.paymentAmount || 0) }),
+        { received: 0, committed: 0, paid: 0 },
+    ), [filteredLedgerTransactions]);
 
     const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
     const activeHeadName = budgetHeadList.find((h) => h.id === activeLedgerHeadId)?.name;
@@ -332,6 +446,15 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
                             <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">{projectName}</p>
                         </div>
                     </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                    <button
+                        onClick={downloadPdf}
+                        disabled={isDownloading || isCheckingHeads}
+                        title={`Download the ledger as a PDF report — ${periodLabel}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#D97757] text-white hover:bg-[#c66a4e] disabled:opacity-50"
+                    >
+                        {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />} Download PDF
+                    </button>
                     <button
                         onClick={onClose}
                         className="h-8 w-8 flex items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
@@ -339,7 +462,11 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
                     >
                         <X className="w-4 h-4" />
                     </button>
+                    </div>
                 </header>
+                {downloadError && (
+                    <p className="px-5 py-2 text-xs bg-red-50 text-red-700 border-b border-red-200 shrink-0">{downloadError}</p>
+                )}
 
                 <div className="frappe-modal-body flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
                     {/* Budget head selector */}
@@ -400,13 +527,44 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
                         {ledgerView === 'transactions' && availableYears.length > 0 && (
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mr-1">Financial Year</span>
-                                <button onClick={() => setSelectedYear('all')} className={chip(selectedYear === 'all')}>All</button>
+                                <button onClick={() => { setSelectedYear('all'); setDateFrom(''); setDateTo(''); }} className={chip(selectedYear === 'all' && !rangeActive)}>All</button>
                                 {availableYears.map((yr) => (
-                                    <button key={yr} onClick={() => setSelectedYear(yr)} className={chip(selectedYear === yr)}>FY {yr}</button>
+                                    <button key={yr} onClick={() => { setSelectedYear(yr); setDateFrom(''); setDateTo(''); }} className={chip(selectedYear === yr)}>FY {yr}</button>
                                 ))}
                             </div>
                         )}
                     </div>
+
+                    {/* Specific dates */}
+                    {ledgerView === 'transactions' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">From</span>
+                            <DateInputDMY
+                                value={dateFrom}
+                                onChange={(iso) => { setDateFrom(iso || ''); if (iso) setSelectedYear('all'); }}
+                                className="w-36 px-2 py-1.5 text-xs border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-900"
+                            />
+                            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">To</span>
+                            <DateInputDMY
+                                value={dateTo}
+                                onChange={(iso) => { setDateTo(iso || ''); if (iso) setSelectedYear('all'); }}
+                                className="w-36 px-2 py-1.5 text-xs border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-900"
+                            />
+                            {rangeActive && (
+                                <button onClick={() => { setDateFrom(''); setDateTo(''); }} className="text-xs font-semibold text-[#D97757] hover:underline">Clear dates</button>
+                            )}
+                            {dateFrom && dateTo && dateFrom > dateTo && (
+                                <span className="text-xs text-red-600">“From” is after “To”.</span>
+                            )}
+                            {(rangeActive || selectedYear !== 'all') && ledgerTransactions.length > 0 && (
+                                <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400">
+                                    {filteredLedgerTransactions.length} of {ledgerTransactions.length} entries · received <b className="text-zinc-700 dark:text-zinc-200">{inr(rangeTotals.received)}</b>
+                                    {' '}· committed <b className="text-zinc-700 dark:text-zinc-200">{inr(rangeTotals.committed)}</b>
+                                    {' '}· paid <b className="text-zinc-700 dark:text-zinc-200">{inr(rangeTotals.paid)}</b>
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     {/* Transactions table */}
                     {ledgerView === 'transactions' && (
