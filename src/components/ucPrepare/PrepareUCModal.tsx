@@ -24,7 +24,7 @@ import { ucFormatLibraryAPI } from '@/services/apiService';
 import { changedFieldIds, downloadUrl, ghostBtn, primaryBtn, type UCFilledDocumentRow, type VerifiedCopy } from '@/services/ucFormatLibrary';
 import { bytesToBase64, combinePdfs, makeDocumentOutputs } from '@/utils/ucFill/outputs';
 import { UCPeriodFields } from '@/components/UCRequestShared';
-import { UCLedgerModal } from '@/components/UCLedger';
+import { ProjectLedgerModal } from '@/components/ProjectLedgerModal';
 import { ucEditorExtensions, UC_ALLOW } from './ucEditorExtensions';
 import { useUcFillStore, type ChipView } from './ucFillStore';
 import { LedgerFiguresPane, type LedgerHighlight } from './LedgerFiguresPane';
@@ -83,6 +83,8 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const [message, setMessage] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
     const [confirmed, setConfirmed] = useState(false);
     const [showLedger, setShowLedger] = useState(false);
+    // The project's budget heads (for the full ledger window, like View Project's)
+    const [ledgerHeads, setLedgerHeads] = useState<{ name: string; id: number }[]>([]);
     const valuesRef = useRef(values);
     valuesRef.current = values;
     const headsInit = useRef(false);
@@ -163,6 +165,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         try {
             const headsRes = await fetchHeads({ project_no: doc.project_no });
             const heads = (headsRes?.message ?? []).filter((h) => h.id != null).map((h) => ({ id: Number(h.id), name: h.budget_head }));
+            setLedgerHeads(heads);
             const f = await loadUcFigures({
                 projectNumber: doc.project_no, projectStart: doc.prj_start_date, heads,
                 from: period.uc_period_from || null, to: period.uc_period_to,
@@ -832,7 +835,15 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                 );
             })()}
 
-            {showLedger && <UCLedgerModal doc={docWithPeriod} deptName={deptName} onClose={() => setShowLedger(false)} />}
+            {/* The project's ledger only, in the same floating window as View Project's ledger */}
+            <ProjectLedgerModal
+                isOpen={showLedger}
+                onClose={() => setShowLedger(false)}
+                projectName={doc.project_no}
+                budgetHeadList={ledgerHeads}
+                manualCommitments={[]}
+                persistOnNavigate={false}
+            />
         </div>,
         document.body,
     );
