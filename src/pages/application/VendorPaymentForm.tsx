@@ -111,6 +111,9 @@ const VendorPaymentForm: React.FC = () => {
                     const current = { value: project.name, label: projectOptionLabel(project as any) };
                     options.project_name = [current, ...(options.project_name || []).filter((o) => o.value !== project.name)];
                 }
+                // Committee webmail picker: users of the permanent-employee class. The child table
+                // reads email suggestions from the "User" key; picking one fills name and designation.
+                options.User = options.committee_webmail_id || [];
                 fallbackHeads.current = options.account_head || [];
 
                 const initial: Record<string, any> = { ...(res.prefill_data || {}), ...(existing || {}) };

@@ -275,6 +275,9 @@ const ProjectStaffExtensionForm: React.FC = () => {
   const [computedNewCompletionDate, setComputedNewCompletionDate] = useState<string>("");
   const [finalNewJoiningDate, setFinalNewJoiningDate] = useState<string>("");
   const [finalNewCompletionDate, setFinalNewCompletionDate] = useState<string>("");
+  // Last system-suggested dates. A final date still equal to its suggestion was never
+  // changed by staff, so it follows a new suggestion (e.g. after the period changes).
+  const lastSuggestedDatesRef = useRef({ joining: "", completion: "" });
   const [tenurePreview, setTenurePreview] = useState<PreviewNewTenure | null>(null);
   const [tenurePreviewError, setTenurePreviewError] = useState<string | null>(null);
   const [tenurePreviewLoading, setTenurePreviewLoading] = useState(false);
@@ -452,6 +455,10 @@ const ProjectStaffExtensionForm: React.FC = () => {
         setComputedNewCompletionDate(doc.ex_computed_new_completion_date ?? "");
         setFinalNewJoiningDate(doc.ex_final_new_joining_date ?? doc.ex_computed_new_joining_date ?? "");
         setFinalNewCompletionDate(doc.ex_final_new_completion_date ?? doc.ex_computed_new_completion_date ?? "");
+        lastSuggestedDatesRef.current = {
+          joining: doc.ex_computed_new_joining_date ?? "",
+          completion: doc.ex_computed_new_completion_date ?? "",
+        };
         setIsEditing(false);
       } catch (error: unknown) {
         if (!cancelled) showToast("error", getErrorText(error, "Failed to load extension."));
@@ -1081,12 +1088,21 @@ const ProjectStaffExtensionForm: React.FC = () => {
         const preview = res?.message;
         if (preview) {
           setTenurePreview(preview);
-          // Only ever suggest the computed dates into the editable override
-          // while the user hasn't already set/changed one themselves.
+          // Suggest the computed dates into the editable override unless the user has
+          // set their own (a final date still equal to the previous suggestion is untouched).
+          const lastSuggested = lastSuggestedDatesRef.current;
+          lastSuggestedDatesRef.current = {
+            joining: preview.new_joining_date,
+            completion: preview.new_completion_date,
+          };
           setComputedNewJoiningDate(preview.new_joining_date);
           setComputedNewCompletionDate(preview.new_completion_date);
-          setFinalNewJoiningDate((prev) => prev || preview.new_joining_date);
-          setFinalNewCompletionDate((prev) => prev || preview.new_completion_date);
+          setFinalNewJoiningDate((prev) =>
+            !prev || prev === lastSuggested.joining ? preview.new_joining_date : prev,
+          );
+          setFinalNewCompletionDate((prev) =>
+            !prev || prev === lastSuggested.completion ? preview.new_completion_date : prev,
+          );
         }
       } catch (err: unknown) {
         if (!cancelled) {

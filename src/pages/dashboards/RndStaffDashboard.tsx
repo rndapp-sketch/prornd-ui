@@ -7,6 +7,7 @@ import "@/pages/dashboards/projectStaffDashboard.css";
 import { AnnouncementsPanel } from "@/components/dashboard/AnnouncementsPanel";
 import { getPendingTaskRoute } from "@/utils/applicationRoutes";
 import { vendorPaymentAPI } from "@/services/apiService";
+import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import {
   FolderKanban, ClipboardList, Layers, Activity,
   AlertCircle, Zap, BarChart3, ChevronRight, Search,
@@ -186,7 +187,7 @@ export function RndStaffDashboard() {
       for (let page = 2; page <= 30; page++) {
         try {
           const res = await fetch(
-            `/api/method/rndopsapp.rndopsapp.work_intelligence.get_my_work?status=pending&page=${page}&page_size=100`,
+            `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.work_intelligence.get_my_work?status=pending&page=${page}&page_size=100`,
             { credentials: "include", headers: { Accept: "application/json" } }
           );
           if (!res.ok) break;
@@ -201,14 +202,22 @@ export function RndStaffDashboard() {
     return () => { cancelled = true; };
   }, [hasNextPage]);
 
+  // Every loaded page, not just page 1: get_my_work orders pages by the user's history with each
+  // form, so a form nobody has worked on yet (e.g. a newly added module) only appears on later pages.
   const pendingTasks = useMemo(() => {
-    const records = pendingData?.message?.pending?.records ?? [];
+    const seen = new Set<string>();
+    const records = [...(pendingData?.message?.pending?.records ?? []), ...extraRecords].filter(r => {
+      const k = `${r.form}::${r.name}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
     const tasks: (TaskRecord & { doctype: string })[] = records.map(r => ({
       name: r.name, title: r.title || r.name, status: r.state,
       creation: r.creation, modified: r.modified, owner: r.owner_name || r.owner, doctype: r.form,
     }));
     return tasks.sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime());
-  }, [pendingData]);
+  }, [pendingData, extraRecords]);
 
   const registryTasks = useMemo(() => {
     if (!registryData?.message?.results) return [];
