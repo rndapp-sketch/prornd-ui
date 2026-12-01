@@ -36,7 +36,7 @@ export interface UCFigures {
 
 const zero = (): Metrics => ({
     opening: 0, received: 0, transfers_in: 0, transfers_out: 0, available: 0, committed: 0, paid: 0, closing: 0,
-    cumulative_received: 0, cumulative_paid: 0, cumulative_committed: 0,
+    available_commit: 0, cumulative_received: 0, cumulative_paid: 0, cumulative_committed: 0,
 });
 
 const n = (v: number | null | undefined) => (typeof v === 'number' && isFinite(v) ? v : 0);
@@ -45,6 +45,7 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 
 export function computeMetrics(rows: UCLedgerRow[], from: string | null, to: string): Metrics {
     const m = zero();
+    let cumulativeTransfers = 0;
     for (const row of rows) {
         const d = day(row);
         if (!d || d > to || isVoidRow(row) || row.transactionType === 'OPENING_BALANCE') continue;
@@ -55,6 +56,7 @@ export function computeMetrics(rows: UCLedgerRow[], from: string | null, to: str
         m.cumulative_received += received;
         m.cumulative_paid += paid;
         m.cumulative_committed += committed;
+        cumulativeTransfers += transfer;
         if (from && d < from) {
             m.opening += received + transfer - paid;
         } else {
@@ -65,7 +67,9 @@ export function computeMetrics(rows: UCLedgerRow[], from: string | null, to: str
         }
     }
     m.available = m.opening + m.received + m.transfers_in - m.transfers_out;
+    // As on the period end: "Available for Payment" (closing) and "Available to Commit"
     m.closing = m.available - m.paid;
+    m.available_commit = m.cumulative_received + cumulativeTransfers - m.cumulative_committed;
     (Object.keys(m) as (keyof Metrics)[]).forEach((k) => { m[k] = round2(m[k]); });
     return m;
 }

@@ -7,7 +7,8 @@ import { Download, FileSpreadsheet as LedgerIcon, FileText, Loader2, X } from 'l
 import { FRAPPE_BASE_URL } from '@/utils/frappeUrl';
 import { htmlToPdfBytes } from '@/utils/pdfBundle';
 import { generateUCLedgerHtml, type UCLedgerHead } from '@/utils/ucLedgerPrint';
-import { isVoidRow, type UCLedgerRow } from '@/services/ucLedger';
+import { type UCLedgerRow } from '@/services/ucLedger';
+import { computeMetrics, sumMetrics } from '@/utils/ucFill/figures';
 import { cn } from '@/lib/utils';
 import { DateInputDMY } from '@/components/ui/date-input-dmy';
 import { fetchOverheadLedger, isOverheadProjectNo, OVERHEAD_BUDGET_HEAD_ID } from "@/services/overheadLedger";
@@ -277,10 +278,14 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
                         : { id: Number(h.id), name: h.name, rows: [], error: String((r.reason as Error)?.message || r.reason) };
                 })
                 .filter((h) => h.error || h.rows.length > 0);
-            const live = reportHeads.flatMap((h) => h.rows.filter((row) => !isVoidRow(row)));
-            const sum = (pick: (row: UCLedgerRow) => number | null | undefined) => live.reduce((t, row) => t + (Number(pick(row)) || 0), 0);
-            const last = (pick: (row: UCLedgerRow) => number | null | undefined) =>
-                reportHeads.reduce((t, h) => { const rows = h.rows.filter((row) => !isVoidRow(row)); return t + (Number(pick(rows[rows.length - 1] || ({} as UCLedgerRow))) || 0); }, 0);
+            // Totals by date, from every row of every head up to "To" (the same calculation as Prepare UC):
+            // received / committed / paid inside the selection, available as on its end. A head with no
+            // entries in the range still counts its balance, and backdated entries count on their date.
+            const fyStart = selectedYear !== 'all' ? `${selectedYear.slice(0, 4)}-04-01` : '';
+            const fyEnd = selectedYear !== 'all' ? `${Number(selectedYear.slice(0, 4)) + 1}-03-31` : '';
+            const from = dateFrom || fyStart || null;
+            const to = dateTo || fyEnd || '9999-12-31';
+            const t = sumMetrics(results.map((r) => computeMetrics(r.status === 'fulfilled' ? r.value : [], from, to)));
 
             let doc = reportDoc;
             if (!doc) {
@@ -302,11 +307,11 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
                 heads: reportHeads,
                 totals: {
                     projectNumber: String(projectName),
-                    totalFundReceived: sum((row) => (row.transactionType === 'FUND_RECEIVED' ? row.fundReceivedAmount : 0)),
-                    totalCommitted: sum((row) => row.commitAmount),
-                    totalPaid: sum((row) => row.paymentAmount),
-                    availableCommitAmount: last((row) => row.commitableBalance),
-                    availablePaymentAmount: last((row) => row.paymentBalance),
+                    totalFundReceived: t.received,
+                    totalCommitted: t.committed,
+                    totalPaid: t.paid,
+                    availableCommitAmount: t.available_commit,
+                    availablePaymentAmount: t.closing,
                 },
             });
             const bytes = await htmlToPdfBytes(html, 'landscape');

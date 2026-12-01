@@ -20,16 +20,19 @@ export interface LedgerHighlight {
 // Project-level variables → the figure they are in the totals block
 const VAR_METRIC: Record<string, HeadMetric> = {
     opening_balance: 'opening', fund_received: 'received', total_available: 'available', committed: 'committed',
-    expenditure: 'paid', closing_balance: 'closing', cumulative_received: 'cumulative_received', cumulative_expenditure: 'cumulative_paid',
+    expenditure: 'paid', closing_balance: 'closing', available_to_commit: 'available_commit',
+    cumulative_received: 'cumulative_received', cumulative_expenditure: 'cumulative_paid',
 };
 
+// The UC Ledger report's own names
 const HEAD_CELLS: { key: HeadMetric; label: string }[] = [
     { key: 'sanctioned', label: 'Sanctioned' },
-    { key: 'opening', label: 'Opening' },
-    { key: 'received', label: 'Received' },
-    { key: 'paid', label: 'Used' },
-    { key: 'committed', label: 'Committed' },
-    { key: 'closing', label: 'Balance' },
+    { key: 'opening', label: 'Opening Balance' },
+    { key: 'received', label: 'Fund Received' },
+    { key: 'committed', label: 'Total Committed' },
+    { key: 'paid', label: 'Total Paid' },
+    { key: 'available_commit', label: 'Available to Commit' },
+    { key: 'closing', label: 'Available for Payment' },
 ];
 
 const Section = ({ icon: Icon, title, aside, children }: { icon: React.ElementType; title: string; aside?: React.ReactNode; children: React.ReactNode }) => (
@@ -162,6 +165,11 @@ export const LedgerFiguresPane = ({ figures, sanction, loading, error, periodLab
 
                 {/* 3. Head-wise ledger */}
                 <Section icon={Layers} title="Head-wise ledger">
+                    {figures && (
+                        <p className="text-[10px] text-zinc-500 mb-2">
+                            Fund Received, Committed and Paid are within the UC period; the two “Available” figures are as on {date(figures.to)}.
+                        </p>
+                    )}
                     {loading && !figures ? (
                         <p className="flex items-center gap-2 text-xs text-zinc-500"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the UC ledger…</p>
                     ) : (
@@ -173,7 +181,7 @@ export const LedgerFiguresPane = ({ figures, sanction, loading, error, periodLab
                                     <div key={`${h.id}|${h.name}`} className={cn('rounded-md border p-2', on ? 'border-[#D97757] bg-[#D97757]/5' : 'border-zinc-200 dark:border-zinc-800')}>
                                         <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">{h.name}</p>
                                         {h.error && <p className="text-[10px] text-red-600 mb-1">Could not read: {h.error}</p>}
-                                        <div className="grid grid-cols-3 gap-1">
+                                        <div className="grid grid-cols-2 gap-1">
                                             {HEAD_CELLS.map((c) => (
                                                 <Cell key={c.key} label={c.label} on={on && highlight?.metric === c.key}
                                                     value={c.key === 'sanctioned' ? amt(sanctioned) : amt(h.metrics ? h.metrics[c.key] : 0)} />
@@ -181,7 +189,7 @@ export const LedgerFiguresPane = ({ figures, sanction, loading, error, periodLab
                                         </div>
                                         {h.metrics && (
                                             <p className="mt-1 text-[10px] text-zinc-500">
-                                                To date: received {amt(h.metrics.cumulative_received)} · used {amt(h.metrics.cumulative_paid)}
+                                                To date: fund received {amt(h.metrics.cumulative_received)} · paid {amt(h.metrics.cumulative_paid)}
                                                 {(h.metrics.transfers_in || h.metrics.transfers_out) ? ` · transfers +${amt(h.metrics.transfers_in)} / −${amt(h.metrics.transfers_out)}` : ''}
                                             </p>
                                         )}
@@ -191,16 +199,18 @@ export const LedgerFiguresPane = ({ figures, sanction, loading, error, periodLab
                             {figures && (
                                 <div className="rounded-md border-2 border-zinc-300 dark:border-zinc-700 p-2 bg-zinc-50 dark:bg-zinc-800/40">
                                     <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 mb-1">Total — all heads</p>
-                                    <div className="grid grid-cols-3 gap-1">
-                                        <Cell label="Sanctioned" value={amt(sanction?.total ?? null)} />
-                                        <Cell label="Opening" value={amt(figures.totals.opening)} on={totalsOn('opening')} />
-                                        <Cell label="Received" value={amt(figures.totals.received)} on={totalsOn('received')} />
-                                        <Cell label="Available" value={amt(figures.totals.available)} on={totalsOn('available')} />
-                                        <Cell label="Used" value={amt(figures.totals.paid)} on={totalsOn('paid')} />
-                                        <Cell label="Balance" value={amt(figures.totals.closing)} on={totalsOn('closing')} />
+                                    <div className="grid grid-cols-2 gap-1">
+                                        <Cell label="Total Sanctioned" value={amt(sanction?.total ?? null)} />
+                                        <Cell label="Opening Balance" value={amt(figures.totals.opening)} on={totalsOn('opening')} />
+                                        <Cell label="Total Fund Received" value={amt(figures.totals.received)} on={totalsOn('received')} />
+                                        <Cell label="Total Committed" value={amt(figures.totals.committed)} on={totalsOn('committed')} />
+                                        <Cell label="Total Paid" value={amt(figures.totals.paid)} on={totalsOn('paid')} />
+                                        <Cell label="Available to Commit" value={amt(figures.totals.available_commit)} on={totalsOn('available_commit')} />
+                                        <Cell label="Available for Payment" value={amt(figures.totals.closing)} on={totalsOn('closing')} />
+                                        <Cell label="Total Available" value={amt(figures.totals.available)} on={totalsOn('available')} />
                                     </div>
                                     <p className="mt-1 text-[10px] text-zinc-500">
-                                        Committed {amt(figures.totals.committed)} · to date received {amt(figures.totals.cumulative_received)}, used {amt(figures.totals.cumulative_paid)}
+                                        To date: fund received {amt(figures.totals.cumulative_received)} · committed {amt(figures.totals.cumulative_committed)} · paid {amt(figures.totals.cumulative_paid)}
                                     </p>
                                 </div>
                             )}

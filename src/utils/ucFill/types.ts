@@ -11,7 +11,7 @@ export type FieldAnchor =
     /** Appended to an empty paragraph (an empty table cell). */
     | { p: number };
 
-export type GroupMetric = 'opening' | 'received' | 'transfers_in' | 'transfers_out' | 'available' | 'committed' | 'paid' | 'closing';
+export type GroupMetric = 'opening' | 'received' | 'transfers_in' | 'transfers_out' | 'available' | 'committed' | 'paid' | 'closing' | 'available_commit';
 
 /** What one budget head can give a field: the GroupMetric figures, plus its sanction and totals to date. */
 export type HeadMetric = GroupMetric | 'sanctioned' | 'cumulative_received' | 'cumulative_paid' | 'cumulative_committed';
@@ -80,17 +80,18 @@ export const parseJson = <T,>(text: string | null | undefined, fallback: T): T =
 
 export const HEAD_METRICS: { key: HeadMetric; label: string; short: string }[] = [
     { key: 'sanctioned', label: 'Sanctioned', short: 'Sanctioned' },
-    { key: 'opening', label: 'Opening balance (brought forward)', short: 'Opening' },
-    { key: 'received', label: 'Received in period', short: 'Received' },
-    { key: 'transfers_in', label: 'Transfers in', short: 'Transfers in' },
-    { key: 'transfers_out', label: 'Transfers out', short: 'Transfers out' },
-    { key: 'available', label: 'Total available in period', short: 'Available' },
-    { key: 'paid', label: 'Used (expenditure paid) in period', short: 'Used' },
-    { key: 'committed', label: 'Committed in period', short: 'Committed' },
-    { key: 'closing', label: 'Balance (closing)', short: 'Balance' },
-    { key: 'cumulative_received', label: 'Received to date', short: 'Received to date' },
-    { key: 'cumulative_paid', label: 'Used to date', short: 'Used to date' },
-    { key: 'cumulative_committed', label: 'Committed to date', short: 'Committed to date' },
+    { key: 'opening', label: 'Opening Balance (brought forward)', short: 'Opening Balance' },
+    { key: 'received', label: 'Fund Received (in period)', short: 'Fund Received' },
+    { key: 'transfers_in', label: 'Transfers in (in period)', short: 'Transfers in' },
+    { key: 'transfers_out', label: 'Transfers out (in period)', short: 'Transfers out' },
+    { key: 'available', label: 'Total Available (opening + received)', short: 'Total Available' },
+    { key: 'committed', label: 'Total Committed (in period)', short: 'Total Committed' },
+    { key: 'paid', label: 'Total Paid (in period)', short: 'Total Paid' },
+    { key: 'available_commit', label: 'Available to Commit (as on period end)', short: 'Available to Commit' },
+    { key: 'closing', label: 'Available for Payment (as on period end)', short: 'Available for Payment' },
+    { key: 'cumulative_received', label: 'Fund Received to date', short: 'Received to date' },
+    { key: 'cumulative_committed', label: 'Total Committed to date', short: 'Committed to date' },
+    { key: 'cumulative_paid', label: 'Total Paid to date', short: 'Paid to date' },
 ];
 
 /** Ready-made group sets (design §11.2). */
@@ -100,14 +101,15 @@ export const GROUP_SET_PRESETS: GroupSet[] = [
 ];
 
 export const GROUP_METRICS: { key: GroupMetric; label: string }[] = [
-    { key: 'opening', label: 'Opening balance' },
-    { key: 'received', label: 'Received in period' },
+    { key: 'opening', label: 'Opening Balance' },
+    { key: 'received', label: 'Fund Received (in period)' },
     { key: 'transfers_in', label: 'Transfers in' },
     { key: 'transfers_out', label: 'Transfers out' },
-    { key: 'available', label: 'Total available' },
-    { key: 'committed', label: 'Committed in period' },
-    { key: 'paid', label: 'Expenditure (paid) in period' },
-    { key: 'closing', label: 'Closing balance' },
+    { key: 'available', label: 'Total Available' },
+    { key: 'committed', label: 'Total Committed (in period)' },
+    { key: 'paid', label: 'Total Paid (in period)' },
+    { key: 'available_commit', label: 'Available to Commit' },
+    { key: 'closing', label: 'Available for Payment' },
 ];
 
 /** Exact (case-insensitive) head name = group name, for heads not mapped yet. */
