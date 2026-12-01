@@ -24,7 +24,7 @@ const REQUIRED_FIELDS = new Set([
 ]);
 // Filled from the session user / the selected project, never typed.
 const AUTO_FILLED_FIELDS = new Set(["webmail_id", "department", "designation", "project_number", TOTAL_FIELD]);
-const REQUIRED_DECLARATIONS = new Set(["dec2", "dec3", "dec4"]);
+const REQUIRED_DECLARATIONS = new Set(["dec1", "dec2", "dec3", "dec4"]);
 
 /**
  * project_name / account_head are Data on the DocType (project_name holds the Project

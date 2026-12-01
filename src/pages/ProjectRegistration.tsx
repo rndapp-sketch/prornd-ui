@@ -2381,6 +2381,9 @@ const ProjectRegistration: React.FC = () => {
 
     const ALWAYS_HIDDEN_FIELDS = ["department_head", "head_approver"];
 
+    // "Is money already recieved" checkbox — hidden until its visibility rule is decided.
+    const showMoneyReceived = false;
+
     const CONSULTANCY_CALCULATED_FIELDS = new Set([
         "cat_d_project_cost_excl_gst",
         "operational_expense_input_inc_10_oh",
@@ -2908,6 +2911,10 @@ const ProjectRegistration: React.FC = () => {
                         depends_on: "",
                         depends_on_eval: ""
                     };
+                }
+                if (field.fieldname === "money_recieved") {
+                    // Hidden in the DocType; visibility is controlled by showMoneyReceived instead.
+                    return { ...field, hidden: false };
                 }
                 if (field.fieldname === "project_type") {
                     // DPF/PDF projects are minted by the backend for overhead funds only —
@@ -4581,6 +4588,7 @@ Endorsement is optional. You may continue completing Project Registration while 
                                                     <span>Consultancy projects use a single read-only budget column calculated from consultancy inputs. Duration months/days do not split this budget into years.</span>
                                                 </div>
                                             )}
+                                            {showMoneyReceived && renderField("money_recieved")}
                                             <p className="font-semibold text-sm text-zinc-700 dark:text-zinc-300">
                                                 {isConsultancyProject
                                                     ? "Provide the single proposed budget breakup for this consultancy project."
