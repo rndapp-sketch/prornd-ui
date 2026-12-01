@@ -2211,7 +2211,14 @@ const QuickActions = ({
         if (!embedded) setSearchParams(newParams, { state: location.state, replace: true });
     };
 
+    // Vendor Payment: existing applications stay viewable, but new ones can't be started yet.
+    const isApplyNewDisabled = selectedApplication === "Vendor Payment";
+    const applyNewDisabledTitle = isApplyNewDisabled
+        ? "New Vendor Payment applications are disabled for now"
+        : undefined;
+
     const handleApplyNew = () => {
+        if (isApplyNewDisabled) return;
         // Use projectNo if available, otherwise fallback to projectName (compatibility)
         const projectParam = projectNo || projectName;
 
@@ -2416,10 +2423,13 @@ const QuickActions = ({
                             unlockedApplications.includes(selectedApplication))) && (
                             <button
                                 onClick={handleApplyNew}
+                                disabled={isApplyNewDisabled}
+                                title={applyNewDisabledTitle}
                                 className={cn(
                                     "flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm",
                                     "psd-focus bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)]",
                                     "shadow-sm transition-all duration-150 active:scale-[0.98]",
+                                    "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[var(--psd-primary)] disabled:active:scale-100",
                                 )}
                             >
                                 <Plus className="w-4 h-4" />
@@ -2968,10 +2978,13 @@ const QuickActions = ({
                             </p>
                             <button
                                 onClick={handleApplyNew}
+                                disabled={isApplyNewDisabled}
+                                title={applyNewDisabledTitle}
                                 className={cn(
                                     "inline-flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm",
                                     "psd-focus bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)]",
                                     "shadow-sm transition-all duration-150 active:scale-[0.98]",
+                                    "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[var(--psd-primary)] disabled:active:scale-100",
                                 )}
                             >
                                 <Plus className="w-4 h-4" />
