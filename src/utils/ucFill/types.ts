@@ -13,8 +13,13 @@ export type FieldAnchor =
 
 export type GroupMetric = 'opening' | 'received' | 'transfers_in' | 'transfers_out' | 'available' | 'committed' | 'paid' | 'closing';
 
+/** What one budget head can give a field: the GroupMetric figures, plus its sanction and totals to date. */
+export type HeadMetric = GroupMetric | 'sanctioned' | 'cumulative_received' | 'cumulative_paid' | 'cumulative_committed';
+
 export type FieldSource =
     | { kind: 'var'; key: string }
+    /** One budget head's figure from the UC ledger (or its sanctioned amount). Id is the account head id. */
+    | { kind: 'head'; headId: number; headName: string; metric: HeadMetric }
     | { kind: 'formula'; expr: string }
     | { kind: 'group'; set: string; group: string; metric: GroupMetric }
     | { kind: 'manual' };
@@ -72,6 +77,21 @@ export const parseJson = <T,>(text: string | null | undefined, fallback: T): T =
         return fallback;
     }
 };
+
+export const HEAD_METRICS: { key: HeadMetric; label: string; short: string }[] = [
+    { key: 'sanctioned', label: 'Sanctioned', short: 'Sanctioned' },
+    { key: 'opening', label: 'Opening balance (brought forward)', short: 'Opening' },
+    { key: 'received', label: 'Received in period', short: 'Received' },
+    { key: 'transfers_in', label: 'Transfers in', short: 'Transfers in' },
+    { key: 'transfers_out', label: 'Transfers out', short: 'Transfers out' },
+    { key: 'available', label: 'Total available in period', short: 'Available' },
+    { key: 'paid', label: 'Used (expenditure paid) in period', short: 'Used' },
+    { key: 'committed', label: 'Committed in period', short: 'Committed' },
+    { key: 'closing', label: 'Balance (closing)', short: 'Balance' },
+    { key: 'cumulative_received', label: 'Received to date', short: 'Received to date' },
+    { key: 'cumulative_paid', label: 'Used to date', short: 'Used to date' },
+    { key: 'cumulative_committed', label: 'Committed to date', short: 'Committed to date' },
+];
 
 /** Ready-made group sets (design §11.2). */
 export const GROUP_SET_PRESETS: GroupSet[] = [

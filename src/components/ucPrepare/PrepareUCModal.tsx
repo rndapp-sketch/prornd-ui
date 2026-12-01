@@ -12,8 +12,8 @@ import { readDocx, type DocxModel } from '@/utils/docx/docxModel';
 import { anchorFromSelection, buildEditorContent, contextLabelAt, wordRangeAt } from '@/utils/docx/docxToEditor';
 import { NodeSelection, TextSelection, type EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { loadUcFigures, type UCFigures } from '@/utils/ucFill/figures';
-import { VARIABLE_BY_KEY, evaluateField, formatValue, type FieldResult, type VariableDef } from '@/utils/ucFill/variables';
+import { loadUcFigures, sanctionFromDoc, type SanctionInfo, type UCFigures } from '@/utils/ucFill/figures';
+import { VARIABLE_BY_KEY, evaluateField, formatValue, headOptions, headValue, type FieldResult, type FillContext, type HeadOption, type VariableDef } from '@/utils/ucFill/variables';
 import {
     emptyMapping, newFieldId, parseJson, suggestHeadMapping,
     type DocMapping, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
@@ -101,6 +101,30 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const pendingCursor = useRef<{ fid: string; side: 'before' | 'after' } | null>(null);
 
     const { call: fetchHeads } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>(BUDGET_HEADS_METHOD);
+    const { call: fetchDoc } = useFrappePostCall<{ message: Record<string, unknown> }>('frappe.client.get');
+    // The sanction (head-wise sanctioned amounts): the Fund Sanction the request names, else its own sanction fields
+    const fallbackSanction = useMemo(() => sanctionFromDoc(null, { letterNo: doc.sanctioned_letter_no, letterDate: doc.sanctioned_letter_date, total: doc.total_sanction_amount }),
+        [doc.sanctioned_letter_no, doc.sanctioned_letter_date, doc.total_sanction_amount]);
+    const [sanction, setSanction] = useState<SanctionInfo | null>(fallbackSanction);
+    useEffect(() => {
+        if (!doc.fund_sanction) return;
+        let cancelled = false;
+        fetchDoc({ doctype: 'Fund Sanction', name: doc.fund_sanction })
+            .then((res) => {
+                if (cancelled) return;
+                // The request's own (editable) letter / total win over the sanction document's
+                const fromDoc = sanctionFromDoc(res?.message);
+                if (!fromDoc) return;
+                setSanction({
+                    ...fromDoc,
+                    ...(doc.sanctioned_letter_no ? { letterNo: doc.sanctioned_letter_no } : {}),
+                    ...(doc.sanctioned_letter_date ? { letterDate: doc.sanctioned_letter_date } : {}),
+                    ...(Number(doc.total_sanction_amount) ? { total: Number(doc.total_sanction_amount) } : {}),
+                });
+            })
+            .catch(() => { /* keep the request's own sanction fields */ });
+        return () => { cancelled = true; };
+    }, [doc.fund_sanction, doc.sanctioned_letter_no, doc.sanctioned_letter_date, doc.total_sanction_amount, fetchDoc]);
     const { call: saveFill } = useFrappePostCall<{ message: { row: UCFilledDocumentRow } }>(ucFormatLibraryAPI.saveFill);
     const { call: saveLayout } = useFrappePostCall(ucFormatLibraryAPI.saveLayoutToLibrary);
     const { call: previousHeads } = useFrappePostCall<{ message: { head_mapping: HeadMapping | null } }>(ucFormatLibraryAPI.previousHeadMapping);
@@ -174,10 +198,21 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     }, [figures, mapping.groupSets]);
 
     // ---------------------------------------------------------------- values
-    const results = useMemo(() => {
-        const ctx = { doc: docWithPeriod, deptName, figures, headMapping, groupSets: mapping.groupSets };
-        return Object.fromEntries(mapping.fields.map((f) => [f.id, evaluateField(f, ctx)])) as Record<string, FieldResult>;
-    }, [docWithPeriod, deptName, figures, headMapping, mapping]);
+    const fillCtx = useMemo<FillContext>(
+        () => ({ doc: docWithPeriod, deptName, figures, headMapping, groupSets: mapping.groupSets, sanction }),
+        [docWithPeriod, deptName, figures, headMapping, mapping.groupSets, sanction],
+    );
+    const results = useMemo(
+        () => Object.fromEntries(mapping.fields.map((f) => [f.id, evaluateField(f, fillCtx)])) as Record<string, FieldResult>,
+        [fillCtx, mapping.fields],
+    );
+    // Every budget head × figure, for the search and the inspector
+    const headOpts = useMemo(() => headOptions(fillCtx), [fillCtx]);
+    const headChoices = useMemo(() => {
+        const seen = new Map<string, { id: number; name: string }>();
+        headOpts.forEach((o) => seen.set(o.source.headName, { id: o.source.headId, name: o.source.headName }));
+        return [...seen.values()];
+    }, [headOpts]);
 
     // Bring values in line with the worked-out results (only once the ledger is read, so a
     // slow Accounts service never wipes saved values). Checked values that change lose
@@ -461,8 +496,8 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         return true;
     };
 
-    const previewOf = (v: VariableDef) =>
-        formatValue(v.get({ doc: docWithPeriod, deptName, figures, headMapping, groupSets: mapping.groupSets }), v.format);
+    const previewOf = (v: VariableDef) => formatValue(v.get(fillCtx), v.format);
+    const previewHead = (o: HeadOption) => formatValue(headValue(fillCtx, { id: o.source.headId, name: o.source.headName }, o.source.metric), 'amount');
     const nextUnchecked = () => {
         const ids = orderedIds();
         const start = selected ? ids.indexOf(selected) + 1 : 0;
@@ -569,6 +604,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             const m = headMapping[s.set] || {};
             return { vars: [], metric: s.metric, headIds: new Set(Object.keys(m).filter((id) => m[id] === s.group)) };
         }
+        if (s.kind === 'head') return { vars: [], metric: s.metric, headIds: new Set([String(s.headId)]), headNames: new Set([s.headName.toLowerCase()]) };
         return null;
     }, [selectedField, headMapping]);
 
@@ -645,7 +681,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             {/* Body */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(300px,28%)_1fr_340px]">
                 <div className="min-h-0 border-r border-zinc-200 dark:border-zinc-800 hidden lg:block">
-                    <LedgerFiguresPane figures={figures} loading={figLoading} error={figError} periodLabel={ucPeriodLabel(period)}
+                    <LedgerFiguresPane figures={figures} sanction={sanction} loading={figLoading} error={figError} periodLabel={ucPeriodLabel(period)}
                         highlight={highlight} onRefresh={loadFigures} onOpenLedger={() => setShowLedger(true)} />
                 </div>
 
@@ -717,6 +753,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                                 value={values[selectedField.id]}
                                 editable={editable}
                                 groupSets={mapping.groupSets}
+                                heads={headChoices}
                                 onChange={updateField}
                                 onValue={(v) => setValue(selectedField.id, v)}
                                 onDelete={() => deleteField(selectedField.id)}
@@ -778,6 +815,9 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                         value={values[f.id]}
                         context={quick.context || f.label || ''}
                         previewOf={previewOf}
+                        headOptions={headOpts}
+                        previewHead={previewHead}
+                        onPickHead={(o) => { updateField({ ...f, source: o.source, format: 'amount', label: f.label || o.label }); closeQuick(); }}
                         onPick={(v) => { updateField({ ...f, source: { kind: 'var', key: v.key }, format: v.format, label: f.label || v.label }); closeQuick(); }}
                         onManual={(text) => {
                             updateField({ ...f, source: { kind: 'manual' } });

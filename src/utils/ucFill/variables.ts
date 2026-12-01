@@ -4,8 +4,8 @@
  */
 import { ToWords } from 'to-words';
 import { BASE_FUNCTIONS, FormulaError, evaluateFormula } from './expr';
-import type { UCFigures, Metrics } from './figures';
-import type { FieldFormat, FieldSource, GroupMetric, GroupSet, HeadMapping, UCFieldDef } from './types';
+import { sanctionedFor, type UCFigures, type Metrics, type SanctionInfo } from './figures';
+import { HEAD_METRICS, type FieldFormat, type FieldSource, type GroupMetric, type GroupSet, type HeadMapping, type HeadMetric, type UCFieldDef } from './types';
 
 export interface FillContext {
     /** The UC Request (project, sanction and period fields). */
@@ -14,6 +14,8 @@ export interface FillContext {
     figures: UCFigures | null;
     headMapping: HeadMapping;
     groupSets: GroupSet[];
+    /** The project's sanction (head-wise sanctioned amounts), when known. */
+    sanction?: SanctionInfo | null;
 }
 
 export type VarValue = number | string | null;
@@ -94,6 +96,17 @@ export function groupValue(ctx: FillContext, setKey: string, group: string, m: G
     return Math.round(total * 100) / 100;
 }
 
+/** One budget head's figure: sanctioned from the sanction, the rest from the UC ledger. null while loading. */
+export function headValue(ctx: FillContext, head: { id?: number; name: string }, metric: HeadMetric): number | null {
+    if (metric === 'sanctioned') return sanctionedFor(ctx.sanction, head.name) ?? (ctx.sanction ? 0 : null);
+    if (!ctx.figures) return null;
+    const h = ctx.figures.heads.find((x) => (head.id != null && x.id === head.id) || x.name.toLowerCase() === head.name.toLowerCase());
+    // A head with no ledger activity up to the period end has nothing in or out
+    return h ? h.metrics[metric] : 0;
+}
+
+export const headMetricLabel = (m: HeadMetric) => HEAD_METRICS.find((x) => x.key === m)?.label || m;
+
 export interface FieldResult {
     value: VarValue;
     error?: string;
@@ -110,6 +123,11 @@ export function evaluateField(field: UCFieldDef, ctx: FillContext): FieldResult 
         if (def.source === LEDGER && !ctx.figures) return { value: null, error: 'The ledger is still loading', explain: `${def.source}: ${def.label}` };
         return { value: def.get(ctx), explain: `${def.source}: ${def.label}` };
     }
+    if (src.kind === 'head') {
+        const v = headValue(ctx, { id: src.headId, name: src.headName }, src.metric);
+        if (v === null) return { value: null, error: src.metric === 'sanctioned' ? 'The sanction is still loading' : 'The ledger is still loading', explain: '' };
+        return { value: v, explain: `${src.metric === 'sanctioned' ? 'Sanction' : 'UC Ledger'}: ${src.headName} — ${headMetricLabel(src.metric)}` };
+    }
     if (src.kind === 'group') {
         const set = ctx.groupSets.find((s) => s.key === src.set);
         const v = groupValue(ctx, src.set, src.group, src.metric);
@@ -121,6 +139,11 @@ export function evaluateField(field: UCFieldDef, ctx: FillContext): FieldResult 
             variable: (name) => numericVar(ctx, name),
             functions: {
                 ...BASE_FUNCTIONS,
+                head: (name, m) => {
+                    const v = headValue(ctx, { name: String(name) }, String(m) as HeadMetric);
+                    if (v === null) throw new FormulaError('The ledger is still loading');
+                    return v;
+                },
                 group: (setKey, group, m) => {
                     const v = groupValue(ctx, String(setKey), String(group), String(m) as GroupMetric);
                     if (v === null) throw new FormulaError('Map every head first (Head groups)');
@@ -216,4 +239,50 @@ export function suggestVariables(context: string, limit = 6): VariableDef[] {
         .sort((a, b) => b.score - a.score)
         .slice(0, limit)
         .map((x) => x.v);
+}
+
+// ---------------------------------------------------------------- head-wise figures for search / suggestions
+
+export interface HeadOption {
+    key: string;
+    label: string;
+    group: string;
+    source: Extract<FieldSource, { kind: 'head' }>;
+}
+
+/** Every head × figure the project has (ledger heads, plus heads only in the sanction). */
+export function headOptions(ctx: FillContext): HeadOption[] {
+    const heads = new Map<string, { id: number; name: string }>();
+    ctx.figures?.heads.forEach((h) => heads.set(h.name.toLowerCase(), { id: h.id, name: h.name }));
+    ctx.sanction?.heads.forEach((h) => { if (!heads.has(h.name.toLowerCase())) heads.set(h.name.toLowerCase(), { id: -1, name: h.name }); });
+    const out: HeadOption[] = [];
+    heads.forEach((h) => HEAD_METRICS.forEach((m) => out.push({
+        key: `head:${h.name}:${m.key}`,
+        label: `${h.name} — ${m.label}`,
+        group: `Head: ${h.name}`,
+        source: { kind: 'head', headId: h.id, headName: h.name, metric: m.key },
+    })));
+    return out;
+}
+
+const METRIC_WORDS: [HeadMetric, RegExp][] = [
+    ['sanctioned', /sanction|allocat|approved|budget/],
+    ['opening', /unspent|brought forward|carried forward|opening/],
+    ['received', /receiv|releas|assigned|grant/],
+    ['paid', /expend|spent|utili[sz]|used|incurred|actual/],
+    ['committed', /commit/],
+    ['closing', /balance|closing|remaining|unspent/],
+    ['available', /available|total fund/],
+];
+
+/** Head figures that fit the words around a blank: the head named there, and the figure its words point at. */
+export function suggestHeadOptions(context: string, options: HeadOption[], limit = 4): HeadOption[] {
+    const ctx = context.toLowerCase();
+    const named = Array.from(new Set(options.map((o) => o.source.headName))).filter((h) => ctx.includes(h.toLowerCase()));
+    if (!named.length) return [];
+    const metrics = METRIC_WORDS.filter(([, re]) => re.test(ctx)).map(([m]) => m);
+    const wanted: HeadMetric[] = metrics.length ? metrics : ['received', 'paid', 'closing'];
+    return named.flatMap((h) => wanted.map((m) => options.find((o) => o.source.headName === h && o.source.metric === m)))
+        .filter((o): o is HeadOption => !!o)
+        .slice(0, limit);
 }

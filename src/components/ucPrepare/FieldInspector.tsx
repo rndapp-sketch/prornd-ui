@@ -1,7 +1,7 @@
 import { CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { inputCls, labelCls } from '@/components/UCRequestShared';
-import { GROUP_METRICS, type FieldFormat, type FieldSource, type FieldValue, type GroupSet, type UCFieldDef } from '@/utils/ucFill/types';
+import { GROUP_METRICS, HEAD_METRICS, type FieldFormat, type FieldSource, type FieldValue, type GroupSet, type HeadMetric, type UCFieldDef } from '@/utils/ucFill/types';
 import { FORMAT_LABELS, UC_VARIABLES, type FieldResult } from '@/utils/ucFill/variables';
 
 const groupedVariables = UC_VARIABLES.reduce<Record<string, typeof UC_VARIABLES>>((acc, v) => {
@@ -9,7 +9,10 @@ const groupedVariables = UC_VARIABLES.reduce<Record<string, typeof UC_VARIABLES>
     return acc;
 }, {});
 
-const defaultSource = (kind: FieldSource['kind'], groupSets: GroupSet[]): FieldSource => {
+export interface HeadChoice { id: number; name: string }
+
+const defaultSource = (kind: FieldSource['kind'], groupSets: GroupSet[], heads: HeadChoice[] = []): FieldSource => {
+    if (kind === 'head') return { kind, headId: heads[0]?.id ?? -1, headName: heads[0]?.name ?? '', metric: 'paid' };
     if (kind === 'var') return { kind, key: 'expenditure' };
     if (kind === 'formula') return { kind, expr: 'opening_balance + fund_received - expenditure' };
     if (kind === 'group') return { kind, set: groupSets[0]?.key || '', group: groupSets[0]?.groups[0] || '', metric: 'paid' };
@@ -17,12 +20,14 @@ const defaultSource = (kind: FieldSource['kind'], groupSets: GroupSet[]): FieldS
 };
 
 /** The selected field: what fills it, its value, and the check. */
-export const FieldInspector = ({ field, result, value, editable, groupSets, onChange, onValue, onDelete }: {
+export const FieldInspector = ({ field, result, value, editable, groupSets, heads, onChange, onValue, onDelete }: {
     field: UCFieldDef;
     result: FieldResult | undefined;
     value: FieldValue | undefined;
     editable: boolean;
     groupSets: GroupSet[];
+    /** The project's budget heads (ledger + sanction), for "a budget head's figure". */
+    heads: HeadChoice[];
     onChange: (field: UCFieldDef) => void;
     onValue: (value: FieldValue) => void;
     onDelete: () => void;
@@ -44,8 +49,9 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, onCh
             <div>
                 <label className={labelCls}>Filled from</label>
                 <select className={inputCls} disabled={!editable} value={src.kind}
-                    onChange={(e) => setSource(defaultSource(e.target.value as FieldSource['kind'], groupSets))}>
+                    onChange={(e) => setSource(defaultSource(e.target.value as FieldSource['kind'], groupSets, heads))}>
                     <option value="var">A ledger / project figure</option>
+                    <option value="head" disabled={!heads.length}>A budget head&apos;s figure (from the ledger / sanction)</option>
                     <option value="formula">A formula</option>
                     <option value="group" disabled={!groupSets.length}>A head group (Recurring, agency head rows, …){groupSets.length ? '' : ' — add one in Head groups'}</option>
                     <option value="manual">Typed by hand</option>
@@ -66,6 +72,25 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, onCh
                 </div>
             )}
 
+            {src.kind === 'head' && (
+                <div className="grid grid-cols-1 gap-2">
+                    <div>
+                        <label className={labelCls}>Budget head</label>
+                        <select className={inputCls} disabled={!editable} value={src.headName}
+                            onChange={(e) => { const h = heads.find((x) => x.name === e.target.value); if (h) setSource({ ...src, headId: h.id, headName: h.name }); }}>
+                            {!heads.some((h) => h.name === src.headName) && <option value={src.headName}>{src.headName || 'Choose…'}</option>}
+                            {heads.map((h) => <option key={`${h.id}|${h.name}`} value={h.name}>{h.name}</option>)}
+                        </select>
+                    </div>
+                    <div>
+                        <label className={labelCls}>Figure</label>
+                        <select className={inputCls} disabled={!editable} value={src.metric} onChange={(e) => setSource({ ...src, metric: e.target.value as HeadMetric })}>
+                            {HEAD_METRICS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                        </select>
+                    </div>
+                </div>
+            )}
+
             {src.kind === 'formula' && (
                 <div>
                     <label className={labelCls}>Formula</label>
@@ -73,7 +98,7 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, onCh
                         onChange={(e) => setSource({ kind: 'formula', expr: e.target.value })} />
                     <p className="mt-1 text-[11px] text-zinc-400 leading-snug">
                         Use figure names with + − × ÷ and brackets, e.g. <code>opening_balance + fund_received - expenditure</code>,
-                        or <code>group("budget_type", "Recurring", "paid")</code>. Functions: sum, min, max, round, abs.
+                        <code>head("GST", "paid")</code> or <code>group("budget_type", "Recurring", "paid")</code>. Functions: sum, min, max, round, abs.
                     </p>
                     <details className="mt-1 text-[11px] text-zinc-500">
                         <summary className="cursor-pointer">Figure names</summary>

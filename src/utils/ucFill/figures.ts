@@ -21,6 +21,8 @@ export interface HeadFigures extends HeadRef {
     metrics: Metrics;
     /** Rows inside the period, oldest first. */
     rows: UCLedgerRow[];
+    /** Every row up to the period end, oldest first (for the receipts list). */
+    allRows: UCLedgerRow[];
     error?: string;
 }
 
@@ -108,6 +110,7 @@ export async function loadUcFigures(opts: {
             ...head,
             metrics: computeMetrics(rows, opts.from, opts.to),
             rows: rows.filter((r) => { const d = day(r); return d <= opts.to && (!opts.from || d >= opts.from); }),
+            allRows: rows.filter((r) => day(r) <= opts.to),
             error: failed ? String((failed.reason as Error)?.message || failed.reason) : undefined,
         };
     }));
@@ -119,4 +122,67 @@ export async function loadUcFigures(opts: {
         totals: sumMetrics(withActivity.map((h) => h.metrics)),
         loadedAt: new Date().toISOString(),
     };
+}
+
+// ---------------------------------------------------------------- sanction and receipts
+
+export interface SanctionInfo {
+    letterNo: string | null;
+    letterDate: string | null;
+    total: number;
+    /** Sanctioned amount per head, as the sanction names the head. */
+    heads: { name: string; amount: number }[];
+}
+
+const YEAR_FIELDS = ['first_year_budget', 'second_year_budget', 'third_year_budget', 'fourth_year_budget', 'fifth_year_budget', 'sixth_year_budget'];
+
+/** A Fund Sanction document (frappe.client.get) → letter, total and head-wise sanctioned amounts. */
+export function sanctionFromDoc(doc: Record<string, unknown> | null | undefined, fallback?: { letterNo?: unknown; letterDate?: unknown; total?: unknown }): SanctionInfo | null {
+    const rows = (doc?.sanctioned_budget_breakup as Record<string, unknown>[] | undefined) || [];
+    const heads = rows
+        .filter((r) => !Number(r.is_total_row) && String(r.account_head || '').trim())
+        .map((r) => {
+            const years = YEAR_FIELDS.reduce((s, f) => s + (Number(r[f]) || 0), 0);
+            return { name: String(r.account_head).trim(), amount: round2(Number(r.total_proposal_of_heads) || years) };
+        });
+    const letterNo = (doc?.sanctioned_letter_no ?? fallback?.letterNo ?? null) as string | null;
+    const letterDate = (doc?.sanctioned_letter_date ?? fallback?.letterDate ?? null) as string | null;
+    const total = Number(doc?.total_sanctioned_amount ?? fallback?.total ?? 0) || heads.reduce((s, h) => s + h.amount, 0);
+    if (!letterNo && !total && !heads.length) return null;
+    return { letterNo, letterDate, total: round2(total), heads };
+}
+
+/** The sanctioned amount of a head (matched by name, ignoring case); null when the sanction doesn't list it. */
+export const sanctionedFor = (sanction: SanctionInfo | null | undefined, headName: string) => {
+    const hit = sanction?.heads.find((h) => h.name.toLowerCase() === headName.trim().toLowerCase());
+    return hit ? hit.amount : null;
+};
+
+export interface FundReceipt {
+    date: string;
+    ref: string;
+    amount: number;
+    inPeriod: boolean;
+    byHead: { name: string; amount: number }[];
+}
+
+/** Every fund receipt up to the period end, across heads (one receipt is split over heads in the ledger). */
+export function fundReceipts(figures: UCFigures | null): FundReceipt[] {
+    if (!figures) return [];
+    const map = new Map<string, FundReceipt>();
+    for (const head of figures.heads) {
+        for (const row of head.allRows) {
+            if (row.transactionType !== 'FUND_RECEIVED' || isVoidRow(row)) continue;
+            const d = day(row);
+            if (!d || d > figures.to) continue;
+            const ref = (row.refDetails || row.particulars || '').trim();
+            const key = `${d}|${ref}`;
+            const r = map.get(key) || { date: d, ref, amount: 0, inPeriod: !figures.from || d >= figures.from, byHead: [] };
+            const amt = n(row.fundReceivedAmount);
+            r.amount = round2(r.amount + amt);
+            r.byHead.push({ name: head.name, amount: amt });
+            map.set(key, r);
+        }
+    }
+    return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
