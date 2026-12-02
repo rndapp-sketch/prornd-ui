@@ -123,7 +123,7 @@ export const validateDecommitAmount = (raw: string | number, max: number): strin
     if (text === "") return "Enter the decommitment amount.";
     const amount = Number(text);
     if (!Number.isFinite(amount)) return "Enter a valid number.";
-    if (amount <= 0) return "Amount must be greater than zero.";
+    if (amount < 0) return "Amount cannot be negative.";
     if (!Number.isInteger(amount)) return "Commitment amounts are whole rupees only.";
     if (max <= 0) return "Nothing is left to decommit on this commitment.";
     if (amount > max) return `Amount cannot exceed the eligible balance of ₹${max.toLocaleString("en-IN")}.`;
