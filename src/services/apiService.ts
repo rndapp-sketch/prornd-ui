@@ -345,6 +345,8 @@ export const ucFormatLibraryAPI = {
     storeCombinedPdf: `${UC_FORMAT_LIBRARY}.store_uc_combined_pdf`,
     docxToPdf: `${UC_FORMAT_LIBRARY}.docx_to_pdf`,
     previewFile: `${UC_FORMAT_LIBRARY}.preview_file`,
+    getFormatLayout: `${UC_FORMAT_LIBRARY}.get_format_layout`,
+    saveFormatLayout: `${UC_FORMAT_LIBRARY}.save_format_layout`,
 };
 
 // Loan Request API endpoints

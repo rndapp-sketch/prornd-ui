@@ -13,10 +13,10 @@ import { anchorFromSelection, buildEditorContent, contextLabelAt, wordRangeAt } 
 import { NodeSelection, TextSelection, type EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { loadUcFigures, sanctionFromDoc, type SanctionInfo, type UCFigures } from '@/utils/ucFill/figures';
-import { VARIABLE_BY_KEY, evaluateField, formatValue, headOptions, headValue, type FieldResult, type FillContext, type HeadOption, type VariableDef } from '@/utils/ucFill/variables';
+import { VARIABLE_BY_KEY, describeSource, evaluateField, formatValue, headOptions, headValue, type FieldResult, type FillContext, type HeadOption, type VariableDef } from '@/utils/ucFill/variables';
 import {
     emptyMapping, newFieldId, parseJson, suggestHeadMapping,
-    type DocMapping, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
+    type DocMapping, type FieldSource, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
 } from '@/utils/ucFill/types';
 import { ucPeriodLabel } from '@/utils/ucPeriod';
 import { isDeletionField } from '@/utils/docx/blanks';
@@ -44,8 +44,12 @@ const guessFormat = (original: string): UCFieldDef['format'] =>
  * Prepare UC (design §11): the agency's Word format filled from the UC ledger, next to
  * the ledger figures, for R&D Staff to set up the fields, check every value and mark the
  * document verified. Read-only for everyone else.
+ *
+ * With `template`, the same editor sets up a library format's fields once (Set up fields in
+ * the UC Format Library): no project or ledger, chips show what fills each field, typed text
+ * is fixed text for every UC, and Save layout stores it on the format (it becomes Ready).
  */
-export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editable, onClose, onSaved }: {
+export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editable, onClose, onSaved, template, onLayoutSaved }: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     doc: Record<string, any> & { name: string };
     deptName?: string;
@@ -55,7 +59,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     editable: boolean;
     onClose: () => void;
     onSaved: (row: UCFilledDocumentRow) => void;
+    /** Set up a library format's fields instead of preparing a UC. */
+    template?: { name: string; title: string; version: number };
+    onLayoutSaved?: () => void;
 }) => {
+    const isTemplate = !!template;
     const [row, setRow] = useState<UCFilledDocumentRow>(initialRow);
     const sourceBytes = useRef<ArrayBuffer | null>(null);
     const [model, setModel] = useState<DocxModel | null>(null);
@@ -76,7 +84,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const [figLoading, setFigLoading] = useState(false);
     const [figError, setFigError] = useState<string | null>(null);
     const [period, setPeriod] = useState<Period>({ uc_period_kind: doc.uc_period_kind, uc_period_from: doc.uc_period_from, uc_period_to: doc.uc_period_to });
-    const [editingPeriod, setEditingPeriod] = useState(editable && !doc.uc_period_to);
+    const [editingPeriod, setEditingPeriod] = useState(editable && !template && !doc.uc_period_to);
     const [tab, setTab] = useState<'field' | 'heads'>('field');
     const [dirty, setDirty] = useState(false);
     const [busy, setBusy] = useState<'' | 'save' | 'verify' | 'layout' | 'period' | 'outputs'>('');
@@ -85,6 +93,8 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const [showLedger, setShowLedger] = useState(false);
     // The project's budget heads (for the full ledger window, like View Project's)
     const [ledgerHeads, setLedgerHeads] = useState<{ name: string; id: number }[]>([]);
+    // Setting up a template: every budget head, since there is no project yet
+    const [templateHeads, setTemplateHeads] = useState<{ id: number; name: string }[]>([]);
     const valuesRef = useRef(values);
     valuesRef.current = values;
     const headsInit = useRef(false);
@@ -134,6 +144,31 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const { call: storeOutputs } = useFrappePostCall<{ message: { row: UCFilledDocumentRow; copy: number } }>(ucFormatLibraryAPI.storeOutputs);
     const { call: storeCombined } = useFrappePostCall(ucFormatLibraryAPI.storeCombinedPdf);
     const { call: docxToPdf } = useFrappePostCall<{ message: { status: string; pdf?: string } }>(ucFormatLibraryAPI.docxToPdf);
+    const { call: getFormatLayout } = useFrappePostCall<{ message: { format: { field_mapping: string | null; name: string } } }>(ucFormatLibraryAPI.getFormatLayout);
+    const { call: saveFormatLayout } = useFrappePostCall(ucFormatLibraryAPI.saveFormatLayout);
+    const { call: listDocs } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>('frappe.client.get_list');
+
+    useEffect(() => {
+        if (!isTemplate) return;
+        listDocs({ doctype: 'Budget Head', fields: ['id', 'budget_head'], limit_page_length: 0 })
+            .then((res) => setTemplateHeads((res?.message ?? []).filter((h) => h.id != null).map((h) => ({ id: Number(h.id), name: h.budget_head }))))
+            .catch(() => { /* the search then has no head figures */ });
+    }, [isTemplate, listDocs]);
+
+    // A document added before its library format had a layout: take the layout now
+    useEffect(() => {
+        if (isTemplate || !editable || !row.uc_format_template || parseJson<DocMapping>(row.field_mapping, emptyMapping()).fields.length) return;
+        getFormatLayout({ name: row.uc_format_template })
+            .then((res) => {
+                const layout = parseJson<DocMapping>(res?.message?.format?.field_mapping, emptyMapping());
+                if (!layout.fields.length) return;
+                setMapping({ version: 1, fields: layout.fields, groupSets: layout.groupSets || [] });
+                setDirty(true);
+                setMessage({ tone: 'info', text: `Fields loaded from the library layout of ${row.uc_format_template}. Check the values, then save.` });
+            })
+            .catch(() => { /* no layout */ });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const isWord = row.format_kind === 'Word';
     const docWithPeriod = useMemo(() => ({ ...doc, ...period }), [doc, period]);
@@ -159,6 +194,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
 
     // ---------------------------------------------------------------- ledger figures
     const loadFigures = useCallback(async () => {
+        if (isTemplate) return; // a template has no project or ledger
         if (!period.uc_period_to) { setFigError('Set the UC period to read the ledger figures.'); return; }
         setFigLoading(true);
         setFigError(null);
@@ -178,7 +214,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         } finally {
             setFigLoading(false);
         }
-    }, [doc.project_no, doc.prj_start_date, fetchHeads, period.uc_period_from, period.uc_period_to]);
+    }, [isTemplate, doc.project_no, doc.prj_start_date, fetchHeads, period.uc_period_from, period.uc_period_to]);
 
     useEffect(() => { loadFigures(); }, [loadFigures]);
 
@@ -210,7 +246,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         [fillCtx, mapping.fields],
     );
     // Every budget head × figure, for the search and the inspector
-    const headOpts = useMemo(() => headOptions(fillCtx), [fillCtx]);
+    const headOpts = useMemo(() => headOptions(fillCtx, isTemplate ? templateHeads : []), [fillCtx, isTemplate, templateHeads]);
     const headChoices = useMemo(() => {
         const seen = new Map<string, { id: number; name: string }>();
         headOpts.forEach((o) => seen.set(o.source.headName, { id: o.source.headId, name: o.source.headName }));
@@ -228,17 +264,19 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         for (const f of mapping.fields) {
             const r = results[f.id];
             const manual = f.source.kind === 'manual';
-            const auto = manual || !r || r.error ? null : (formatValue(r.value, f.format) || null);
+            // Fixed text comes from the format's layout, not the ledger: nothing to check
+            const fixed = f.source.kind === 'fixed';
+            const auto = manual || !r || r.error ? null : (formatValue(r.value, fixed ? 'text' : f.format) || null);
             const cur = prev[f.id];
-            if (!cur) next[f.id] = { value: manual ? '' : auto ?? '', auto, overridden: false, checked: false };
+            if (!cur) next[f.id] = { value: manual ? '' : auto ?? '', auto, overridden: false, checked: fixed };
             else if (manual) next[f.id] = { ...cur, auto: null, overridden: false };
             else if (cur.overridden) next[f.id] = { ...cur, auto };
             else {
                 const v = auto ?? '';
                 if (v !== cur.value) {
-                    if (cur.checked) flipped.push(f.id);
-                    next[f.id] = { ...cur, value: v, auto, checked: false };
-                } else next[f.id] = { ...cur, auto };
+                    if (cur.checked && !fixed) flipped.push(f.id);
+                    next[f.id] = { ...cur, value: v, auto, checked: fixed };
+                } else next[f.id] = { ...cur, auto, checked: fixed || cur.checked };
             }
         }
         const same = JSON.stringify(next) === JSON.stringify(prev);
@@ -250,11 +288,24 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     useEffect(() => {
         const chips: Record<string, ChipView> = {};
         for (const f of mapping.fields) {
+            if (isTemplate) {
+                // A template has no values: show what fills each field
+                const fixedText = f.source.kind === 'fixed' ? f.source.text : '';
+                const deleted = f.source.kind === 'fixed' && !fixedText && isDeletionField(f);
+                chips[f.id] = {
+                    text: deleted ? f.original : describeSource(f, mapping.groupSets),
+                    state: f.source.kind === 'fixed' ? (fixedText ? 'manual' : deleted ? 'deleted' : 'empty') : f.source.kind === 'manual' ? 'empty' : 'auto',
+                    checked: false,
+                    changed: false,
+                    title: [f.label, describeSource(f, mapping.groupSets)].filter(Boolean).join(' — '),
+                };
+                continue;
+            }
             const v = values[f.id];
             const r = results[f.id];
             const text = v?.value ?? '';
             const deleted = !text && isDeletionField(f);
-            const state: ChipView['state'] = f.source.kind === 'manual'
+            const state: ChipView['state'] = f.source.kind === 'manual' || f.source.kind === 'fixed'
                 ? (text ? 'manual' : deleted ? 'deleted' : 'empty')
                 : v?.overridden ? 'override'
                     : r?.error && figures ? 'error'
@@ -265,7 +316,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             };
         }
         setChips(chips);
-    }, [mapping.fields, values, results, figures, changed, setChips]);
+    }, [isTemplate, mapping.fields, mapping.groupSets, values, results, figures, changed, setChips]);
 
     useEffect(() => {
         setQuickEnabled(editable);
@@ -333,11 +384,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         select(null);
     };
     /** A new field from a selection / cursor in `state`; its id, or null (message shown). */
-    const createField = (state: EditorState, label?: string): string | null => {
+    const createField = (state: EditorState, label?: string, source: FieldSource = { kind: 'manual' }): string | null => {
         const res = anchorFromSelection(state);
         if (!res.ok) { setMessage({ tone: 'error', text: res.reason }); return null; }
         const field: UCFieldDef = {
-            id: newFieldId(), anchor: res.anchor, original: res.original, source: { kind: 'manual' },
+            id: newFieldId(), anchor: res.anchor, original: res.original, source,
             format: guessFormat(res.original), label: label ? label.slice(0, 80) : undefined,
         };
         touch();
@@ -393,6 +444,15 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         const field = fieldOf(fid);
         if (!field) return;
         touch();
+        if (isTemplate) {
+            // In a template only fixed text is typed; a figure field keeps its figure
+            if (field.source.kind !== 'fixed') {
+                setMessage({ tone: 'info', text: 'This field is filled from a figure. To type text instead, choose “Fixed text” in the Field panel.' });
+                return;
+            }
+            setMapping((m) => ({ ...m, fields: m.fields.map((f) => (f.id === fid && f.source.kind === 'fixed' ? { ...f, source: { kind: 'fixed', text: change(f.source.text) } } : f)) }));
+            return;
+        }
         setValues((cur) => {
             const v = cur[fid] ?? { value: '', auto: null, overridden: false, checked: false };
             const value = change(v.value);
@@ -407,11 +467,20 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     };
     const chipAt = (node: { type: { name: string }; attrs: Record<string, unknown> } | null | undefined) =>
         node?.type.name === 'ucField' ? (node.attrs.fid as string) : null;
+    /** The text a field shows for keyboard editing: fixed text in a template, else its value. */
+    const currentText = (fid: string) => {
+        const f = fieldOf(fid);
+        if (isTemplate) return f?.source.kind === 'fixed' ? f.source.text : '';
+        return values[fid]?.value ?? '';
+    };
+    /** Typed (or deleted) by Staff, not filled from a figure. */
+    const isTyped = (f: UCFieldDef | undefined) => !!f && (f.source.kind === 'manual' || f.source.kind === 'fixed');
     /** A hand-entered field from `state`'s selection / cursor with `value`, cursor after it. */
     const newTypedField = (state: EditorState, value: string) => {
-        const id = createField(state);
+        // In a template, typed text is the same for every UC
+        const id = createField(state, undefined, isTemplate ? { kind: 'fixed', text: value } : { kind: 'manual' });
         if (!id) return;
-        setValues((cur) => ({ ...cur, [id]: { value, auto: null, overridden: false, checked: true } }));
+        if (!isTemplate) setValues((cur) => ({ ...cur, [id]: { value, auto: null, overridden: false, checked: true } }));
         pendingCursor.current = { fid: id, side: 'after' };
         select(id);
     };
@@ -431,8 +500,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         const spans = [...field.anchor.spans];
         const hit = spans.find((sp) => sp.r === src.r && (side === 'left' ? sp.s === idx + 1 : sp.e === idx));
         if (hit) { if (side === 'left') hit.s = idx; else hit.e = idx + 1; } else spans.push({ r: src.r, s: idx, e: idx + 1 });
-        updateField({ ...field, anchor: { spans }, original: side === 'left' ? ch + field.original : field.original + ch });
-        setValues((cur) => ({ ...cur, [fid]: { value: '', auto: null, overridden: false, checked: true } }));
+        updateField({
+            ...field, anchor: { spans }, original: side === 'left' ? ch + field.original : field.original + ch,
+            ...(isTemplate ? { source: { kind: 'fixed', text: '' } as FieldSource } : {}),
+        });
+        if (!isTemplate) setValues((cur) => ({ ...cur, [fid]: { value: '', auto: null, overridden: false, checked: true } }));
         pendingCursor.current = { fid, side: side === 'left' ? 'before' : 'after' };
     };
 
@@ -464,7 +536,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         if (sel instanceof NodeSelection && chipAt(sel.node)) {
             const fid = chipAt(sel.node)!;
             const f = fieldOf(fid);
-            if (f?.source.kind === 'manual' && !isDeletionField(f)) deleteField(fid); else editValue(fid, () => '');
+            if (isTyped(f) && !isDeletionField(f!)) deleteField(fid); else editValue(fid, () => '');
             return true;
         }
         if (!sel.empty) { newTypedField(view.state, ''); return true; } // delete the selected agency text
@@ -472,11 +544,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         const fid = chipAt(near);
         if (fid) {
             const f = fieldOf(fid);
-            const current = values[fid]?.value ?? '';
+            const current = currentText(fid);
             if (current) {
                 const next = back ? current.slice(0, -1) : current.slice(1);
                 // A typed field emptied by Backspace gives its blank back
-                if (!next && f?.source.kind === 'manual' && !isDeletionField(f)) deleteField(fid);
+                if (!next && isTyped(f) && !isDeletionField(f!)) deleteField(fid);
                 else editValue(fid, () => next);
             } else if (f && isDeletionField(f)) {
                 growDeletion(view, fid, back ? 'left' : 'right');
@@ -499,8 +571,9 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         return true;
     };
 
-    const previewOf = (v: VariableDef) => formatValue(v.get(fillCtx), v.format);
-    const previewHead = (o: HeadOption) => formatValue(headValue(fillCtx, { id: o.source.headId, name: o.source.headName }, o.source.metric), 'amount');
+    // A template has no project: no values to preview
+    const previewOf = (v: VariableDef) => (isTemplate ? '' : formatValue(v.get(fillCtx), v.format));
+    const previewHead = (o: HeadOption) => (isTemplate ? '' : formatValue(headValue(fillCtx, { id: o.source.headId, name: o.source.headName }, o.source.metric), 'amount'));
     const nextUnchecked = () => {
         const ids = orderedIds();
         const start = selected ? ids.indexOf(selected) + 1 : 0;
@@ -579,6 +652,27 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             setBusy('');
         }
     };
+    /** Template: store the layout on the library format (Ready: every UC that picks it fills). */
+    const saveTemplateLayout = async () => {
+        if (!template) return;
+        setBusy('layout');
+        setMessage(null);
+        try {
+            await saveFormatLayout({ name: template.name, field_mapping: JSON.stringify({ version: 1, fields: mapping.fields, groupSets: mapping.groupSets }) });
+            setDirty(false);
+            setMessage({
+                tone: 'info',
+                text: mapping.fields.length
+                    ? `Layout saved: ${mapping.fields.length} field(s). ${template.title} is Ready — every UC that picks it fills automatically.`
+                    : 'Layout cleared. The format is File only again.',
+            });
+            onLayoutSaved?.();
+        } catch (e) {
+            setMessage({ tone: 'error', text: parseFrappeError(e) });
+        } finally {
+            setBusy('');
+        }
+    };
     const applyPeriod = async () => {
         setBusy('period');
         try {
@@ -611,7 +705,9 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         return null;
     }, [selectedField, headMapping]);
 
-    const statusChip = row.fill_status === 'Verified' && !dirty ? 'Verified' : dirty ? 'Unsaved changes' : row.fill_status;
+    const statusChip = isTemplate
+        ? (dirty ? 'Unsaved changes' : mapping.fields.length ? 'Ready' : 'No fields yet')
+        : row.fill_status === 'Verified' && !dirty ? 'Verified' : dirty ? 'Unsaved changes' : row.fill_status;
 
     return createPortal(
         <div className="fixed inset-0 z-[9990] bg-black/60 flex flex-col">
@@ -619,19 +715,31 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             <div className="flex items-center gap-3 flex-wrap px-4 py-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
                 <FileText className="w-4 h-4 text-[#D97757]" />
                 <div className="min-w-0">
-                    <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{editable ? 'Prepare UC' : 'UC document'} — {row.document_title}</p>
+                    <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                        {isTemplate ? `Set up fields — ${template!.title}` : `${editable ? 'Prepare UC' : 'UC document'} — ${row.document_title}`}
+                    </p>
                     <p className="text-[11px] text-zinc-500 truncate">
-                        {doc.name} · {row.source === 'Library' ? `Library format ${row.uc_format_template} v${row.format_version}` : row.source}
+                        {isTemplate
+                            ? `Library format ${template!.name} v${template!.version} · the fields every UC using it gets filled`
+                            : `${doc.name} · ${row.source === 'Library' ? `Library format ${row.uc_format_template} v${row.format_version}` : row.source}`}
                     </p>
                 </div>
                 <span className={cn('text-[10px] font-semibold px-2 py-0.5 rounded-full border',
-                    statusChip === 'Verified' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : dirty ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-zinc-100 text-zinc-600 border-zinc-200')}>
+                    statusChip === 'Verified' || statusChip === 'Ready' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : dirty ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-zinc-100 text-zinc-600 border-zinc-200')}>
                     {statusChip}
                 </span>
                 <div className="ml-auto flex items-center gap-2 flex-wrap">
+                    {isTemplate && editable && (
+                        <button className={primaryBtn} onClick={saveTemplateLayout} disabled={!!busy || !dirty}
+                            title="Store these fields on the library format; every UC that picks it fills automatically">
+                            {busy === 'layout' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Library className="w-4 h-4" />} Save layout
+                        </button>
+                    )}
+                    {!isTemplate && (
                     <button className={ghostBtn} onClick={() => setEditingPeriod((v) => !v)} disabled={!editable && !period.uc_period_to}>
                         <CalendarRange className="w-4 h-4" /> {ucPeriodLabel(period) || 'Set UC period'}
                     </button>
+                    )}
                     {row.filled_pdf && (
                         <a className={ghostBtn} href={downloadUrl(row.filled_pdf)} title="The filled PDF (print and sign this)">
                             <FileDown className="w-4 h-4" /> PDF
@@ -643,7 +751,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                         </a>
                     )}
                     {row.source_file && <a className={ghostBtn} href={downloadUrl(row.source_file)} title="Download the blank format"><Download className="w-4 h-4" /></a>}
-                    {editable && isWord && (
+                    {editable && isWord && !isTemplate && (
                         <>
                             <button className={ghostBtn} onClick={() => save(false)} disabled={!!busy}>
                                 {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save
@@ -684,8 +792,34 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             {/* Body */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(300px,28%)_1fr_340px]">
                 <div className="min-h-0 border-r border-zinc-200 dark:border-zinc-800 hidden lg:block">
+                    {isTemplate ? (
+                        <div className="h-full flex flex-col bg-white dark:bg-zinc-900">
+                            <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
+                                <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Fields of this format</p>
+                                <p className="text-[11px] text-zinc-500">{mapping.fields.length} field(s) · filled in every UC that uses it</p>
+                            </div>
+                            <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+                                {(() => { const ids = orderedIds().filter((id) => fieldOf(id)); return [...ids, ...mapping.fields.map((f) => f.id).filter((id) => !ids.includes(id))]; })().map((id, i) => {
+                                    const f = fieldOf(id)!;
+                                    return (
+                                        <button key={id} onClick={() => focusField(id)}
+                                            className={cn('w-full text-left rounded-md border px-2.5 py-1.5', selected === id ? 'border-[#D97757] bg-[#D97757]/5' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800')}>
+                                            <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">{i + 1}. {f.label || f.original || 'Field'}</p>
+                                            <p className="text-[11px] text-zinc-500 truncate">{describeSource(f, mapping.groupSets) || (isDeletionField(f) ? 'Removes the format’s text' : '')}</p>
+                                        </button>
+                                    );
+                                })}
+                                <div className="text-[11px] text-zinc-500 leading-relaxed pt-2 space-y-1">
+                                    <p><b>Double-click</b> a blank, or click where the value goes and press <b>Ctrl+Enter</b>, then pick what fills it: a figure, a budget head’s figure, a formula, or fixed text.</p>
+                                    <p>Text you <b>type</b> into the format goes into every UC; text you <b>delete</b> is removed in every UC.</p>
+                                    <p>Head groups (Recurring / Non-Recurring, GFR types, agency rows) are named here; each UC maps its own heads.</p>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
                     <LedgerFiguresPane figures={figures} sanction={sanction} loading={figLoading} error={figError} periodLabel={ucPeriodLabel(period)}
                         highlight={highlight} onRefresh={loadFigures} onOpenLedger={() => setShowLedger(true)} />
+                    )}
                 </div>
 
                 <div className="min-h-0 flex flex-col bg-zinc-200 dark:bg-zinc-950">
@@ -699,9 +833,9 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                             </button>
                             <span className="text-[11px] text-zinc-500 hidden xl:inline">Click where the value goes and press <b>Ctrl+Enter</b> (or F2), <b>double-click</b> a blank, or just <b>type</b> into the form.</span>
                             <span className="ml-auto flex items-center gap-3 text-[10px] text-zinc-500">
-                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />from ledger</span>
-                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>
-                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-400" />by hand</span>
+                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />{isTemplate ? 'figure' : 'from ledger'}</span>
+                                {!isTemplate && <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>}
+                                <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-400" />{isTemplate ? 'fixed text' : 'by hand'}</span>
                             </span>
                         </div>
                     )}
@@ -744,7 +878,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                                 editable={editable}
                                 groupSets={mapping.groupSets}
                                 onGroupSets={(sets) => { touch(); setMapping((m) => ({ ...m, groupSets: sets })); }}
-                                heads={figures?.heads ?? []}
+                                heads={isTemplate ? [] : figures?.heads ?? []}
                                 headMapping={headMapping}
                                 onHeadMapping={(m) => { touch(); setHeadMapping(m); }}
                             />
@@ -757,6 +891,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                                 editable={editable}
                                 groupSets={mapping.groupSets}
                                 heads={headChoices}
+                                templateMode={isTemplate}
                                 onChange={updateField}
                                 onValue={(v) => setValue(selectedField.id, v)}
                                 onDelete={() => deleteField(selectedField.id)}
@@ -774,7 +909,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             </div>
 
             {/* Footer: the check */}
-            {isWord && (
+            {isWord && !isTemplate && (
                 <div className="flex items-center gap-4 flex-wrap px-4 py-2.5 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 shrink-0">
                     <span className={cn('text-sm font-semibold', allChecked ? 'text-emerald-700' : 'text-zinc-700 dark:text-zinc-300')}>
                         {checkedCount} of {total} values checked
@@ -823,8 +958,12 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                         onPickHead={(o) => { updateField({ ...f, source: o.source, format: 'amount', label: f.label || o.label }); closeQuick(); }}
                         onPick={(v) => { updateField({ ...f, source: { kind: 'var', key: v.key }, format: v.format, label: f.label || v.label }); closeQuick(); }}
                         onManual={(text) => {
-                            updateField({ ...f, source: { kind: 'manual' } });
-                            setValue(f.id, { value: text, auto: null, overridden: false, checked: false });
+                            if (isTemplate) {
+                                updateField({ ...f, source: { kind: 'fixed', text } });
+                            } else {
+                                updateField({ ...f, source: { kind: 'manual' } });
+                                setValue(f.id, { value: text, auto: null, overridden: false, checked: false });
+                            }
                             closeQuick();
                         }}
                         onFormat={(fmt) => updateField({ ...f, format: fmt })}
@@ -837,7 +976,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
 
             {/* The project's ledger only, in the same floating window as View Project's ledger */}
             <ProjectLedgerModal
-                isOpen={showLedger}
+                isOpen={showLedger && !isTemplate}
                 onClose={() => setShowLedger(false)}
                 projectName={doc.project_no}
                 budgetHeadList={ledgerHeads}

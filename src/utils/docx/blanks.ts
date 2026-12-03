@@ -96,4 +96,4 @@ export function effectiveSpans(model: DocxModel, spans: Span[]): Span[] {
  * blank as it was.
  */
 export const isDeletionField = (f: { source: { kind: string }; original: string }) =>
-    f.source.kind === 'manual' && !!f.original && !/^[\s_….\-–—]*$/.test(f.original);
+    (f.source.kind === 'manual' || f.source.kind === 'fixed') && !!f.original && !/^[\s_….\-–—]*$/.test(f.original);

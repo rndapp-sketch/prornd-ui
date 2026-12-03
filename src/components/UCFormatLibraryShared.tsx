@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFrappePostCall } from 'frappe-react-sdk';
-import { FileSpreadsheet, FileText, FileType2, Loader2, Upload, X } from 'lucide-react';
+import { FileSpreadsheet, FileText, FileType2, Loader2, Sparkles, Upload, X } from 'lucide-react';
 import { fileToBase64, ucFormatLibraryAPI } from '@/services/apiService';
 import {
     ACCEPTED_FORMAT_FILES, UC_FORMAT_DOCUMENT_TYPES, UC_FORMAT_PAYMENT_MODES, emptyDetails, fileTitle,
@@ -105,16 +105,20 @@ interface PendingUpload {
     details: UCFormatDetails;
     state: 'waiting' | 'uploading' | 'added' | 'duplicate' | 'error';
     message?: string;
+    /** The library format it became (or already was). */
+    format?: UCFormat;
 }
 
 /** Upload one or many format files, each with its own details. */
-export const UploadFormatsModal = ({ agencies, defaultAgency, onClose, onDone, single }: {
+export const UploadFormatsModal = ({ agencies, defaultAgency, onClose, onDone, single, onSetup }: {
     agencies: string[];
     defaultAgency?: string;
     onClose: () => void;
     /** Called once after the uploads with the formats that were added (or already existed). */
     onDone: (formats: UCFormat[]) => void;
     single?: boolean;
+    /** Offer "Set up fields" for each uploaded Word format (decide once what fills it). */
+    onSetup?: (format: UCFormat) => void;
 }) => {
     const [items, setItems] = useState<PendingUpload[]>([]);
     const [busy, setBusy] = useState(false);
@@ -147,11 +151,12 @@ export const UploadFormatsModal = ({ agencies, defaultAgency, onClose, onDone, s
                 const { file_name, file_data } = await fileToBase64(it.file);
                 const res = (await upload({ file_name, file_data, details: JSON.stringify(it.details) }))?.message;
                 if (res?.status === 'duplicate') {
-                    patch(i, { state: 'duplicate', message: `Already in the library as ${res.existing.name} – ${res.existing.title}` });
+                    patch(i, { state: 'duplicate', format: res.existing, message: `Already in the library as ${res.existing.name} – ${res.existing.title}` });
                     done.push(res.existing);
                 } else if (res?.status === 'success') {
                     patch(i, {
                         state: 'added',
+                        format: res.format,
                         message: res.format.conversion_note || `Added as ${res.format.name}${res.format.working_file_url ? ' (converted working copy created)' : ''}`,
                     });
                     done.push(res.format);
@@ -197,6 +202,11 @@ export const UploadFormatsModal = ({ agencies, defaultAgency, onClose, onDone, s
                             )}
                         </div>
                         {it.message && <p className={cn('text-xs mb-2', it.state === 'error' ? 'text-red-600' : 'text-zinc-500')}>{it.message}</p>}
+                        {onSetup && it.format && it.format.format_kind === 'Word' && (it.format.working_file_url || !/\.doc$/i.test(it.format.original_file_name)) && (
+                            <button onClick={() => onSetup(it.format!)} className={cn(primaryBtn, 'text-xs py-1.5 mb-1')}>
+                                <Sparkles className="w-3.5 h-3.5" /> Set up fields{it.format.status === 'Ready' ? ' (already set up — edit)' : ' — decide what fills each blank'}
+                            </button>
+                        )}
                         {(it.state === 'waiting' || it.state === 'error') && (
                             <DetailsFields compact agencies={agencies} value={it.details} onChange={(d) => patch(i, { details: d })} />
                         )}

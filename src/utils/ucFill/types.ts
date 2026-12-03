@@ -22,7 +22,9 @@ export type FieldSource =
     | { kind: 'head'; headId: number; headName: string; metric: HeadMetric }
     | { kind: 'formula'; expr: string }
     | { kind: 'group'; set: string; group: string; metric: GroupMetric }
-    | { kind: 'manual' };
+    | { kind: 'manual' }
+    /** The same text in every UC (typed into the template when its fields were set up). */
+    | { kind: 'fixed'; text: string };
 
 export type FieldFormat = 'amount' | 'number' | 'text' | 'date' | 'words';
 

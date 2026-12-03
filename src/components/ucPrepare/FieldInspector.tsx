@@ -16,11 +16,12 @@ const defaultSource = (kind: FieldSource['kind'], groupSets: GroupSet[], heads: 
     if (kind === 'var') return { kind, key: 'expenditure' };
     if (kind === 'formula') return { kind, expr: 'opening_balance + fund_received - expenditure' };
     if (kind === 'group') return { kind, set: groupSets[0]?.key || '', group: groupSets[0]?.groups[0] || '', metric: 'paid' };
+    if (kind === 'fixed') return { kind, text: '' };
     return { kind: 'manual' };
 };
 
 /** The selected field: what fills it, its value, and the check. */
-export const FieldInspector = ({ field, result, value, editable, groupSets, heads, onChange, onValue, onDelete }: {
+export const FieldInspector = ({ field, result, value, editable, groupSets, heads, templateMode, onChange, onValue, onDelete }: {
     field: UCFieldDef;
     result: FieldResult | undefined;
     value: FieldValue | undefined;
@@ -28,6 +29,8 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
     groupSets: GroupSet[];
     /** The project's budget heads (ledger + sanction), for "a budget head's figure". */
     heads: HeadChoice[];
+    /** Setting up a library format's fields: no values or checks, only what fills each field. */
+    templateMode?: boolean;
     onChange: (field: UCFieldDef) => void;
     onValue: (value: FieldValue) => void;
     onDelete: () => void;
@@ -54,7 +57,8 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
                     <option value="head" disabled={!heads.length}>A budget head&apos;s figure (from the ledger / sanction)</option>
                     <option value="formula">A formula</option>
                     <option value="group" disabled={!groupSets.length}>A head group (Recurring, agency head rows, …){groupSets.length ? '' : ' — add one in Head groups'}</option>
-                    <option value="manual">Typed by hand</option>
+                    <option value="fixed">Fixed text (the same in every UC)</option>
+                    <option value="manual">{templateMode ? 'Typed in each UC (Staff types it every time)' : 'Typed by hand'}</option>
                 </select>
             </div>
 
@@ -69,6 +73,15 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
                             <optgroup key={g} label={g}>{list.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</optgroup>
                         ))}
                     </select>
+                </div>
+            )}
+
+            {src.kind === 'fixed' && (
+                <div>
+                    <label className={labelCls}>Text</label>
+                    <input className={inputCls} disabled={!editable} value={src.text} placeholder="Leave empty to remove the format's text here"
+                        onChange={(e) => setSource({ kind: 'fixed', text: e.target.value })} />
+                    <p className="mt-1 text-[11px] text-zinc-400">Goes into every UC that uses this {templateMode ? 'format' : 'layout'}.</p>
                 </div>
             )}
 
@@ -140,6 +153,11 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
                 </select>
             </div>
 
+            {templateMode ? (
+                <p className="text-[11px] text-zinc-500 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 p-3">
+                    When a UC uses this format, this field is filled from what you chose above; Staff checks the value there.
+                </p>
+            ) : (
             <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 p-3 space-y-2">
                 {src.kind !== 'manual' && (
                     <div>
@@ -167,6 +185,7 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
                     <CheckCircle2 className="w-4 h-4" /> Checked against the ledger
                 </label>
             </div>
+            )}
 
             {editable && (
                 <button onClick={onDelete} className="inline-flex items-center gap-1.5 text-xs text-red-600 hover:underline">

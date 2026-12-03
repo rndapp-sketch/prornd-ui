@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useFrappeGetCall, useFrappePostCall } from 'frappe-react-sdk';
 import {
-    Archive, ArchiveRestore, Download, Eye, FileText, History, Library, Loader2, Pencil, Plus, RefreshCw, Search, Trash2,
+    Archive, ArchiveRestore, Download, Eye, FileText, Sparkles, History, Library, Loader2, Pencil, Plus, RefreshCw, Search, Trash2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ViewFileButton } from '@/components/FilePreviewModal';
+import { PrepareUCModal } from '@/components/ucPrepare/PrepareUCModal';
 import { ErrorModal } from '@/components/ErrorModal';
 import { fileToBase64, ucFormatLibraryAPI } from '@/services/apiService';
 import {
@@ -86,7 +87,7 @@ const UCFormatLibrary: React.FC = () => {
     const [search, setSearch] = useState('');
     const [showRetired, setShowRetired] = useState(false);
     const [kind, setKind] = useState('');
-    const [modal, setModal] = useState<{ type: 'upload' } | { type: 'edit' | 'replace'; format: UCFormat } | null>(null);
+    const [modal, setModal] = useState<{ type: 'upload' } | { type: 'edit' | 'replace'; format: UCFormat } | { type: 'setup'; format: UCFormat; layout: string | null } | null>(null);
     const [busyName, setBusyName] = useState('');
     const [errorModal, setErrorModal] = useState({ open: false, title: '', message: '' });
 
@@ -94,6 +95,18 @@ const UCFormatLibrary: React.FC = () => {
         ucFormatLibraryAPI.list, { include_retired: 1 },
     );
     const { call: setStatus } = useFrappePostCall(ucFormatLibraryAPI.setStatus);
+    const { call: getLayout } = useFrappePostCall<{ message: { format: { field_mapping: string | null } } }>(ucFormatLibraryAPI.getFormatLayout);
+
+    /** Decide once what fills each blank of a Word format; every UC that picks it then fills automatically. */
+    const openSetup = async (f: UCFormat) => {
+        try {
+            const res = await getLayout({ name: f.name });
+            setModal({ type: 'setup', format: f, layout: res?.message?.format?.field_mapping ?? null });
+        } catch (err) {
+            setErrorModal({ open: true, title: 'Could not open the format', message: parseFrappeError(err) });
+        }
+    };
+    const canSetUp = (f: UCFormat) => f.format_kind === 'Word' && f.status !== 'Retired' && (!!f.working_file_url || !/\.doc$/i.test(f.original_file_name));
     const { call: removeFormat } = useFrappePostCall(ucFormatLibraryAPI.remove);
 
     const all = useMemo(() => data?.message?.data ?? [], [data]);
@@ -239,6 +252,12 @@ const UCFormatLibrary: React.FC = () => {
                                                     {f.working_file_url && (
                                                         <a className={iconBtn} href={downloadUrl(f.working_file_url)} title="Download the converted working copy"><FileText className="w-4 h-4" /></a>
                                                     )}
+                                                    {canSetUp(f) && (
+                                                        <button className={cn(iconBtn, f.status !== 'Ready' && 'text-[#D97757]')} onClick={() => openSetup(f)}
+                                                            title={f.status === 'Ready' ? 'Edit the fields (what fills each blank)' : 'Set up fields — decide once what fills each blank'}>
+                                                            <Sparkles className="w-4 h-4" />
+                                                        </button>
+                                                    )}
                                                     <button className={iconBtn} onClick={() => setModal({ type: 'edit', format: f })} title="Rename / edit details"><Pencil className="w-4 h-4" /></button>
                                                     <button className={iconBtn} disabled={!!f.superseded_by} onClick={() => setModal({ type: 'replace', format: f })} title="Replace with a newer version"><History className="w-4 h-4" /></button>
                                                     {f.status === 'Retired' ? (
@@ -262,7 +281,24 @@ const UCFormatLibrary: React.FC = () => {
             </div>
 
             {modal?.type === 'upload' && (
-                <UploadFormatsModal agencies={agencies} onClose={() => setModal(null)} onDone={() => mutate()} />
+                <UploadFormatsModal agencies={agencies} onClose={() => setModal(null)} onDone={() => mutate()} onSetup={(f) => openSetup(f)} />
+            )}
+            {modal?.type === 'setup' && (
+                <PrepareUCModal
+                    template={{ name: modal.format.name, title: modal.format.title, version: modal.format.version }}
+                    doc={{ name: '' }}
+                    row={{
+                        name: 'template', document_title: modal.format.title, source: 'Library',
+                        uc_format_template: modal.format.name, format_version: modal.format.version, format_kind: modal.format.format_kind,
+                        source_file: modal.format.working_file_url || modal.format.file_url, fill_status: 'Not started',
+                        field_mapping: modal.layout,
+                    }}
+                    allRows={[]}
+                    editable
+                    onClose={() => { setModal(null); mutate(); }}
+                    onSaved={() => undefined}
+                    onLayoutSaved={() => mutate()}
+                />
             )}
             {modal?.type === 'edit' && (
                 <EditDetailsModal format={modal.format} agencies={agencies} onClose={() => setModal(null)} onSaved={() => { setModal(null); mutate(); }} />

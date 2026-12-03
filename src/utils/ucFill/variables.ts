@@ -118,6 +118,7 @@ export interface FieldResult {
 export function evaluateField(field: UCFieldDef, ctx: FillContext): FieldResult {
     const src: FieldSource = field.source;
     if (src.kind === 'manual') return { value: null, explain: 'Entered by hand' };
+    if (src.kind === 'fixed') return { value: src.text, explain: 'Fixed text from the format layout' };
     if (src.kind === 'var') {
         const def = VARIABLE_BY_KEY.get(src.key);
         if (!def) return { value: null, error: `Unknown figure "${src.key}"`, explain: '' };
@@ -252,9 +253,10 @@ export interface HeadOption {
     source: Extract<FieldSource, { kind: 'head' }>;
 }
 
-/** Every head × figure the project has (ledger heads, plus heads only in the sanction). */
-export function headOptions(ctx: FillContext): HeadOption[] {
+/** Every head × figure the project has (ledger heads, heads only in the sanction, and `extra`, e.g. all budget heads when setting up a template). */
+export function headOptions(ctx: FillContext, extra: { id: number; name: string }[] = []): HeadOption[] {
     const heads = new Map<string, { id: number; name: string }>();
+    extra.forEach((h) => heads.set(h.name.toLowerCase(), h));
     ctx.figures?.heads.forEach((h) => heads.set(h.name.toLowerCase(), { id: h.id, name: h.name }));
     ctx.sanction?.heads.forEach((h) => { if (!heads.has(h.name.toLowerCase())) heads.set(h.name.toLowerCase(), { id: -1, name: h.name }); });
     const out: HeadOption[] = [];
@@ -288,4 +290,15 @@ export function suggestHeadOptions(context: string, options: HeadOption[], limit
     return named.flatMap((h) => wanted.map((m) => options.find((o) => o.source.headName === h && o.source.metric === m)))
         .filter((o): o is HeadOption => !!o)
         .slice(0, limit);
+}
+
+/** What fills a field, in a few words (shown on the chips when setting up a template). */
+export function describeSource(f: UCFieldDef, groupSets: GroupSet[] = []): string {
+    const s = f.source;
+    if (s.kind === 'var') return VARIABLE_BY_KEY.get(s.key)?.label || s.key;
+    if (s.kind === 'head') return `${s.headName} — ${HEAD_METRICS.find((m) => m.key === s.metric)?.short || s.metric}`;
+    if (s.kind === 'group') return `${s.group} (${groupSets.find((g) => g.key === s.set)?.label || s.set}) — ${HEAD_METRICS.find((m) => m.key === s.metric)?.short || s.metric}`;
+    if (s.kind === 'formula') return `ƒ ${s.expr}`;
+    if (s.kind === 'fixed') return s.text;
+    return 'Typed in each UC';
 }
