@@ -176,6 +176,8 @@ export function AppSidebar() {
             if (SIDEBAR_HIDDEN_DOCTYPES.has(record.doctype)) return;
             const shouldIncludeGroup = !!record.mod_vis || record.doctype === "Advance Settlement";
             const isHosPending = record.status === "Pending HoS Approval";
+            // PI-only approvals appear in Pending Application / PI Inbox, not Pending Tasks.
+            if (record.status === "Pending PI Approval" || record.status === "Pending Other PI") return;
             if (myModulesOn && !myModuleNames.includes(record.doctype)) return;
             if (!shouldIncludeGroup && !(isHosRnd && isHosPending)) return;
             if (isHeadApprover && record.doctype === "Project Registration" && allowedProjectNames && !allowedProjectNames.has(record.name) && !(isHosRnd && isHosPending)) return;
