@@ -317,7 +317,7 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
                                         : 'bg-zinc-100 text-zinc-500 border-zinc-200')}>
                                 {row.fill_status}
                             </span>
-                            {row.format_kind === 'Word' && (
+                            {(row.format_kind === 'Word' || row.format_kind === 'Excel') && (
                                 <button onClick={() => setPreparing(row)}
                                     className={cn('inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold',
                                         editable ? 'bg-[#D97757] text-white hover:bg-[#c66a4e]' : 'border border-zinc-200 text-zinc-700 hover:border-[#D97757]')}>

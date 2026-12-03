@@ -27,6 +27,7 @@ export function buildEditorContent(model: DocxModel, fields: UCFieldDef[]): JSON
     const byRun = new Map<number, Placement[]>();
     const byPara = new Map<number, UCFieldDef[]>();
     for (const field of fields) {
+        if ('cell' in field.anchor) continue; // an Excel cell: not part of a Word document
         if ('p' in field.anchor) {
             byPara.set(field.anchor.p, [...(byPara.get(field.anchor.p) || []), field]);
             continue;

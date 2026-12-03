@@ -29,6 +29,7 @@ export function renderFilledHtml(model: DocxModel, fields: UCFieldDef[], values:
             if (v) byPara.set(f.anchor.p, [...(byPara.get(f.anchor.p) || []), v]);
             continue;
         }
+        if (!('spans' in f.anchor)) continue; // an Excel cell: not part of a Word document
         if (!v && !isDeletionField(f)) continue; // empty value: the agency's blank stays (deleted text goes)
         effectiveSpans(model, f.anchor.spans)
             .forEach((sp, i) => byRun.set(sp.r, [...(byRun.get(sp.r) || []), { s: sp.s, e: sp.e, text: i === 0 ? v : '' }]));
@@ -58,16 +59,19 @@ export function renderFilledHtml(model: DocxModel, fields: UCFieldDef[], values:
     return blocks(model.blocks);
 }
 
-const PAGE_W = 794; // A4 at 96 dpi
-const PAGE_H = 1123;
+type Orientation = 'portrait' | 'landscape';
+
 const MARGIN = 56;
 const FOOTER = 28;
-const CONTENT_H = PAGE_H - 2 * MARGIN - FOOTER;
+// A4 at 96 dpi
+const pageSize = (o: Orientation) => (o === 'landscape' ? { w: 1123, h: 794 } : { w: 794, h: 1123 });
 
-const STYLE = `
+const styleFor = (o: Orientation) => {
+    const { w, h } = pageSize(o);
+    return `
 * { box-sizing: border-box; }
 body { margin: 0; background: #fff; }
-.page { width: ${PAGE_W}px; height: ${PAGE_H}px; padding: ${MARGIN}px; position: relative; overflow: hidden; background: #fff;
+.page { width: ${w}px; height: ${h}px; padding: ${MARGIN}px; position: relative; overflow: hidden; background: #fff;
   font-family: "Times New Roman", Times, serif; font-size: 12.5px; line-height: 1.4; color: #000; }
 .page p { margin: 0 0 4px; min-height: 1em; }
 .page table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
@@ -75,11 +79,17 @@ body { margin: 0; background: #fff; }
 .page td p { margin: 0; }
 .page .tb { border-left: 2px solid #999; padding-left: 6px; }
 .page .v { font-weight: bold; }
+/* Excel sheets: borders only where the sheet has them */
+.page table.xl { table-layout: fixed; font-family: Arial, Helvetica, sans-serif; font-size: 10px; line-height: 1.25; margin: 0; }
+.page table.xl td { border: 0; padding: 2px 3px; vertical-align: bottom; overflow: hidden; }
+.page table.xl td.b { border: 1px solid #000; }
+.page table.xl td.v { font-weight: bold; }
 .foot { position: absolute; left: ${MARGIN}px; right: ${MARGIN}px; bottom: ${MARGIN - 20}px; text-align: center; font-size: 10px; color: #444; }
 `;
+};
 
 /** Lay `bodyHtml` out on A4 pages; returns the pages' HTML. */
-function paginate(doc: Document, bodyHtml: string): string[] {
+function paginate(doc: Document, bodyHtml: string, contentH: number): string[] {
     const probe = doc.createElement('div');
     probe.className = 'page';
     probe.style.height = 'auto';
@@ -95,33 +105,38 @@ function paginate(doc: Document, bodyHtml: string): string[] {
     let used = 0;
     const newPage = () => { pages.push([]); used = 0; };
     const put = (html: string, h: number) => {
-        if (used > 0 && used + h > CONTENT_H) newPage();
+        if (used > 0 && used + h > contentH) newPage();
         pages[pages.length - 1].push(html);
         used += h;
     };
 
     for (const el of Array.from(probe.children)) {
+        // Each Excel sheet starts a page
+        if (el.classList.contains('page-break')) { if (used > 0) newPage(); continue; }
         const h = outer(el);
-        if (el.tagName !== 'TABLE' || h <= CONTENT_H - used || h <= 0) {
-            put(el.outerHTML, Math.min(h, CONTENT_H));
+        if (el.tagName !== 'TABLE' || h <= contentH - used || h <= 0) {
+            put(el.outerHTML, Math.min(h, contentH));
             continue;
         }
         // A table that doesn't fit: split between rows, repeating the first row
-        const rows = Array.from((el as HTMLTableElement).rows);
+        const table = el as HTMLTableElement;
+        const openTag = table.outerHTML.slice(0, table.outerHTML.indexOf('>') + 1);
+        const colgroup = table.querySelector('colgroup')?.outerHTML || '';
+        const rows = Array.from(table.rows);
         const head = rows[0];
         const headH = head.offsetHeight;
         let chunk: string[] = [];
         let chunkH = 0;
         const flush = () => {
             if (!chunk.length) return;
-            pages[pages.length - 1].push(`<table>${chunk.join('')}</table>`);
+            pages[pages.length - 1].push(`${openTag}${colgroup}${chunk.join('')}</table>`);
             used += chunkH + 12;
             chunk = [];
             chunkH = 0;
         };
         rows.forEach((row, i) => {
             const rh = row.offsetHeight;
-            if (used + chunkH + rh + 12 > CONTENT_H && (chunk.length || used > 0)) {
+            if (used + chunkH + rh + 12 > contentH && (chunk.length || used > 0)) {
                 flush();
                 newPage();
                 if (i > 0) { chunk.push(head.outerHTML); chunkH += headH; }
@@ -136,19 +151,20 @@ function paginate(doc: Document, bodyHtml: string): string[] {
 }
 
 /** The filled document as an A4 PDF, paginated without cutting lines or rows. */
-export async function filledHtmlToPdf(bodyHtml: string, title: string): Promise<ArrayBuffer> {
+export async function filledHtmlToPdf(bodyHtml: string, title: string, orientation: Orientation = 'portrait'): Promise<ArrayBuffer> {
+    const { w: pageW, h: pageH } = pageSize(orientation);
     const iframe = document.createElement('iframe');
-    iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${PAGE_W + 40}px;height:${PAGE_H}px;border:0;visibility:hidden;`;
+    iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${pageW + 40}px;height:${pageH}px;border:0;visibility:hidden;`;
     document.body.appendChild(iframe);
     try {
         const idoc = iframe.contentDocument!;
         idoc.open();
-        idoc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body></body></html>`);
+        idoc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${styleFor(orientation)}</style></head><body></body></html>`);
         idoc.close();
         try { await (idoc as Document & { fonts?: FontFaceSet }).fonts?.ready; } catch { /* ignore */ }
 
-        const pages = paginate(idoc, bodyHtml);
-        const pdf = new jsPDF('p', 'pt', 'a4');
+        const pages = paginate(idoc, bodyHtml, pageH - 2 * MARGIN - FOOTER);
+        const pdf = new jsPDF(orientation === 'landscape' ? 'l' : 'p', 'pt', 'a4');
         const w = pdf.internal.pageSize.getWidth();
         const h = pdf.internal.pageSize.getHeight();
         for (let i = 0; i < pages.length; i++) {
@@ -156,7 +172,7 @@ export async function filledHtmlToPdf(bodyHtml: string, title: string): Promise<
             page.className = 'page';
             page.innerHTML = `${pages[i]}<div class="foot">${esc(title)} — Page ${i + 1} of ${pages.length}</div>`;
             idoc.body.appendChild(page);
-            const canvas = await html2canvas(page, { scale: 2, useCORS: true, logging: false, windowWidth: PAGE_W + 40 });
+            const canvas = await html2canvas(page, { scale: 2, useCORS: true, logging: false, windowWidth: pageW + 40 });
             if (i > 0) pdf.addPage();
             pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h);
             page.remove();

@@ -15,14 +15,14 @@ import type { EditorView } from '@tiptap/pm/view';
 import { loadUcFigures, sanctionFromDoc, type SanctionInfo, type UCFigures } from '@/utils/ucFill/figures';
 import { VARIABLE_BY_KEY, describeSource, evaluateField, formatValue, headOptions, headValue, type FieldResult, type FillContext, type HeadOption, type VariableDef } from '@/utils/ucFill/variables';
 import {
-    emptyMapping, newFieldId, parseJson, suggestHeadMapping,
+    emptyMapping, isCellAnchor, newFieldId, parseJson, suggestHeadMapping,
     type DocMapping, type FieldSource, type FieldValue, type FilledValues, type HeadMapping, type UCFieldDef,
 } from '@/utils/ucFill/types';
 import { ucPeriodLabel } from '@/utils/ucPeriod';
 import { isDeletionField } from '@/utils/docx/blanks';
 import { ucFormatLibraryAPI } from '@/services/apiService';
 import { changedFieldIds, downloadUrl, ghostBtn, primaryBtn, type UCFilledDocumentRow, type VerifiedCopy } from '@/services/ucFormatLibrary';
-import { bytesToBase64, combinePdfs, makeDocumentOutputs } from '@/utils/ucFill/outputs';
+import { bytesToBase64, combinePdfs, makeDocumentOutputs, makeXlsxOutputs } from '@/utils/ucFill/outputs';
 import { UCPeriodFields } from '@/components/UCRequestShared';
 import { ProjectLedgerModal } from '@/components/ProjectLedgerModal';
 import { ucEditorExtensions, UC_ALLOW } from './ucEditorExtensions';
@@ -31,6 +31,9 @@ import { LedgerFiguresPane, type LedgerHighlight } from './LedgerFiguresPane';
 import { FieldInspector } from './FieldInspector';
 import { HeadGroupsPanel } from './HeadGroupsPanel';
 import { QuickFieldPopover } from './QuickFieldPopover';
+import { SheetView, type CellRef } from './SheetView';
+import { cellContextLabel, parseAddr, readXlsx, type WorkbookModel } from '@/utils/xlsx/xlsxModel';
+import { previewFormulas, sheetWrites } from '@/utils/xlsx/xlsxFill';
 
 const BUDGET_HEADS_METHOD = 'rndopsapp.rndopsapp.doctype.budget_head.budget_head.get_budget_heads_by_project';
 
@@ -171,11 +174,17 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     }, []);
 
     const isWord = row.format_kind === 'Word';
+    // Excel formats (design §9): a sheet view, fields on cells, the agency's formulas kept
+    const isExcel = row.format_kind === 'Excel';
+    const canFill = isWord || isExcel;
+    const [sheetModel, setSheetModel] = useState<WorkbookModel | null>(null);
+    const [sheetIdx, setSheetIdx] = useState(0);
+    const [selCell, setSelCell] = useState<CellRef | null>(null);
     const docWithPeriod = useMemo(() => ({ ...doc, ...period }), [doc, period]);
 
     // ---------------------------------------------------------------- the Word file
     useEffect(() => {
-        if (!isWord || !row.source_file) return;
+        if (!canFill || !row.source_file) return;
         let cancelled = false;
         (async () => {
             try {
@@ -183,14 +192,19 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                 if (!res.ok) throw new Error(`The format file could not be downloaded (HTTP ${res.status}).`);
                 const buf = await res.arrayBuffer();
                 sourceBytes.current = buf.slice(0);
-                const { model: m } = await readDocx(buf);
-                if (!cancelled) setModel(m);
+                if (isExcel) {
+                    const { model: wm } = await readXlsx(buf);
+                    if (!cancelled) setSheetModel(wm);
+                } else {
+                    const { model: m } = await readDocx(buf);
+                    if (!cancelled) setModel(m);
+                }
             } catch (e) {
                 if (!cancelled) setDocError((e as Error).message);
             }
         })();
         return () => { cancelled = true; };
-    }, [isWord, row.source_file]);
+    }, [canFill, isExcel, row.source_file]);
 
     // ---------------------------------------------------------------- ledger figures
     const loadFigures = useCallback(async () => {
@@ -252,6 +266,19 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         headOpts.forEach((o) => seen.set(o.source.headName, { id: o.source.headId, name: o.source.headName }));
         return [...seen.values()];
     }, [headOpts]);
+
+    // Excel: which field sits on which cell, and the agency's formulas recalculated from the values
+    const fieldAt = useMemo(() => {
+        const m = new Map<string, string>();
+        mapping.fields.forEach((f) => { if (isCellAnchor(f.anchor)) m.set(`${f.anchor.sheet}!${f.anchor.cell}`, f.id); });
+        return m;
+    }, [mapping.fields]);
+    const formulaText = useMemo(() => {
+        const m = new Map<string, Map<string, string>>();
+        if (!sheetModel || isTemplate) return m;
+        sheetModel.sheets.forEach((sh) => m.set(sh.name, previewFormulas(sh, sheetWrites(sh.name, mapping.fields, values))));
+        return m;
+    }, [sheetModel, isTemplate, mapping.fields, values]);
 
     // Bring values in line with the worked-out results (only once the ledger is read, so a
     // slow Accounts service never wipes saved values). Checked values that change lose
@@ -353,14 +380,29 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     }, [editor, model, structure]);
 
     const orderedIds = useCallback(() => {
+        if (isExcel) {
+            const sheetNo = (name: string) => Math.max(0, sheetModel?.sheets.findIndex((sh) => sh.name === name) ?? 0);
+            return mapping.fields
+                .filter((f) => isCellAnchor(f.anchor))
+                .map((f) => { const a = f.anchor as { sheet: string; cell: string }; const p = parseAddr(a.cell); return { id: f.id, k: [sheetNo(a.sheet), p?.r ?? 0, p?.c ?? 0] }; })
+                .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.k[2] - y.k[2])
+                .map((x) => x.id);
+        }
         const ids: string[] = [];
         editor?.state.doc.descendants((n) => { if (n.type.name === 'ucField') ids.push(n.attrs.fid as string); });
         return ids;
-    }, [editor]);
+    }, [editor, isExcel, sheetModel, mapping.fields]);
 
     const focusField = (fid: string) => {
         select(fid);
         setTab('field');
+        const f = mapping.fields.find((x) => x.id === fid);
+        if (f && isCellAnchor(f.anchor)) {
+            const i = sheetModel?.sheets.findIndex((sh) => sh.name === (f.anchor as { sheet: string }).sheet) ?? -1;
+            if (i >= 0) setSheetIdx(i);
+            setSelCell({ sheet: f.anchor.sheet, addr: f.anchor.cell });
+            return;
+        }
         document.querySelector(`.uc-doc [data-fid="${fid}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     };
 
@@ -422,7 +464,15 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             setTimeout(() => openQuick({ fid: id, ...pos, context }), 30);
         }
     };
-    const addFieldFromSelection = () => { if (editor) makeFieldAtCaret(editor.view); };
+    const addFieldFromSelection = () => {
+        if (isExcel) {
+            if (!selCell) { setMessage({ tone: 'info', text: 'Click the cell where the value goes first.' }); return; }
+            const r = document.querySelector(`[data-addr="${cellOf(selCell)?.addr ?? selCell.addr}"]`)?.getBoundingClientRect();
+            activateCell(selCell, r?.left ?? window.innerWidth / 2, r?.bottom ?? window.innerHeight / 3);
+            return;
+        }
+        if (editor) makeFieldAtCaret(editor.view);
+    };
     // Double-click a blank or word: make it a field and ask what goes there, right there
     dblClick.current = (view, pos, event) => {
         if (!editable || !model) return false;
@@ -435,6 +485,75 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         if (id) setTimeout(() => openQuick({ fid: id, x: event.clientX, y: event.clientY, context }), 30);
         return true;
     };
+    // ---------------------------------------------------------------- Excel: fields on cells
+    const cellOf = (c: CellRef) => sheetModel?.sheets.find((sh) => sh.name === c.sheet)?.byAddr.get(c.addr);
+    const fidAtCell = (c: CellRef) => {
+        const cell = cellOf(c);
+        return fieldAt.get(`${c.sheet}!${cell?.addr ?? c.addr}`);
+    };
+    const cellLabel = (c: CellRef) => {
+        const sh = sheetModel?.sheets.find((x) => x.name === c.sheet);
+        return sh ? cellContextLabel(sh, cellOf(c)?.addr ?? c.addr) : '';
+    };
+    const selectCell = (c: CellRef) => {
+        setSelCell(c);
+        const fid = fidAtCell(c);
+        select(fid ?? null);
+        if (fid) setTab('field');
+    };
+    /** A field on a cell; refused on the agency's formula cells. */
+    const createCellField = (c: CellRef, source: FieldSource, label?: string): string | null => {
+        const cell = cellOf(c);
+        if (cell?.formula) {
+            setMessage({ tone: 'info', text: `${cell.addr} holds the agency's formula (=${cell.formula}); it is recalculated from the filled cells, not filled itself.` });
+            return null;
+        }
+        const original = cell?.text ?? '';
+        const field: UCFieldDef = {
+            id: newFieldId(), anchor: { sheet: c.sheet, cell: cell?.addr ?? c.addr }, original, source,
+            format: guessFormat(original), label: label ? label.slice(0, 80) : undefined,
+        };
+        touch();
+        setMapping((m) => ({ ...m, fields: [...m.fields, field] }));
+        return field.id;
+    };
+    const activateCell = (c: CellRef, x: number, y: number) => {
+        if (!editable) return;
+        setSelCell(c);
+        const context = cellLabel(c);
+        const existing = fidAtCell(c);
+        if (existing) { openQuick({ fid: existing, x, y, context }); return; }
+        const id = createCellField(c, { kind: 'manual' }, context);
+        if (id) setTimeout(() => openQuick({ fid: id, x, y, context }), 30);
+    };
+    const typeCell = (c: CellRef, text: string) => {
+        if (!editable) return;
+        const existing = fidAtCell(c);
+        if (existing) { editValue(existing, (v) => v + text); return; }
+        // Typed into a cell: fixed text in a template, a value typed by hand in a UC
+        const id = createCellField(c, isTemplate ? { kind: 'fixed', text } : { kind: 'manual' }, cellLabel(c));
+        if (!id) return;
+        if (!isTemplate) setValues((cur) => ({ ...cur, [id]: { value: text, auto: null, overridden: false, checked: true } }));
+        select(id);
+    };
+    const eraseCell = (c: CellRef) => {
+        if (!editable) return;
+        const existing = fidAtCell(c);
+        if (existing) {
+            const f = fieldOf(existing);
+            const current = currentText(existing);
+            if (!current) return;
+            const next = current.slice(0, -1);
+            if (!next && isTyped(f) && !isDeletionField(f!)) deleteField(existing); else editValue(existing, () => next);
+            return;
+        }
+        // The agency's text in a cell: removed in the filled copy
+        const cell = cellOf(c);
+        if (!cell?.text.trim() || cell.formula) return;
+        const id = createCellField(c, isTemplate ? { kind: 'fixed', text: '' } : { kind: 'manual' }, cellLabel(c));
+        if (id && !isTemplate) setValues((cur) => ({ ...cur, [id]: { value: '', auto: null, overridden: false, checked: true } }));
+    };
+
     // ---------------------------------------------------------------- typing in the document
     // Everything typed or deleted becomes a field, so the filled .docx and the PDF show
     // exactly what is on screen and every change is visible to whoever checks it.
@@ -608,16 +727,17 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     };
     /** The filled .docx and PDF of this verified copy, then the request's combined PDF. */
     const createFiles = async () => {
-        if (!model || !sourceBytes.current) return;
+        if (!(isExcel ? sheetModel : model) || !sourceBytes.current) return;
         setBusy('outputs');
         try {
-            const out = await makeDocumentOutputs({
-                original: sourceBytes.current, model, fields: mapping.fields, values, title: row.document_title,
-                serverPdf: async (fileName, b64) => {
-                    const r = await docxToPdf({ file_name: fileName, file_data: b64 });
-                    return r?.message?.status === 'success' && r.message.pdf ? r.message.pdf : null;
-                },
-            });
+            const serverPdf = async (fileName: string, b64: string) => {
+                const r = await docxToPdf({ file_name: fileName, file_data: b64 });
+                return r?.message?.status === 'success' && r.message.pdf ? r.message.pdf : null;
+            };
+            const out = isExcel
+                ? await makeXlsxOutputs({ original: sourceBytes.current, model: sheetModel!, fields: mapping.fields, values, title: row.document_title, serverPdf })
+                    .then((o) => ({ docx: o.file, pdf: o.pdf, route: o.route }))
+                : await makeDocumentOutputs({ original: sourceBytes.current, model: model!, fields: mapping.fields, values, title: row.document_title, serverPdf });
             const stored = await storeOutputs({ docname: doc.name, row_name: row.name, docx_data: bytesToBase64(out.docx), pdf_data: bytesToBase64(out.pdf) });
             const updated = stored?.message?.row;
             if (updated) { setRow(updated); onSaved(updated); }
@@ -629,7 +749,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             setChanged(new Set());
             setMessage({
                 tone: 'info',
-                text: `Verified — Copy ${stored?.message?.copy ?? ''} created (PDF ${out.route === 'libreoffice' ? 'by LibreOffice, identical to the Word file' : 'laid out in the browser'}). ` +
+                text: `Verified — Copy ${stored?.message?.copy ?? ''} created (PDF ${out.route === 'libreoffice' ? `by LibreOffice, identical to the ${isExcel ? 'Excel' : 'Word'} file` : 'laid out in the browser'}). ` +
                     'The combined PDF of all documents is now the "UC Prepared by R&D Office" file.',
             });
         } catch (e) {
@@ -747,11 +867,11 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                     )}
                     {row.filled_file && (
                         <a className={ghostBtn} href={downloadUrl(row.filled_file)} title="The agency's file with the values filled in">
-                            <FileDown className="w-4 h-4" /> Filled .docx
+                            <FileDown className="w-4 h-4" /> Filled {isExcel ? '.xlsx' : '.docx'}
                         </a>
                     )}
                     {row.source_file && <a className={ghostBtn} href={downloadUrl(row.source_file)} title="Download the blank format"><Download className="w-4 h-4" /></a>}
-                    {editable && isWord && !isTemplate && (
+                    {editable && canFill && !isTemplate && (
                         <>
                             <button className={ghostBtn} onClick={() => save(false)} disabled={!!busy}>
                                 {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save
@@ -823,15 +943,19 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                 </div>
 
                 <div className="min-h-0 flex flex-col bg-zinc-200 dark:bg-zinc-950">
-                    {editable && isWord && (
+                    {editable && canFill && (
                         <div className="flex items-center gap-2 flex-wrap px-4 py-2 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800">
-                            <button className={primaryBtn} onClick={addFieldFromSelection} disabled={!model}
+                            <button className={primaryBtn} onClick={addFieldFromSelection} disabled={!(model || sheetModel)}
                                 onMouseDown={(e) => e.preventDefault() /* keep the cursor where it is in the document */}
                                 title="Click where the value goes (or select a blank / old value), then press Ctrl+Enter or F2 — or click here">
                                 <MousePointerClick className="w-4 h-4" /> Make field from selection
                                 <kbd className="ml-1 px-1.5 py-0.5 rounded bg-white/25 text-[10px] font-mono">Ctrl+Enter</kbd>
                             </button>
-                            <span className="text-[11px] text-zinc-500 hidden xl:inline">Click where the value goes and press <b>Ctrl+Enter</b> (or F2), <b>double-click</b> a blank, or just <b>type</b> into the form.</span>
+                            <span className="text-[11px] text-zinc-500 hidden xl:inline">
+                                {isExcel
+                                    ? <>Click a cell and press <b>Ctrl+Enter</b> (or F2), <b>double-click</b> it, or just <b>type</b>. Formula cells (ƒx) stay the agency&apos;s.</>
+                                    : <>Click where the value goes and press <b>Ctrl+Enter</b> (or F2), <b>double-click</b> a blank, or just <b>type</b> into the form.</>}
+                            </span>
                             <span className="ml-auto flex items-center gap-3 text-[10px] text-zinc-500">
                                 <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />{isTemplate ? 'figure' : 'from ledger'}</span>
                                 {!isTemplate && <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400" />typed over</span>}
@@ -839,11 +963,32 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                             </span>
                         </div>
                     )}
+                    {isExcel && !docError ? (
+                        <div className="flex-1 min-h-0 p-2">
+                            {!sheetModel ? (
+                                <p className="flex items-center justify-center gap-2 mt-16 text-sm text-zinc-500"><Loader2 className="w-4 h-4 animate-spin" /> Opening the workbook…</p>
+                            ) : (
+                                <SheetView
+                                    model={sheetModel}
+                                    sheetIndex={sheetIdx}
+                                    onSheetIndex={setSheetIdx}
+                                    fieldAt={fieldAt}
+                                    formulaText={formulaText}
+                                    selected={selCell}
+                                    editable={editable}
+                                    onSelect={selectCell}
+                                    onActivate={activateCell}
+                                    onType={typeCell}
+                                    onErase={eraseCell}
+                                />
+                            )}
+                        </div>
+                    ) : (
                     <div className="flex-1 overflow-y-auto p-4 md:p-8">
-                        {!isWord ? (
+                        {!canFill ? (
                             <div className="max-w-xl mx-auto mt-10 p-6 rounded-xl bg-white dark:bg-zinc-900 text-sm text-zinc-600 dark:text-zinc-300">
                                 <p className="font-semibold mb-2">{row.format_kind} formats are not filled here yet.</p>
-                                <p>Filling Excel formats comes in Phase 2 and PDF formats in Phase 3. Download the format to fill it by hand for now.</p>
+                                <p>Filling PDF formats comes in Phase 3. Download the format to fill it by hand for now.</p>
                             </div>
                         ) : docError ? (
                             <div className="max-w-xl mx-auto mt-10 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">{docError}</div>
@@ -860,6 +1005,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                             </div>
                         )}
                     </div>
+                    )}
                 </div>
 
                 <div className="min-h-0 flex flex-col bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800">
@@ -909,7 +1055,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             </div>
 
             {/* Footer: the check */}
-            {isWord && !isTemplate && (
+            {canFill && !isTemplate && (
                 <div className="flex items-center gap-4 flex-wrap px-4 py-2.5 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 shrink-0">
                     <span className={cn('text-sm font-semibold', allChecked ? 'text-emerald-700' : 'text-zinc-700 dark:text-zinc-300')}>
                         {checkedCount} of {total} values checked
@@ -925,7 +1071,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                                 I have checked every value against the UC ledger
                             </label>
                             {row.fill_status === 'Verified' && !row.filled_pdf && !dirty && (
-                                <button className={ghostBtn} onClick={createFiles} disabled={!!busy || !model}>
+                                <button className={ghostBtn} onClick={createFiles} disabled={!!busy || !(model || sheetModel)}>
                                     {busy === 'outputs' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />} Create files
                                 </button>
                             )}

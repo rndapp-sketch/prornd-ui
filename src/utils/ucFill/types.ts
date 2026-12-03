@@ -9,7 +9,11 @@ export type FieldAnchor =
     /** Text replaced by the field: [s, e) offsets in run (w:t) number r; s === e inserts at s. */
     | { spans: { r: number; s: number; e: number }[] }
     /** Appended to an empty paragraph (an empty table cell). */
-    | { p: number };
+    | { p: number }
+    /** An Excel format's cell, e.g. { sheet: "2nd Page", cell: "D8" }. */
+    | { sheet: string; cell: string };
+
+export const isCellAnchor = (a: FieldAnchor): a is { sheet: string; cell: string } => 'cell' in a;
 
 export type GroupMetric = 'opening' | 'received' | 'transfers_in' | 'transfers_out' | 'available' | 'committed' | 'paid' | 'closing' | 'available_commit';
 

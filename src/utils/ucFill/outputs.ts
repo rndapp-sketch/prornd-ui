@@ -11,6 +11,8 @@ import { buildFilledDocx } from '@/utils/docx/docxWrite';
 import { filledHtmlToPdf, renderFilledHtml } from '@/utils/docx/docxPdf';
 import type { DocxModel } from '@/utils/docx/docxModel';
 import type { FilledValues, UCFieldDef } from './types';
+import { buildFilledXlsx, renderSheetsHtml } from '@/utils/xlsx/xlsxFill';
+import type { WorkbookModel } from '@/utils/xlsx/xlsxModel';
 
 export const bytesToBase64 = (bytes: Uint8Array | ArrayBuffer) => {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -59,4 +61,25 @@ export async function combinePdfs(sources: (string | Uint8Array)[]): Promise<Uin
         (await out.copyPages(pdf, pdf.getPageIndices())).forEach((p) => out.addPage(p));
     }
     return out.save();
+}
+
+/** An Excel format's outputs: the filled .xlsx and its PDF (LibreOffice, else the browser in landscape). */
+export async function makeXlsxOutputs(opts: {
+    original: ArrayBuffer;
+    model: WorkbookModel;
+    fields: UCFieldDef[];
+    values: FilledValues;
+    title: string;
+    serverPdf: (fileName: string, base64: string) => Promise<string | null>;
+}): Promise<{ file: Uint8Array; pdf: Uint8Array; route: 'libreoffice' | 'browser' }> {
+    const file = await buildFilledXlsx(opts.original, opts.fields, opts.values);
+    let pdfB64: string | null = null;
+    try {
+        pdfB64 = await opts.serverPdf(`${opts.title}.xlsx`, bytesToBase64(file));
+    } catch {
+        pdfB64 = null;
+    }
+    if (pdfB64) return { file, pdf: base64ToBytes(pdfB64), route: 'libreoffice' };
+    const pdf = new Uint8Array(await filledHtmlToPdf(renderSheetsHtml(opts.model, opts.fields, opts.values), opts.title, 'landscape'));
+    return { file, pdf, route: 'browser' };
 }

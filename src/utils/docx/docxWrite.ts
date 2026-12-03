@@ -47,6 +47,7 @@ export async function buildFilledDocx(original: ArrayBuffer, fields: UCFieldDef[
             p.appendChild(r);
             continue;
         }
+        if (!('spans' in field.anchor)) continue; // an Excel cell: not part of a Word document
         const spans = effectiveSpans(model, field.anchor.spans);
         spans.forEach((sp, i) => edits.set(sp.r, [...(edits.get(sp.r) || []), { s: sp.s, e: sp.e, text: i === 0 ? value : '' }]));
     }

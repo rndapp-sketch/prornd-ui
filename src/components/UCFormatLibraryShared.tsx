@@ -202,7 +202,7 @@ export const UploadFormatsModal = ({ agencies, defaultAgency, onClose, onDone, s
                             )}
                         </div>
                         {it.message && <p className={cn('text-xs mb-2', it.state === 'error' ? 'text-red-600' : 'text-zinc-500')}>{it.message}</p>}
-                        {onSetup && it.format && it.format.format_kind === 'Word' && (it.format.working_file_url || !/\.doc$/i.test(it.format.original_file_name)) && (
+                        {onSetup && it.format && (it.format.format_kind === 'Word' || it.format.format_kind === 'Excel') && (it.format.working_file_url || !/\.(doc|xls)$/i.test(it.format.original_file_name)) && (
                             <button onClick={() => onSetup(it.format!)} className={cn(primaryBtn, 'text-xs py-1.5 mb-1')}>
                                 <Sparkles className="w-3.5 h-3.5" /> Set up fields{it.format.status === 'Ready' ? ' (already set up — edit)' : ' — decide what fills each blank'}
                             </button>

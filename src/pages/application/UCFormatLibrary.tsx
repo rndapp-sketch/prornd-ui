@@ -106,7 +106,8 @@ const UCFormatLibrary: React.FC = () => {
             setErrorModal({ open: true, title: 'Could not open the format', message: parseFrappeError(err) });
         }
     };
-    const canSetUp = (f: UCFormat) => f.format_kind === 'Word' && f.status !== 'Retired' && (!!f.working_file_url || !/\.doc$/i.test(f.original_file_name));
+    // Word and Excel formats; an old .doc / .xls needs its converted working copy
+    const canSetUp = (f: UCFormat) => (f.format_kind === 'Word' || f.format_kind === 'Excel') && f.status !== 'Retired' && (!!f.working_file_url || !/\.(doc|xls)$/i.test(f.original_file_name));
     const { call: removeFormat } = useFrappePostCall(ucFormatLibraryAPI.remove);
 
     const all = useMemo(() => data?.message?.data ?? [], [data]);
