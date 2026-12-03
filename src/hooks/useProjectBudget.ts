@@ -165,18 +165,16 @@ export const useProjectBudget = (projectCode: string) => {
             (sum: number, item: any) => sum + (item.fundReceivedAmount || 0),
             0,
           );
+          const isVoided = (item: any) =>
+            item.status === "CANCELLED" || item.status === "REJECTED";
           const headCommitted = data.reduce(
             (sum: number, item: any) =>
-              item.status === "CANCELLED"
-                ? sum
-                : sum + (item.commitAmount || 0),
+              isVoided(item) ? sum : sum + (item.commitAmount || 0),
             0,
           );
           const headPayment = data.reduce(
             (sum: number, item: any) =>
-              item.status === "CANCELLED"
-                ? sum
-                : sum + (item.paymentAmount || 0),
+              isVoided(item) ? sum : sum + (item.paymentAmount || 0),
             0,
           );
 

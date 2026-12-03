@@ -25,6 +25,7 @@ interface PendingApplicationRecord {
 const detailsRoute = (doctype: string, name: string) => {
     if (doctype === "Indent Cum Sanction Sheet") return `/indent-cum-sanction-sheet/${name}`;
     if (doctype === "Indent General Form") return `/indent-general-form-details/${name}`;
+    if (doctype === "TA DA Settlement") return `/ta-da-settlement?edit=${encodeURIComponent(name)}`;
     return getPendingTaskRoute(doctype, name);
 };
 
@@ -50,7 +51,7 @@ export const ProjectStaffApprovalsAlert: React.FC = () => {
                 </h3>
             </div>
             <p className="mb-2 text-xs text-amber-800 dark:text-amber-300">
-                Select the project and account head on each application, then forward it.
+                Select the project and account head on each application (settlements carry the travel's), then forward it.
             </p>
             <ul className="divide-y divide-amber-200/70 overflow-hidden rounded-md border border-amber-200/70 bg-white dark:divide-amber-900/40 dark:border-amber-900/40 dark:bg-zinc-900">
                 {items.map((item) => (
