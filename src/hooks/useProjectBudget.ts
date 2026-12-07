@@ -62,6 +62,9 @@ export const useProjectBudget = (projectCode: string) => {
   const [commitableBalance, setCommitableBalance] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Heads whose ledger could not be read. Their balance shows as 0, but that 0 is unknown,
+  // not real — callers that act on a zero balance must skip these.
+  const [failedHeads, setFailedHeads] = useState<string[]>([]);
 
   useEffect(() => {
     if (!projectCode) {
@@ -72,6 +75,7 @@ export const useProjectBudget = (projectCode: string) => {
     const fetchAllData = async () => {
       setIsLoading(true);
       setError(null);
+      setFailedHeads([]);
       try {
         // An overhead fund project (PDF per employee, DPF per department) is a single pool
         // with no head dimension, and its data lives behind a whitelisted Frappe method —
@@ -136,22 +140,21 @@ export const useProjectBudget = (projectCode: string) => {
           const apiUrl = `/ledger-api/commit-payment-transactions?projectNumber=${encodeURIComponent(projectCode)}&accountHeadId=${head.id}`;
 
           return fetch(apiUrl, { credentials: "include" })
-            .then((res) => res.json())
-            .then((data) => {
-              if (Array.isArray(data) && data.length > 0) {
-              }
-              return {
-                head: head.budget_head,
-                headId: head.id,
-                data: Array.isArray(data) ? data : [],
-              };
+            .then((res) => {
+              if (!res.ok) throw new Error(`Ledger request failed (${res.status})`);
+              return res.json();
             })
-            .catch((err) => {
-              return { head: head.budget_head, headId: head.id, data: [] };
+            .then((data) => {
+              if (!Array.isArray(data)) throw new Error("Unexpected ledger response");
+              return { head: head.budget_head, headId: head.id, data: data as any, failed: false };
+            })
+            .catch(() => {
+              return { head: head.budget_head, headId: head.id, data: [] as any, failed: true };
             });
         });
 
         const results = await Promise.all(promises);
+        setFailedHeads(results.filter((r) => r.failed).map((r) => r.head));
 
         // 3. Process Results
         let allEntries: BudgetEntry[] = [];
@@ -271,5 +274,6 @@ export const useProjectBudget = (projectCode: string) => {
     commitableBalance,
     isLoading,
     error,
+    failedHeads,
   };
 };

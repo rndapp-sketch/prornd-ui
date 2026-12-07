@@ -1,6 +1,6 @@
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { useCancellationFrozen } from "@/components/CancellationLock";
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getFileUrl } from "@/utils/fileUtils";
 import { useParams, useNavigate } from 'react-router-dom';
 
@@ -31,7 +31,13 @@ import { Printer, Download, UploadCloud } from 'lucide-react';
 import { ErrorModal } from "../../components/ErrorModal";
 import { parseFrappeError } from "../../utils/errorUtils";
 import { CancellationStatusBanner } from "../../components/CancellationStatusBanner";
-import { travelRequestedAdvance } from "@/services/travelSettlement";
+import {
+    travelRequestedAdvance,
+    travelSettleBlockedByAssistance,
+    FA_YES,
+    FA_NO,
+    FA_SUBJECT_TO_AVAILABILITY,
+} from "@/services/travelSettlement";
 
 // --- TYPE DEFINITIONS ---
 interface FormDataResponse {
@@ -348,6 +354,9 @@ const TravelDetails: React.FC = () => {
         headBalances,
         actualBalance,
         commitableBalance,
+        isLoading: isBudgetLoading,
+        error: budgetError,
+        failedHeads,
     } = useProjectBudget(projectTitle);
 
     const defaultCommitBudgetHead = useMemo(() => {
@@ -510,7 +519,11 @@ const TravelDetails: React.FC = () => {
     // Settle waits for a payment only when an advance was actually asked for ("Do you need
     // Advance?" = Yes) — financial assistance without an advance can be settled straight away.
     const advanceRequested = travelRequestedAdvance(formData);
-    const showSettleButton = isApplicant && isApproved && !tadaSettlement && (advanceRequested ? !!linkedPayment : true);
+    // A "No" travel (leave only, created under the financial-assistance rules) is never settled.
+    const settleBlockedByAssistance = travelSettleBlockedByAssistance(formData);
+    const showSettleButton =
+        isApplicant && isApproved && !tadaSettlement && !settleBlockedByAssistance &&
+        (advanceRequested ? !!linkedPayment : true);
 
 
     // Block "Forward" when R&D Staff hasn't committed yet but advance is required
@@ -623,6 +636,120 @@ const TravelDetails: React.FC = () => {
         setRefreshKey((k) => k + 1);
         setLoading(true);
     }, [docName]);
+
+    // --- Financial assistance "Yes": commitment capped at the head's commitable balance ---
+    // The head's live balance (floored at 0), or null while unknown (loading, or its ledger
+    // couldn't be read) — a 0 from a failed read must never trigger the switch below.
+    const travelHeadCommitable = useMemo<number | null>(() => {
+        if (!defaultCommitBudgetHead || isBudgetLoading || budgetError) return null;
+        if (failedHeads.includes(defaultCommitBudgetHead)) return null;
+        const bal = headBalances[defaultCommitBudgetHead];
+        return bal ? Math.max(0, Number(bal.commitable) || 0) : null;
+    }, [defaultCommitBudgetHead, isBudgetLoading, budgetError, failedHeads, headBalances]);
+    const isFaYes = formData.travel_financial_assistance === FA_YES;
+    const cappedCommitAmount = useMemo(() => {
+        const estimate = Number(formData.total_estimate) || 0;
+        if (!isFaYes || travelHeadCommitable === null) return estimate || undefined;
+        return Math.min(estimate, travelHeadCommitable) || undefined;
+    }, [formData.total_estimate, isFaYes, travelHeadCommitable]);
+
+    // --- Financial assistance summary, shown to everyone who opens the travel ---
+    // What is committed (from the ledger, once R&D staff has committed) or will be (the
+    // estimate capped at the head's balance), and what is left subject to availability.
+    const travelCommittedAmount = useMemo(
+        () =>
+            budgetData
+                .filter((e) => e.type === 'commitment' && e.frapAppId === docName)
+                .reduce((sum, e) => sum + (Number(e.committed) || 0), 0),
+        [budgetData, docName],
+    );
+    const faSummary = useMemo<{ answer: string; lines: string[] } | null>(() => {
+        const answer = String(formData.travel_financial_assistance || '').trim();
+        if (!answer) return null;
+        const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        const estimate = Number(formData.total_estimate) || 0;
+        const head = defaultCommitBudgetHead ? `"${defaultCommitBudgetHead}"` : 'the Account Head';
+        const lines: string[] = [];
+
+        if (answer === FA_NO) {
+            lines.push('No financial assistance: leave only.');
+            if (settleBlockedByAssistance) lines.push('This travel cannot be settled.');
+            return { answer, lines };
+        }
+
+        if (answer === FA_SUBJECT_TO_AVAILABILITY) {
+            lines.push('Nothing is committed now.');
+            lines.push(
+                `The full ${estimate > 0 ? `${inr(estimate)} ` : ''}is subject to availability: it is committed at settlement, once ${head} has enough balance.`,
+            );
+            if (travelHeadCommitable !== null) lines.push(`Available now on ${head}: ${inr(travelHeadCommitable)}.`);
+            return { answer, lines };
+        }
+
+        if (answer === FA_YES) {
+            if (travelCommittedAmount > 0) {
+                lines.push(`${inr(travelCommittedAmount)} committed on ${head}.`);
+                if (estimate > travelCommittedAmount) {
+                    lines.push(
+                        `The remaining ${inr(estimate - travelCommittedAmount)} of the ${inr(estimate)} estimate is subject to availability and will be checked at settlement.`,
+                    );
+                }
+            } else if (isBudgetLoading) {
+                lines.push(`Checking the balance of ${head}…`);
+            } else if (travelHeadCommitable !== null && estimate > 0) {
+                if (estimate > travelHeadCommitable) {
+                    lines.push(`${head} has ${inr(travelHeadCommitable)} available.`);
+                    lines.push(
+                        `${inr(travelHeadCommitable)} will be committed by R&D staff; the remaining ${inr(estimate - travelHeadCommitable)} is subject to availability and will be checked at settlement.`,
+                    );
+                } else {
+                    lines.push(`${inr(estimate)} will be committed by R&D staff (${head} has ${inr(travelHeadCommitable)} available).`);
+                }
+            } else if (estimate > 0) {
+                lines.push(`Estimate ${inr(estimate)}, to be committed by R&D staff up to the balance of ${head}.`);
+            }
+            return { answer, lines };
+        }
+
+        return { answer, lines };
+    }, [formData.travel_financial_assistance, formData.total_estimate, defaultCommitBudgetHead,
+        settleBlockedByAssistance, travelHeadCommitable, travelCommittedAmount, isBudgetLoading]);
+
+    // A "Yes" travel whose head has nothing left to commit can't be committed (0 isn't a
+    // commitment), so at the staff step it becomes "Subject to Availability" — approved without
+    // a commitment, settled later when funds are available. The server re-reads the balance.
+    const { call: switchToSubjectToAvailability } = useFrappePostCall(
+        'rndopsapp.rndopsapp.doctype.travel.travel.switch_to_subject_to_availability',
+    );
+    const faSwitchAttempted = useRef(false);
+    useEffect(() => {
+        if (
+            faSwitchAttempted.current ||
+            !docName ||
+            !isRnDStaff ||
+            !isFaYes ||
+            formData.workflow_state !== "Pending Staff Approval" ||
+            isCommittedForGate !== false ||
+            travelHeadCommitable === null ||
+            travelHeadCommitable > 0
+        ) return;
+        faSwitchAttempted.current = true;
+        switchToSubjectToAvailability({ docname: docName })
+            .then((res) => {
+                if (res?.message?.status === "success") {
+                    alert(
+                        `"${defaultCommitBudgetHead}" has no commitable balance, so this travel was changed from ` +
+                        `financial assistance "Yes" to "Subject to Availability". It can be forwarded without a ` +
+                        `commitment and settled later when funds are available.`,
+                    );
+                    handleRefresh();
+                }
+            })
+            .catch((err) => {
+                setErrorModal({ open: true, title: "Could Not Update Financial Assistance", message: parseFrappeError(err) });
+            });
+    }, [docName, isRnDStaff, isFaYes, formData.workflow_state, isCommittedForGate, travelHeadCommitable,
+        defaultCommitBudgetHead, switchToSubjectToAvailability, handleRefresh]);
 
     // --- SUBMIT DRAFT ---
     const handleSubmitDraft = async () => {
@@ -954,6 +1081,35 @@ const TravelDetails: React.FC = () => {
 
                     {/* Sidebar */}
                     <aside className="lg:col-span-1 space-y-3">
+                        {/* Financial assistance: what is committed and what is subject to availability */}
+                        {faSummary && (
+                            <div className="psd-card !rounded-xl px-4 py-3">
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <span className="text-xs font-semibold text-[var(--psd-body)] uppercase tracking-wider">
+                                        Financial Assistance
+                                    </span>
+                                    <span
+                                        className={cn(
+                                            "px-2.5 py-0.5 text-xs font-bold rounded-full whitespace-nowrap",
+                                            faSummary.answer === FA_YES &&
+                                                "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+                                            faSummary.answer === FA_SUBJECT_TO_AVAILABILITY &&
+                                                "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+                                            faSummary.answer === FA_NO &&
+                                                "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+                                        )}
+                                    >
+                                        {faSummary.answer}
+                                    </span>
+                                </div>
+                                {faSummary.lines.map((line) => (
+                                    <p key={line} className="text-xs text-[var(--psd-body)] leading-relaxed">
+                                        {line}
+                                    </p>
+                                ))}
+                            </div>
+                        )}
+
                         {/* TA/DA settlement status (the travel's own workflow state / last
                             modified are intentionally not shown here) */}
                         {tadaSettlement && (
@@ -1129,7 +1285,10 @@ const TravelDetails: React.FC = () => {
                                 defaultBudgetHead={defaultCommitBudgetHead}
                                 actualBalance={actualBalance}
                                 commitableBalance={commitableBalance}
-                                billAmount={Number(formData.total_estimate) || undefined}
+                                // Yes: pre-filled with the estimate capped at the head's commitable
+                                // balance, and blocked above it (headBalances turns that check on).
+                                billAmount={cappedCommitAmount}
+                                headBalances={isFaYes ? headBalances : undefined}
                                 disabled={!canSubmitCommitment}
                                 disabledReason="Only staff, RnD can submit a commitment. Hos, RnD can view what staff, RnD already committed here."
                                 onCommitSuccess={() => handleRefresh()}

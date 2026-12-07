@@ -71,6 +71,7 @@ import TravelApplicantSummary from "@/components/TravelApplicantSummary";
 import { ActivityLog, clearActivityLogCache } from "@/components/ActivityLog";
 import { useActionComment } from "@/hooks/useActionComment";
 import { BudgetActionsSidebar } from "@/components/BudgetActionsSidebar";
+import { TravelAssistanceSettlementPanel } from "@/components/TravelAssistanceSettlementPanel";
 import TemporaryAdvanceActionButtons from "@/components/TemporaryAdvanceActionButtons";
 import TADASettlementActionButtons from "@/components/TADASettlementActionButtons";
 import LeaveModuleActionButtons from "@/components/LeaveModuleActionButtons";
@@ -3268,6 +3269,22 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
     // Resolved label for TA DA Settlement's "Account Head from Travel" — used to
     // pre-select the same Budget Head in staff, RnD's "Make a Commitment" widget.
     const [resolvedTadaAccountHead, setResolvedTadaAccountHead] = useState<string>("");
+    // TA DA Settlement: the linked Travel's "Do you require financial assistance?" decides how
+    // the settlement commits — "Yes" replaces the travel's commitment (Accounts records the
+    // difference; 0 releases it), anything else had no commitment, so the settlement is a fresh one.
+    const tadaTravelName = doctype === "TA DA Settlement" ? String(data?.ta_da_travel_application || "") : "";
+    const { data: tadaTravelFaRes, isLoading: tadaTravelFaLoading } = useFrappeGetCall<{
+        message: { travel_financial_assistance?: string } | null;
+    }>(
+        "frappe.client.get_value",
+        { doctype: "Travel", filters: tadaTravelName, fieldname: "travel_financial_assistance" },
+        tadaTravelName ? `tada-travel-fa-${tadaTravelName}` : null,
+    );
+    const tadaTravelHadCommitment =
+        String(tadaTravelFaRes?.message?.travel_financial_assistance || "").trim() === "Yes";
+    // Until the Travel's answer is known, the commit box stays hidden: guessing "no commitment"
+    // would send a Yes travel's settlement as a fresh commit and double-commit it.
+    const tadaTravelFaKnown = !tadaTravelName || (!tadaTravelFaLoading && !!tadaTravelFaRes?.message);
     useEffect(() => {
         if (doctype !== "TA DA Settlement" || !data?.ta_da_account_head) {
             setResolvedTadaAccountHead("");
@@ -5114,9 +5131,23 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         defaultBudgetHead={resolvedAccountHead || data.account_head}
                                     />
                                 )}
+                            {/* TA DA Settlement: the travel's commitment vs this claim, for everyone */}
+                            {doctype === "TA DA Settlement" &&
+                                name &&
+                                data?.ta_da_travel_application &&
+                                (data?.project_no || data?.ta_da_project_code) && (
+                                    <TravelAssistanceSettlementPanel
+                                        settlementName={name}
+                                        travelName={data.ta_da_travel_application}
+                                        projectNo={data.project_no || data.ta_da_project_code}
+                                        headLabel={resolvedTadaAccountHead}
+                                        claimed={Number(data?.ta_da_total_claimed ?? data?.total_claimed) || 0}
+                                    />
+                                )}
                             {/* Setup for TA DA Settlement */}
                             {doctype === "TA DA Settlement" &&
                                 isRnDStaff &&
+                                tadaTravelFaKnown &&
                                 (data?.project_no ||
                                     data?.ta_da_project_code) && (
                                     <BudgetActionsSidebar
@@ -5132,8 +5163,18 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         parentAppId={data?.ta_da_travel_application || undefined}
                                         billAmount={data?.ta_da_total_claimed ?? data?.total_claimed ?? undefined}
                                         defaultBudgetHead={resolvedTadaAccountHead || undefined}
-                                        commitAmountNote="For TA/DA Settlement, the commitment amount is the new total commitment amount (Total Amount Claimed), not the difference from the amount already committed at the time of travel advance."
+                                        commitAmountNote={
+                                            tadaTravelHadCommitment
+                                                ? "For TA/DA Settlement, the commitment amount is the new total commitment amount (Total Amount Claimed), not the difference from the amount already committed for the travel. Enter 0 to release an unspent travel commitment."
+                                                : "This travel had no commitment (Subject to Availability), so the settlement is committed in full now, subject to the head's commitable balance."
+                                        }
                                         includeBillAmount
+                                        settlement={{
+                                            parentLabel: "Travel",
+                                            parentCommitExpected: tadaTravelHadCommitment,
+                                            blockOverCommit: true,
+                                            allowZero: tadaTravelHadCommitment,
+                                        }}
                                     />
                                 )}
                             {/* Setup for Direct Purchase */}

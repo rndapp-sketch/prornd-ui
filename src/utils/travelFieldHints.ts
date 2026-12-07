@@ -25,7 +25,7 @@ const HINTS: Record<string, string> = {
     "to date": "Last day of the journey.",
     // Assistance
     "do you require financial assistance": "Select Yes if the Institute should pay for any part of this travel.",
-    "do you need advance": "Select Yes to ask for an advance before you travel. A separate Advance Request form is needed.",
+    "do you need advance": "Select Yes to ask for an advance before you travel.",
     "account head": "The budget head these expenses are charged to.",
     // Bank
     "bank account holders name": "Name exactly as it appears on the bank account.",
