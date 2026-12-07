@@ -5144,6 +5144,24 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         claimed={Number(data?.ta_da_total_claimed ?? data?.total_claimed) || 0}
                                     />
                                 )}
+                            {/* TA DA Settlement approved: shortcut to its payment */}
+                            {doctype === "TA DA Settlement" &&
+                                isRnDStaff &&
+                                name &&
+                                data?.workflow_state === "Approved" && (
+                                    <div className="psd-card !rounded-xl px-4 py-3">
+                                        <p className="text-xs text-[var(--psd-body)] leading-relaxed mb-2">
+                                            This settlement is approved. Process its payment from here.
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => navigate(`/payments?pay=${encodeURIComponent(name)}`)}
+                                            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#15803D]"
+                                        >
+                                            Process Payment
+                                        </button>
+                                    </div>
+                                )}
                             {/* Setup for TA DA Settlement */}
                             {doctype === "TA DA Settlement" &&
                                 isRnDStaff &&

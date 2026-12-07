@@ -19,6 +19,7 @@ import { usePfmsProjectNames } from '@/hooks/useIsPfmsProject';
 import { useUserRoles } from '@/components/UserRole';
 import { ProjectLedgerModal } from '@/components/ProjectLedgerModal';
 import { CommitPayment } from '@/components/CommitPayment';
+import { ProcessPaymentButton } from '@/components/ProcessPaymentButton';
 import { clearActivityLogCache } from '@/components/ActivityLog';
 import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButton';
 import ViewProjectButton from '@/components/ViewProjectButton';
@@ -76,39 +77,6 @@ const FrappeCard = ({
         )}
         <div className="p-4">{children}</div>
     </div>
-);
-
-const FrappeButton = ({
-    children,
-    onClick,
-    disabled,
-    className,
-    variant = "ghost",
-}: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    className?: string;
-    variant?: "primary" | "ghost" | "outline";
-}) => (
-    <button
-        onClick={onClick}
-        disabled={disabled}
-        className={cn(
-            "inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg font-bold text-sm transition-all duration-150",
-            "focus:outline-none focus:ring-2 focus:ring-zinc-400",
-            variant === "primary" &&
-                "bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)] shadow-md border border-[#C66A4E]",
-            variant === "ghost" &&
-                "bg-transparent text-[var(--psd-heading)] hover:bg-zinc-200 dark:hover:bg-zinc-700",
-            variant === "outline" &&
-                "bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800",
-            "disabled:opacity-50 disabled:cursor-not-allowed",
-            className,
-        )}
-    >
-        {children}
-    </button>
 );
 
 // --- WORKFLOW TIMELINE ---
@@ -264,8 +232,6 @@ const TravelDetails: React.FC = () => {
 
     const [isLedgerOpen, setIsLedgerOpen] = useState(false);
 
-    const [commitHead, setCommitHead] = useState("");
-    const [paymentAmount, setPaymentAmount] = useState("");
     // A pending/approved cancellation freezes the application: no payments either.
     const cancellationFrozen = useCancellationFrozen("Travel", docName);
     // Track Kafka Commit Staging status to gate workflow action buttons for Staff RnD
@@ -314,9 +280,6 @@ const TravelDetails: React.FC = () => {
     );
     const tadaSettlement = tadaListData?.message?.[0] ?? null;
     // submitCommit moved to CommitPayment component
-    const { call: submitPayment, loading: isPaying } = useFrappePostCall(
-        'rndopsapp.rndopsapp.commitPayment.submit_payment_data',
-    );
 
     const { currentUser } = useFrappeAuth();
     const { roles } = useUserRoles(currentUser ?? null);
@@ -545,24 +508,6 @@ const TravelDetails: React.FC = () => {
         isCommitted &&
         formData.workflow_state &&
         !["Draft", "Rejected", "Cancelled"].includes(formData.workflow_state);
-
-    useEffect(() => {
-        if (!showCommitSection || isCommitted || !formData.account_head) return;
-        setCommitHead(formData.account_head);
-    }, [showCommitSection, isCommitted, formData.account_head]);
-
-    useEffect(() => {
-        if (budgetHeads.length > 0 && !commitHead) {
-            setCommitHead(budgetHeads[0] || "Overhead");
-        }
-    }, [budgetHeads]);
-
-    useEffect(() => {
-        if (linkedCommitment) {
-            setCommitHead(linkedCommitment.head || "");
-            if (!paymentAmount) setPaymentAmount(String(linkedCommitment.committed));
-        }
-    }, [linkedCommitment]);
 
     // Fetch budget head list — also used to resolve account_head docname → label
     useEffect(() => {
@@ -862,29 +807,6 @@ const TravelDetails: React.FC = () => {
 
     // --- COMMIT ---
     // handleCommit moved to CommitPayment component
-
-    // --- PAYMENT ---
-    const handlePayment = async () => {
-        if (!paymentAmount || !commitHead || !docName) {
-            alert("Please select a budget head and enter an amount.");
-            return;
-        }
-        try {
-            await submitPayment({
-                doctype: "Travel",
-                name: docName,
-                project_name: projectTitle,
-                payment_amount: parseFloat(paymentAmount),
-                budget_head: commitHead,
-                bmr: "",
-            });
-            alert("Payment recorded successfully!");
-            setPaymentAmount("");
-            window.location.reload();
-        } catch (error: any) {
-            setErrorModal({ open: true, title: "Submission Failed", message: parseFrappeError(error) });
-        }
-    };
 
     // No-op handlers for read-only form
     const noOp = () => {};
@@ -1338,34 +1260,7 @@ const TravelDetails: React.FC = () => {
                                                 </p>
                                             </div>
                                         </div>
-                                        <div>
-                                            <label className="block text-sm font-medium text-[var(--psd-heading)] mb-1">
-                                                Payment Amount (₹)
-                                            </label>
-                                            <input
-                                                type="number"
-                                                className="w-full px-3 py-2 border border-[var(--psd-border)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#D97757]/25"
-                                                placeholder="e.g., 5000"
-                                                value={paymentAmount}
-                                                onChange={(e) => setPaymentAmount(e.target.value)}
-                                                max={displayCommitment?.committed}
-                                            />
-                                            <p className="text-xs text-zinc-500 mt-1">
-                                                Max: ₹ {Number(displayCommitment?.committed || 0).toLocaleString("en-IN")}
-                                            </p>
-                                        </div>
-                                        <FrappeButton
-                                            className="w-full"
-                                            variant="outline"
-                                            onClick={handlePayment}
-                                            disabled={
-                                                isPaying ||
-                                                !paymentAmount ||
-                                                parseFloat(paymentAmount) > (displayCommitment?.committed || 0)
-                                            }
-                                        >
-                                            {isPaying ? "Processing..." : "Submit Payment"}
-                                        </FrappeButton>
+                                        <ProcessPaymentButton appId={docName || ""} />
                                     </div>
                             </div>
                         )}

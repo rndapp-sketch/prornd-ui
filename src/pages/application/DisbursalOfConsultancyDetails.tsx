@@ -27,6 +27,7 @@ import {
 import DisbursalOfConsultancyActionButtons from "@/components/DisbursalOfConsultancyActionButtons";
 import { ledgerService } from "@/services/ledgerService";
 import { CommitPayment } from "@/components/CommitPayment";
+import { ProcessPaymentButton } from "@/components/ProcessPaymentButton";
 import { useProjectBudget } from "@/hooks/useProjectBudget";
 import { useUserRoles } from "@/components/UserRole";
 import { ProjectLedgerModal } from "@/components/ProjectLedgerModal";
@@ -686,6 +687,13 @@ const DisbursalOfConsultancyDetails: React.FC = () => {
                                                     </p>
                                                 </div>
                                             </div>
+                                            {formData.workflow_state === "Approved" ? (
+                                                <ProcessPaymentButton appId={id || ""} />
+                                            ) : (
+                                                <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center italic">
+                                                    Payment can be processed once the form is Approved.
+                                                </p>
+                                            )}
                                             {isPendingAccVerification && (
                                                 <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-bold border bg-amber-100 text-amber-800 border-amber-300">
                                                     Pending Acc. Verification
