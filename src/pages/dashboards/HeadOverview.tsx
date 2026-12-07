@@ -6,6 +6,7 @@
 
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import * as React from "react";
+import "@/pages/dashboards/projectStaffDashboard.css";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
     useFrappeAuth,
@@ -134,11 +135,11 @@ function usePIFundReceivedTotal(projects: any[]) {
 
 function SectionDivider({ title }: { title: string }) {
     return (
-        <div className="flex items-center gap-2.5 mb-3 mt-1">
-            <span className="text-[12px] font-bold text-[#71717A] dark:text-[#A1A1AA] uppercase tracking-[0.1em] whitespace-nowrap">
+        <div className="flex items-center gap-2.5 mb-2 mt-1">
+            <span className="text-[11.5px] font-bold text-[var(--psd-heading)] uppercase tracking-[0.1em] whitespace-nowrap">
                 {title}
             </span>
-            <div className="flex-1 h-[1px] bg-[#E4E4E7] dark:bg-[#3F3F46]" />
+            <div className="flex-1 h-px bg-gradient-to-r from-[var(--psd-border)] to-transparent" />
         </div>
     );
 }
@@ -186,7 +187,8 @@ function KpiCard({
     return (
         <div
             onClick={onClick}
-            className={`bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl p-5 relative overflow-hidden hover:-translate-y-0.5 hover:shadow-md transition-all flex flex-col justify-center h-full min-h-[136px]${onClick ? " cursor-pointer select-none" : ""}`}
+            className={`psd-card !rounded-xl border-l-[3px] p-3.5 relative overflow-hidden hover:-translate-y-0.5 transition-all flex flex-col justify-center h-full min-h-[112px]${onClick ? " cursor-pointer select-none" : ""}`}
+            style={{ borderLeftColor: circleColor }}
         >
             <div
                 className="absolute bottom-0 right-0 w-[90px] h-[90px] rounded-full translate-x-5 translate-y-5"
@@ -194,13 +196,13 @@ function KpiCard({
             />
             <div className="flex items-start gap-3 mb-1.5 -mt-1.5">
                 <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
                     style={{ backgroundColor: iconBg, color: circleColor }}
                 >
                     {icon}
                 </div>
                 <div className="min-w-0 flex-1">
-                    <div className="text-[11.5px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide mb-0.5">
+                    <div className="text-[11px] font-bold text-[var(--psd-heading)] uppercase tracking-wide mb-0.5">
                         {label}
                     </div>
                     {description && (
@@ -209,7 +211,7 @@ function KpiCard({
                         </div>
                     )}
                     <div className="flex items-center gap-3 flex-wrap">
-                        <div className={`text-[26px] font-extrabold tracking-tight leading-none drop-shadow-sm ${valueColor}`}>
+                        <div className={`text-[22px] font-bold tracking-tight leading-none ${valueColor}`}>
                             {isLoading ? (
                                 <span className="text-[13px] font-bold text-[#A1A1AA] dark:text-[#71717A] animate-pulse">Loading…</span>
                             ) : (
@@ -220,7 +222,7 @@ function KpiCard({
                     </div>
                 </div>
             </div>
-            <div className={`${customBottom ? "" : "mt-auto"} pt-3 w-full`}>
+            <div className={`${customBottom ? "" : "mt-auto"} pt-2 w-full`}>
                 {customBottom ? (
                     customBottom
                 ) : badges && badges.length > 0 ? (
@@ -1642,31 +1644,30 @@ export function HeadOverview() {
     // ═════════════════════════════════════════════════════════════════════════
 
     return (
-        <div className="bg-[#FAFAF9] dark:bg-[#18181B] min-h-screen font-sans text-[14px] leading-relaxed text-[#3F3F46] dark:text-[#E4E4E7]">
+        <div className="psd-root min-h-screen font-sans text-[14px] leading-relaxed">
             <div className="px-0 pt-0 pb-4 w-full">
 
                 {/* ── Header ── */}
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 w-full">
-                    <div className="relative">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-[#2563eb] rounded-xl flex items-center justify-center text-white shadow-sm border border-[#2563eb]/20">
-                                {viewMode === "PI" ? <Users size={20} /> : <BarChart3 size={20} />}
-                            </div>
-                            <div>
-                                <h1 className="flex items-center gap-2 text-[22px] font-extrabold tracking-[-0.02em] text-[#3F3F46] dark:text-[#E4E4E7]">
-                                    {viewMode === "PI"
-                                        ? "PI Project Overview"
-                                        : `${resolvedDeptName !== "—" ? resolvedDeptName : "Department"} Overview`
-                                    }
-                                </h1>
-                                <p className="text-[12px] text-[#71717A] dark:text-[#A1A1AA] mt-1">
-                                    {viewMode === "PI"
-                                        ? "Tracking project workload and progress across investigators."
-                                        : "KPIs, Analytics & Funding for your department."
-                                    }
-                                </p>
-                            </div>
+                <div className="psd-hero relative mb-2.5 flex w-full flex-col md:flex-row md:items-center justify-between gap-3 overflow-visible rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] px-3 py-2">
+                    <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                        <div className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white shadow-sm">
+                            {viewMode === "PI" ? <Users size={16} strokeWidth={1.8} /> : <BarChart3 size={16} strokeWidth={1.8} />}
                         </div>
+                        <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-[var(--psd-body)]">Head of Department</div>
+                            <h1 className="mt-0.5 text-[16px] font-bold leading-tight tracking-[-0.01em] text-[var(--psd-heading)]">
+                                {viewMode === "PI"
+                                    ? "PI Project Overview"
+                                    : `${resolvedDeptName !== "—" ? resolvedDeptName : "Department"} Overview`
+                                }
+                            </h1>
+                        </div>
+                        <p className="hidden pl-2 text-xs text-[var(--psd-body)] lg:block">
+                            {viewMode === "PI"
+                                ? "Tracking project workload and progress across investigators."
+                                : "KPIs, Analytics & Funding for your department."
+                            }
+                        </p>
                     </div>
                     {viewMode !== "PI" && (
                         <div className="relative w-full md:w-[320px] shrink-0">
@@ -1686,7 +1687,7 @@ export function HeadOverview() {
                                         (e.target as HTMLInputElement).blur();
                                     }
                                 }}
-                                className="w-full h-10 text-[13px] font-semibold pl-9 pr-8 bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg outline-none focus:border-[#2563eb] text-[#3F3F46] dark:text-[#E4E4E7] placeholder-zinc-400 transition-colors shadow-sm"
+                                className="w-full h-10 text-[13px] font-semibold pl-9 pr-8 bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg outline-none focus:border-[var(--psd-primary)] text-[var(--psd-heading)] placeholder-zinc-400 transition-colors shadow-sm"
                             />
                             {headerSearchText && (
                                 <button
@@ -1699,9 +1700,9 @@ export function HeadOverview() {
                                 </button>
                             )}
                             {headerSearchFocused && headerSearchText.trim() && (
-                                <div className="absolute z-50 mt-1.5 w-full max-h-[360px] overflow-y-auto bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg shadow-lg">
+                                <div className="absolute z-50 mt-1.5 w-full max-h-[360px] overflow-y-auto bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg shadow-lg">
                                     {headerSearchResults.length === 0 ? (
-                                        <div className="px-4 py-3 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
+                                        <div className="px-4 py-3 text-[12px] text-[var(--psd-body)]">
                                             No projects match &ldquo;{headerSearchText}&rdquo;
                                         </div>
                                     ) : (
@@ -1712,14 +1713,14 @@ export function HeadOverview() {
                                                     key={p.name}
                                                     onClick={() => {
                                                         setHeaderSearchText("");
-                                                        navigate(`/project-details-overview/${p.name}`, { state: { returnTo: location.pathname + location.search } });
+                                                        navigate(`/project-details-overview/${p.name}`, { state: { readOnlyView: true, returnTo: location.pathname + location.search } });
                                                     }}
-                                                    className="px-4 py-2.5 border-b last:border-b-0 border-[#F4F4F5] dark:border-[#3F3F46] cursor-pointer hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] transition-colors"
+                                                    className="px-4 py-2.5 border-b last:border-b-0 border-[#F4F4F5] dark:border-[#3F3F46] cursor-pointer hover:bg-[var(--psd-primary-light)]/40 transition-colors"
                                                 >
-                                                    <div className="text-[13px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] truncate">
+                                                    <div className="text-[13px] font-bold text-[var(--psd-heading)] truncate">
                                                         {p.project_title || p.name}
                                                     </div>
-                                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#71717A] dark:text-[#A1A1AA] truncate">
+                                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[var(--psd-body)] truncate">
                                                         <span>{p.project_no || p.name}</span>
                                                         {piName && (<><span>&middot;</span><span className="truncate">{piName}</span></>)}
                                                     </div>
@@ -1839,10 +1840,10 @@ export function HeadOverview() {
                         <SectionDivider title="Project Analytics" />
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[14px] mb-6 items-start">
                             {/* Financial Year Chart */}
-                            <div className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl overflow-hidden">
-                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[#E4E4E7] dark:border-[#3F3F46] flex items-center justify-between">
-                                    <div className="text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] flex items-center gap-2">
-                                        <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-blue-50 dark:bg-blue-950/20 text-[#2563eb]">
+                            <div className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl overflow-hidden">
+                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[var(--psd-border)] flex items-center justify-between">
+                                    <div className="text-[15px] font-bold text-[var(--psd-heading)] flex items-center gap-2">
+                                        <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-blue-50 dark:bg-blue-950/20 text-[var(--psd-primary)]">
                                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                                                 <line x1="18" y1="20" x2="18" y2="10" />
                                                 <line x1="12" y1="20" x2="12" y2="4" />
@@ -1856,7 +1857,7 @@ export function HeadOverview() {
                                         <select
                                             value={chartProjectTypeFilter}
                                             onChange={(e) => setChartProjectTypeFilter(e.target.value)}
-                                            className="bg-[#FAFAF9] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-2 py-1 text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] outline-none focus:border-[#2563eb] cursor-pointer"
+                                            className="bg-[var(--psd-bg)] border border-[var(--psd-border)] rounded-lg px-2 py-1 text-[12px] font-semibold text-[var(--psd-heading)] outline-none focus:border-[var(--psd-primary)] cursor-pointer"
                                         >
                                             <option value="all">All Types</option>
                                             <option value="research">Research</option>
@@ -1869,7 +1870,7 @@ export function HeadOverview() {
                                             <select
                                                 value={chartYearFilter}
                                                 onChange={(e) => setChartYearFilter(e.target.value)}
-                                                className="appearance-none pl-2.5 pr-7 py-1 text-[11px] font-bold bg-[#F4F4F5] dark:bg-[#3F3F46] border border-[#E4E4E7] dark:border-[#52525B] text-[#3F3F46] dark:text-[#E4E4E7] rounded-lg outline-none cursor-pointer hover:bg-[#E4E4E7] dark:hover:bg-[#52525B] transition-colors"
+                                                className="appearance-none pl-2.5 pr-7 py-1 text-[11px] font-bold bg-[#F4F4F5] dark:bg-[#3F3F46] border border-[#E4E4E7] dark:border-[#52525B] text-[var(--psd-heading)] rounded-lg outline-none cursor-pointer hover:bg-[#E4E4E7] dark:hover:bg-[#52525B] transition-colors"
                                             >
                                                 <option value="All Time">All Years</option>
                                                 {chartAvailableYears.map(y => (
@@ -1884,7 +1885,7 @@ export function HeadOverview() {
                                     <div className="h-[250px]">
                                         {isPageLoading ? (
                                             <div className="w-full h-full flex flex-col items-center justify-center text-[#71717A] text-sm gap-3">
-                                                <div className="w-5 h-5 border-2 border-[#2563eb] border-t-transparent rounded-full animate-spin"></div>
+                                                <div className="w-5 h-5 border-2 border-[var(--psd-primary)] border-t-transparent rounded-full animate-spin"></div>
                                                 <span className="font-medium">Loading projects...</span>
                                             </div>
                                         ) : chartDisplayData.length > 0 ? (
@@ -1923,32 +1924,32 @@ export function HeadOverview() {
                                             <div className="w-full h-full flex items-center justify-center text-[#71717A] text-sm">No data available</div>
                                         )}
                                     </div>
-                                    <div className="mt-2.5 pt-2.5 border-t border-[#E4E4E7] dark:border-[#3F3F46]">
-                                        <div className="rounded-xl border border-[#E4E4E7] dark:border-[#3F3F46] overflow-hidden grid grid-cols-2 divide-x divide-[#E4E4E7] dark:divide-[#3F3F46]">
+                                    <div className="mt-2.5 pt-2.5 border-t border-[var(--psd-border)]">
+                                        <div className="rounded-xl border border-[var(--psd-border)] overflow-hidden grid grid-cols-2 divide-x divide-[var(--psd-border)]">
                                             <div className="px-3 py-2">
                                                 <div className="flex items-center gap-2.5">
-                                                    <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-blue-50 dark:bg-blue-950/30 text-[#2563eb]">
+                                                    <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-blue-50 dark:bg-blue-950/30 text-[var(--psd-primary)]">
                                                         <FileText size={14} strokeWidth={2.5} />
                                                     </div>
                                                     <div className="min-w-0 flex items-baseline gap-1.5 flex-wrap">
-                                                        <span className="text-[18px] font-extrabold text-[#2563eb] leading-none tabular-nums">{isPageLoading ? "Loading…" : chartYearSubmittedTotal}</span>
-                                                        <span className="text-[10px] font-bold text-[#2563eb] uppercase tracking-wider">Submitted</span>
+                                                        <span className="text-[18px] font-extrabold text-[var(--psd-primary)] leading-none tabular-nums">{isPageLoading ? "Loading…" : chartYearSubmittedTotal}</span>
+                                                        <span className="text-[10px] font-bold text-[var(--psd-primary)] uppercase tracking-wider">Submitted</span>
                                                         <span className="text-[10px] font-medium text-[#A1A1AA] dark:text-[#71717A]">(Pending Sanction)</span>
                                                     </div>
                                                 </div>
                                                 <div className="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-[#E4E4E7]/70 dark:border-[#3F3F46]/70">
                                                     <div className="text-center">
-                                                        <div className="text-[9px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide leading-none">Research</div>
-                                                        <div className="text-[12px] font-extrabold text-[#2563eb] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.researchSubmitted}</div>
+                                                        <div className="text-[9px] font-bold text-[var(--psd-heading)] uppercase tracking-wide leading-none">Research</div>
+                                                        <div className="text-[12px] font-extrabold text-[var(--psd-primary)] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.researchSubmitted}</div>
                                                     </div>
                                                     <div className="text-center">
-                                                        <div className="text-[9px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide leading-none">Consultancy</div>
-                                                        <div className="text-[12px] font-extrabold text-[#2563eb] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.consultancySubmitted}</div>
+                                                        <div className="text-[9px] font-bold text-[var(--psd-heading)] uppercase tracking-wide leading-none">Consultancy</div>
+                                                        <div className="text-[12px] font-extrabold text-[var(--psd-primary)] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.consultancySubmitted}</div>
                                                     </div>
                                                     {(isPageLoading || chartTypeBreakdown.othersSubmitted > 0) && (
                                                         <div className="text-center">
-                                                            <div className="text-[9px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide leading-none">Others</div>
-                                                            <div className="text-[12px] font-extrabold text-[#2563eb] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.othersSubmitted}</div>
+                                                            <div className="text-[9px] font-bold text-[var(--psd-heading)] uppercase tracking-wide leading-none">Others</div>
+                                                            <div className="text-[12px] font-extrabold text-[var(--psd-primary)] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.othersSubmitted}</div>
                                                         </div>
                                                     )}
                                                 </div>
@@ -1966,16 +1967,16 @@ export function HeadOverview() {
                                                 </div>
                                                 <div className="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-[#E4E4E7]/70 dark:border-[#3F3F46]/70">
                                                     <div className="text-center">
-                                                        <div className="text-[9px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide leading-none">Research</div>
+                                                        <div className="text-[9px] font-bold text-[var(--psd-heading)] uppercase tracking-wide leading-none">Research</div>
                                                         <div className="text-[12px] font-extrabold text-[#7c3aed] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.researchOngoing}</div>
                                                     </div>
                                                     <div className="text-center">
-                                                        <div className="text-[9px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide leading-none">Consultancy</div>
+                                                        <div className="text-[9px] font-bold text-[var(--psd-heading)] uppercase tracking-wide leading-none">Consultancy</div>
                                                         <div className="text-[12px] font-extrabold text-[#7c3aed] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.consultancyOngoing}</div>
                                                     </div>
                                                     {(isPageLoading || chartTypeBreakdown.othersOngoing > 0) && (
                                                         <div className="text-center">
-                                                            <div className="text-[9px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-wide leading-none">Others</div>
+                                                            <div className="text-[9px] font-bold text-[var(--psd-heading)] uppercase tracking-wide leading-none">Others</div>
                                                             <div className="text-[12px] font-extrabold text-[#7c3aed] tabular-nums leading-none mt-1">{isPageLoading ? "Loading…" : chartTypeBreakdown.othersOngoing}</div>
                                                         </div>
                                                     )}
@@ -1987,9 +1988,9 @@ export function HeadOverview() {
                             </div>
 
                             {/* Funding Sources Pie */}
-                            <div className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl overflow-hidden">
-                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                                    <div className="text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] flex items-center gap-2">
+                            <div className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl overflow-hidden">
+                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[var(--psd-border)]">
+                                    <div className="text-[15px] font-bold text-[var(--psd-heading)] flex items-center gap-2">
                                         <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-violet-50 dark:bg-violet-950/20 text-[#7c3aed]">
                                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                                                 <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
@@ -2034,7 +2035,7 @@ export function HeadOverview() {
                                                     </PieChart>
                                                 </ResponsiveContainer>
                                                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                                                    <span className="text-[24px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] leading-none">
+                                                    <span className="text-[24px] font-extrabold text-[var(--psd-heading)] leading-none">
                                                         {pieChartFundingData.reduce((sum: number, d: any) => sum + d.value, 0)}
                                                     </span>
                                                     <span className="text-[11px] font-bold text-[#71717A] uppercase tracking-widest mt-0.5">Total</span>
@@ -2053,13 +2054,13 @@ export function HeadOverview() {
                                                             }
                                                             setKpiPage(1);
                                                         }}
-                                                        className="flex items-center justify-between py-2 border-b border-[#E4E4E7] dark:border-[#3F3F46] cursor-pointer hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] px-2 -mx-2 rounded transition-colors"
+                                                        className="flex items-center justify-between py-2 border-b border-[var(--psd-border)] cursor-pointer hover:bg-[var(--psd-primary-light)]/40 px-2 -mx-2 rounded transition-colors"
                                                     >
                                                         <div className="flex items-center gap-2 min-w-0">
                                                             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
-                                                            <span className="text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA] truncate" title={item.funding_agency}>{item.funding_agency}</span>
+                                                            <span className="text-[12px] font-semibold text-[var(--psd-body)] truncate" title={item.funding_agency}>{item.funding_agency}</span>
                                                         </div>
-                                                        <span className="text-[13px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] shrink-0 ml-2">{item.value}</span>
+                                                        <span className="text-[13px] font-extrabold text-[var(--psd-heading)] shrink-0 ml-2">{item.value}</span>
                                                     </div>
                                                 ))}
                                             </div>
@@ -2075,9 +2076,9 @@ export function HeadOverview() {
                         <SectionDivider title="Project Analytics & Distribution" />
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[14px] mb-6">
                             {/* Research vs Consultancy */}
-                            <div className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl overflow-hidden">
-                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                                    <div className="text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] flex items-center gap-2">
+                            <div className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl overflow-hidden">
+                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[var(--psd-border)]">
+                                    <div className="text-[15px] font-bold text-[var(--psd-heading)] flex items-center gap-2">
                                         <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-purple-50 dark:bg-purple-950/20 text-[#7c3aed]">
                                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                                                 <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
@@ -2117,18 +2118,18 @@ export function HeadOverview() {
                                                     </PieChart>
                                                 </ResponsiveContainer>
                                                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                                                    <span className="text-[24px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] leading-none">{stats.researchProjects + stats.consultancyProjects}</span>
+                                                    <span className="text-[24px] font-extrabold text-[var(--psd-heading)] leading-none">{stats.researchProjects + stats.consultancyProjects}</span>
                                                     <span className="text-[11px] font-bold text-[#71717A] uppercase tracking-widest mt-0.5">Total</span>
                                                 </div>
                                             </div>
                                         </div>
                                     )}
-                                    <div className="grid grid-cols-2 gap-2 pt-2 mt-3 border-t border-[#E4E4E7] dark:border-[#3F3F46]">
+                                    <div className="grid grid-cols-2 gap-2 pt-2 mt-3 border-t border-[var(--psd-border)]">
                                         <div
-                                            className="flex flex-col items-center justify-start border-r border-[#E4E4E7] dark:border-[#3F3F46] cursor-pointer hover:opacity-75 transition-opacity"
+                                            className="flex flex-col items-center justify-start border-r border-[var(--psd-border)] cursor-pointer hover:opacity-75 transition-opacity"
                                             onClick={() => { setKpiModal({ type: "projectType", title: "Projects: Research", projectType: "research" }); setKpiPage(1); }}
                                         >
-                                            <div className="text-[14px] font-extrabold text-[#2563eb] leading-tight">{stats.researchProjects}</div>
+                                            <div className="text-[14px] font-extrabold text-[var(--psd-primary)] leading-tight">{stats.researchProjects}</div>
                                             <div className="text-[9px] font-bold text-[#71717A] uppercase tracking-widest mb-1.5">Research</div>
                                             <div className="flex flex-col gap-1 w-full px-1">
                                                 {renderStatusBadge("ongoing", stats.researchOngoing, stats.researchProjects)}
@@ -2151,8 +2152,8 @@ export function HeadOverview() {
                             </div>
 
                             {/* Financial Trends */}
-                            <div className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl overflow-hidden flex flex-col">
-                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[#E4E4E7] dark:border-[#3F3F46] flex items-center justify-between">
+                            <div className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl overflow-hidden flex flex-col">
+                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[var(--psd-border)] flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-amber-50 dark:bg-amber-950/20 text-[#d97706]">
                                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -2160,15 +2161,15 @@ export function HeadOverview() {
                                             </svg>
                                         </div>
                                         <div>
-                                            <div className="text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight">Financial Trends</div>
-                                            <div className="text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA] leading-tight">Ongoing (sanction-approved) projects only</div>
+                                            <div className="text-[15px] font-bold text-[var(--psd-heading)] leading-tight">Financial Trends</div>
+                                            <div className="text-[11px] font-medium text-[var(--psd-body)] leading-tight">Ongoing (sanction-approved) projects only</div>
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <select
                                             value={financialProjectTypeFilter}
                                             onChange={(e) => setFinancialProjectTypeFilter(e.target.value)}
-                                            className="bg-[#FAFAF9] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-2 py-1 text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] outline-none focus:border-[#2563eb] cursor-pointer"
+                                            className="bg-[var(--psd-bg)] border border-[var(--psd-border)] rounded-lg px-2 py-1 text-[12px] font-semibold text-[var(--psd-heading)] outline-none focus:border-[var(--psd-primary)] cursor-pointer"
                                         >
                                             <option value="all">All Types</option>
                                             <option value="research">Research</option>
@@ -2179,7 +2180,7 @@ export function HeadOverview() {
                                         <select
                                             value={financialYearFilter}
                                             onChange={(e) => setFinancialYearFilter(e.target.value)}
-                                            className="bg-[#FAFAF9] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-2 py-1 text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] outline-none focus:border-[#2563eb] cursor-pointer"
+                                            className="bg-[var(--psd-bg)] border border-[var(--psd-border)] rounded-lg px-2 py-1 text-[12px] font-semibold text-[var(--psd-heading)] outline-none focus:border-[var(--psd-primary)] cursor-pointer"
                                         >
                                             <option value="all">All Years</option>
                                             {financialAvailableYears.map(y => (
@@ -2191,21 +2192,21 @@ export function HeadOverview() {
                                 <div className="p-[18px] px-[22px] flex-1 flex flex-col">
                                     <div className="flex gap-2.5 mb-3">
                                         <div
-                                            className="flex-1 bg-[#FAFAF9] dark:bg-[#18181B] rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-sm border border-black/5 dark:border-white/5 cursor-pointer hover:scale-[1.02] transition-transform"
+                                            className="flex-1 bg-[var(--psd-bg)] rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-sm border border-black/5 dark:border-white/5 cursor-pointer hover:scale-[1.02] transition-transform"
                                             onClick={() => openKpiModalWithTab("total", "Projects: Total Sanctioned", "ongoing")}
                                         >
-                                            <span className="text-[10.5px] font-bold text-[#71717A] dark:text-[#A1A1AA] uppercase tracking-widest">
+                                            <span className="text-[10.5px] font-bold text-[var(--psd-body)] uppercase tracking-widest">
                                                 Total Sanctioned
                                             </span>
-                                            <span className="text-[15px] font-extrabold tracking-[-0.02em] text-[#2563eb] tabular-nums">
+                                            <span className="text-[15px] font-extrabold tracking-[-0.02em] text-[var(--psd-primary)] tabular-nums">
                                                 {isPageLoading ? "—" : formatCurrency(fundAlloc)}
                                             </span>
                                         </div>
                                         <div
-                                            className="flex-1 bg-[#FAFAF9] dark:bg-[#18181B] rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-sm border border-black/5 dark:border-white/5 cursor-pointer hover:scale-[1.02] transition-transform"
+                                            className="flex-1 bg-[var(--psd-bg)] rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-sm border border-black/5 dark:border-white/5 cursor-pointer hover:scale-[1.02] transition-transform"
                                             onClick={() => openKpiModalWithTab("total", "Projects: Utilized", "ongoing")}
                                         >
-                                            <span className="text-[10.5px] font-bold text-[#71717A] dark:text-[#A1A1AA] uppercase tracking-widest">
+                                            <span className="text-[10.5px] font-bold text-[var(--psd-body)] uppercase tracking-widest">
                                                 Utilized
                                             </span>
                                             <span className="text-[15px] font-extrabold tracking-[-0.02em] text-[#059669] tabular-nums">
@@ -2282,31 +2283,31 @@ export function HeadOverview() {
                                         </ResponsiveContainer>
                                     </div>
 
-                                    <div className="border-t border-[#E4E4E7] dark:border-[#3F3F46] pt-2 mt-auto">
+                                    <div className="border-t border-[var(--psd-border)] pt-2 mt-auto">
                                         <div>
                                             <div
-                                                className="flex items-center justify-between py-1.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] last:border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 px-2 -mx-2 rounded transition-colors"
+                                                className="flex items-center justify-between py-1.5 border-b border-[var(--psd-border)] last:border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 px-2 -mx-2 rounded transition-colors"
                                                 onClick={() => openKpiModalWithTab("total", "Projects: Total Sanctioned", "ongoing")}
                                             >
-                                                <span className="text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">Total Sanctioned</span>
-                                                <span className="text-[13px] font-extrabold text-[#2563eb]">
+                                                <span className="text-[12px] font-semibold text-[var(--psd-body)]">Total Sanctioned</span>
+                                                <span className="text-[13px] font-extrabold text-[var(--psd-primary)]">
                                                     {isPageLoading ? "—" : formatCurrency(fundAlloc)}
                                                 </span>
                                             </div>
                                             <div
-                                                className="flex items-center justify-between py-1.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] last:border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 px-2 -mx-2 rounded transition-colors"
+                                                className="flex items-center justify-between py-1.5 border-b border-[var(--psd-border)] last:border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 px-2 -mx-2 rounded transition-colors"
                                                 onClick={() => openKpiModalWithTab("total", "Projects: Utilized", "ongoing")}
                                             >
-                                                <span className="text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">Utilized</span>
+                                                <span className="text-[12px] font-semibold text-[var(--psd-body)]">Utilized</span>
                                                 <span className="text-[13px] font-extrabold text-[#059669]">
                                                     {isPageLoading || fundUtilizedLoading ? "—" : formatCurrency(fundUtilized)}
                                                 </span>
                                             </div>
                                             <div
-                                                className="flex items-center justify-between py-1.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] last:border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 px-2 -mx-2 rounded transition-colors"
+                                                className="flex items-center justify-between py-1.5 border-b border-[var(--psd-border)] last:border-0 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 px-2 -mx-2 rounded transition-colors"
                                                 onClick={() => openKpiModalWithTab("total", "Projects: Remaining Balance", "ongoing")}
                                             >
-                                                <span className="text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">Remaining Balance</span>
+                                                <span className="text-[12px] font-semibold text-[var(--psd-body)]">Remaining Balance</span>
                                                 <span className="text-[13px] font-extrabold text-[#0ea5e9]">
                                                     {isPageLoading || fundUtilizedLoading ? "—" : formatCurrency(fundRemaining)}
                                                 </span>
@@ -2362,9 +2363,9 @@ export function HeadOverview() {
                                 const pageSlice = filtered.slice((safePage - 1) * PROJECT_TABLE_PAGE_SIZE, safePage * PROJECT_TABLE_PAGE_SIZE);
 
                                 return (
-                                    <div className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl overflow-hidden">
-                                        <div className="p-[18px] px-[22px] pb-[14px] border-b border-[#E4E4E7] dark:border-[#3F3F46] flex items-center justify-between flex-wrap gap-3">
-                                            <div className="text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] flex items-center gap-2">
+                                    <div className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl overflow-hidden">
+                                        <div className="p-[18px] px-[22px] pb-[14px] border-b border-[var(--psd-border)] flex items-center justify-between flex-wrap gap-3">
+                                            <div className="text-[15px] font-bold text-[var(--psd-heading)] flex items-center gap-2">
                                                 <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-emerald-50 dark:bg-emerald-950/20 text-[#059669]">
                                                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                                                         <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" />
@@ -2376,7 +2377,7 @@ export function HeadOverview() {
                                             <select
                                                 value={projectTableFilter}
                                                 onChange={(e) => { setProjectTableFilter(e.target.value); setProjectTablePage(1); }}
-                                                className="text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-3 py-1.5 outline-none focus:border-[#2563eb] cursor-pointer transition-colors"
+                                                className="text-[12px] font-semibold text-[var(--psd-heading)] bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg px-3 py-1.5 outline-none focus:border-[var(--psd-primary)] cursor-pointer transition-colors"
                                             >
                                                 {STATUS_FILTER_OPTIONS.map(opt => (
                                                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -2386,7 +2387,7 @@ export function HeadOverview() {
                                         <div className="overflow-x-auto">
                                             <table className="w-full border-collapse">
                                                 <thead>
-                                                    <tr className="border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#18181B]">
+                                                    <tr className="border-b border-[var(--psd-border)] bg-[var(--psd-bg)]">
                                                         {["#", "Project", "PI / Lead", "Status", "Amount"].map((h) => (
                                                             <th key={h} className="p-2.5 px-3.5 text-[10px] font-bold text-[#71717A] uppercase tracking-widest text-left whitespace-nowrap">{h}</th>
                                                         ))}
@@ -2404,18 +2405,18 @@ export function HeadOverview() {
                                                             return (
                                                                 <tr
                                                                     key={proj.name || idx}
-                                                                    className="border-b border-[#E4E4E7] dark:border-[#3F3F46] last:border-0 hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] transition-colors cursor-pointer"
+                                                                    className="border-b border-[var(--psd-border)] last:border-0 hover:bg-[var(--psd-primary-light)]/40 transition-colors cursor-pointer"
                                                                     onClick={() => {
                                                                         if (window.getSelection()?.toString()) return;
-                                                                        navigate(`/project-details-overview/${proj.name}`);
+                                                                        navigate(`/project-details-overview/${proj.name}`, { state: { readOnlyView: true } });
                                                                     }}
                                                                 >
                                                                     <td className="p-3 px-3.5 align-middle text-[11px] font-extrabold text-[#A1A1AA] font-mono">{String(globalIdx + 1).padStart(2, "0")}</td>
                                                                     <td className="p-3 px-3.5 align-middle max-w-[340px]">
-                                                                        <div className="text-[12px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight line-clamp-2">{proj.project_title || "Untitled"}</div>
+                                                                        <div className="text-[12px] font-bold text-[var(--psd-heading)] leading-tight line-clamp-2">{proj.project_title || "Untitled"}</div>
                                                                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                                             {proj.project_no && (
-                                                                                <span className="font-mono text-[9px] text-[#71717A] bg-[#FAFAF9] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] px-1.5 py-0.5 rounded inline-block">{proj.project_no}</span>
+                                                                                <span className="font-mono text-[9px] text-[#71717A] bg-[var(--psd-bg)] border border-[var(--psd-border)] px-1.5 py-0.5 rounded inline-block">{proj.project_no}</span>
                                                                             )}
                                                                             {proj.project_type && (
                                                                                 <span className="font-mono text-[9px] text-purple-700 bg-purple-50 dark:bg-purple-900/30 dark:text-purple-400 px-1.5 py-0.5 rounded inline-block">{proj.project_type}</span>
@@ -2428,8 +2429,8 @@ export function HeadOverview() {
                                                                         </div>
                                                                     </td>
                                                                     <td className="p-3 px-3.5 align-middle text-[11px] whitespace-nowrap">
-                                                                        <div className="font-bold text-[#3F3F46] dark:text-[#E4E4E7]">{piName}</div>
-                                                                        {proj.pi_webmail && <div className="text-[#71717A] dark:text-[#A1A1AA] mt-0.5">{proj.pi_webmail}</div>}
+                                                                        <div className="font-bold text-[var(--psd-heading)]">{piName}</div>
+                                                                        {proj.pi_webmail && <div className="text-[var(--psd-body)] mt-0.5">{proj.pi_webmail}</div>}
                                                                     </td>
                                                                     <td className="p-3 px-3.5 align-middle"><StatusBadge status={proj._status} /></td>
                                                                     <td className="p-3 px-3.5 align-middle font-extrabold text-[13px] text-[#059669] whitespace-nowrap">
@@ -2443,20 +2444,20 @@ export function HeadOverview() {
                                             </table>
                                         </div>
                                         {filtered.length > PROJECT_TABLE_PAGE_SIZE && (
-                                            <div className="flex items-center justify-between px-4 py-3 border-t border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#18181B]">
+                                            <div className="flex items-center justify-between px-4 py-3 border-t border-[var(--psd-border)] bg-[var(--psd-bg)]">
                                                 <span className="text-[11px] text-[#71717A] font-semibold">
                                                     Showing {(safePage - 1) * PROJECT_TABLE_PAGE_SIZE + 1}–{Math.min(safePage * PROJECT_TABLE_PAGE_SIZE, filtered.length)} of {filtered.length}
                                                 </span>
                                                 <div className="flex items-center gap-1">
-                                                    <button onClick={() => setProjectTablePage((p) => Math.max(1, p - 1))} disabled={safePage === 1} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[#E4E4E7] dark:border-[#3F3F46] disabled:opacity-40 hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46] transition-colors">‹ Prev</button>
+                                                    <button onClick={() => setProjectTablePage((p) => Math.max(1, p - 1))} disabled={safePage === 1} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[var(--psd-border)] disabled:opacity-40 hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46] transition-colors">‹ Prev</button>
                                                     {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
                                                         const start = Math.max(1, Math.min(safePage - 2, totalPages - 4));
                                                         const page = start + i;
                                                         return (
-                                                            <button key={page} onClick={() => setProjectTablePage(page)} className={`w-7 h-7 rounded-lg text-[11px] font-bold transition-colors ${page === safePage ? "bg-[#2563eb] text-white" : "border border-[#E4E4E7] dark:border-[#3F3F46] text-[#71717A] hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46]"}`}>{page}</button>
+                                                            <button key={page} onClick={() => setProjectTablePage(page)} className={`w-7 h-7 rounded-lg text-[11px] font-bold transition-colors ${page === safePage ? "bg-[var(--psd-primary)] text-white" : "border border-[var(--psd-border)] text-[#71717A] hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46]"}`}>{page}</button>
                                                         );
                                                     })}
-                                                    <button onClick={() => setProjectTablePage((p) => Math.min(totalPages, p + 1))} disabled={safePage === totalPages} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[#E4E4E7] dark:border-[#3F3F46] disabled:opacity-40 hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46] transition-colors">Next ›</button>
+                                                    <button onClick={() => setProjectTablePage((p) => Math.min(totalPages, p + 1))} disabled={safePage === totalPages} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[var(--psd-border)] disabled:opacity-40 hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46] transition-colors">Next ›</button>
                                                 </div>
                                             </div>
                                         )}
@@ -2465,9 +2466,9 @@ export function HeadOverview() {
                             })()}
 
                             {/* Financial Breakdown Panel */}
-                            <div className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl overflow-hidden">
-                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                                    <div className="text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] flex items-center gap-2">
+                            <div className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl overflow-hidden">
+                                <div className="p-[18px] px-[22px] pb-[14px] border-b border-[var(--psd-border)]">
+                                    <div className="text-[15px] font-bold text-[var(--psd-heading)] flex items-center gap-2">
                                         <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-amber-50 dark:bg-amber-950/20 text-[#d97706]">
                                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                                                 <rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" />
@@ -2478,25 +2479,25 @@ export function HeadOverview() {
                                 </div>
                                 <div className="p-[18px] px-[22px] space-y-3">
                                     <div className="flex gap-2">
-                                        <div className="flex-1 bg-[#FAFAF9] dark:bg-[#18181B] rounded-lg p-2.5 text-center">
-                                            <div className="text-[18px] font-extrabold tracking-[-0.03em] text-[#2563eb]">{isPageLoading ? "—" : formatCurrency(headlineAllocation)}</div>
+                                        <div className="flex-1 bg-[var(--psd-bg)] rounded-lg p-2.5 text-center">
+                                            <div className="text-[18px] font-extrabold tracking-[-0.03em] text-[var(--psd-primary)]">{isPageLoading ? "—" : formatCurrency(headlineAllocation)}</div>
                                             <div className="text-[9px] font-bold text-[#71717A] uppercase tracking-widest mt-0.5">Total Sanctioned</div>
                                         </div>
-                                        <div className="flex-1 bg-[#FAFAF9] dark:bg-[#18181B] rounded-lg p-2.5 text-center">
+                                        <div className="flex-1 bg-[var(--psd-bg)] rounded-lg p-2.5 text-center">
                                             <div className="text-[18px] font-extrabold tracking-[-0.03em] text-[#059669]">{isPageLoading ? "—" : String(stats.ongoing)}</div>
                                             <div className="text-[9px] font-bold text-[#71717A] uppercase tracking-widest mt-0.5">Ongoing</div>
                                         </div>
                                     </div>
                                     <div className="space-y-0 pt-1">
                                         {[
-                                            { label: "Research Projects", value: `${stats.researchProjects} projects`, color: "text-[#2563eb]" },
+                                            { label: "Research Projects", value: `${stats.researchProjects} projects`, color: "text-[var(--psd-primary)]" },
                                             { label: "Consultancy Projects", value: `${stats.consultancyProjects} projects`, color: "text-[#7c3aed]" },
                                             { label: "Other Projects", value: `${stats.othersProjects} projects`, color: "text-[#059669]" },
                                             { label: "Intl. Collaborations", value: `${stats.intlCount} projects`, color: "text-[#0284c7]" },
-                                            { label: "Total PIs", value: `${piData.length} investigators`, color: "text-[#3F3F46] dark:text-[#E4E4E7]" },
+                                            { label: "Total PIs", value: `${piData.length} investigators`, color: "text-[var(--psd-heading)]" },
                                         ].map((row, i) => (
-                                            <div key={i} className="flex items-center justify-between py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] last:border-0">
-                                                <span className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">{row.label}</span>
+                                            <div key={i} className="flex items-center justify-between py-2.5 border-b border-[var(--psd-border)] last:border-0">
+                                                <span className="text-[11px] text-[var(--psd-body)]">{row.label}</span>
                                                 <span className={`text-[12px] font-extrabold ${row.color}`}>{isPageLoading ? "—" : row.value}</span>
                                             </div>
                                         ))}
@@ -2510,52 +2511,52 @@ export function HeadOverview() {
                 {/* ── Conditionally render PI Workload ── */}
                 {viewMode === "PI" && (
                     <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 mb-8">
-                        <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden mb-6">
-                            <div className="px-6 py-5 border-b border-[#E4E4E7] dark:border-[#3F3F46] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="psd-card !rounded-xl overflow-hidden mb-3">
+                            <div className="px-4 py-2.5 border-b border-x-[3px] border-b-[var(--psd-border)] border-x-[var(--psd-accent)] bg-[var(--psd-bg)] flex flex-col md:flex-row md:items-center justify-between gap-3">
                                 <div>
-                                    <h2 className="text-[16px] font-extrabold tracking-tight text-[#3F3F46] dark:text-[#E4E4E7]">Investigator Workloads</h2>
+                                    <h2 className="text-[13px] font-bold tracking-wide uppercase text-[var(--psd-heading)]">Investigator Workloads</h2>
                                     {piFundingFilter !== "all" && (
-                                        <p className="text-[11px] text-[#71717A] dark:text-[#A1A1AA] mt-0.5">
-                                            Filtered by: <span className="font-semibold text-[#3F3F46] dark:text-[#E4E4E7]">{piFundingFilter}</span>
+                                        <p className="text-[11px] text-[var(--psd-body)] mt-0.5">
+                                            Filtered by: <span className="font-semibold text-[var(--psd-heading)]">{piFundingFilter}</span>
                                         </p>
                                     )}
                                 </div>
                                 <div className="flex items-center gap-3">
                                     <div className="relative hidden">
-                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A] dark:text-[#A1A1AA]" size={16} />
+                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--psd-body)]" size={16} />
                                         <input
                                             type="text"
                                             placeholder="Search PIs..."
                                             value={piSearch}
                                             onChange={(e) => { setPiSearch(e.target.value); setPiPage(1); }}
-                                            className="pl-9 pr-4 py-2 bg-[#FAFAF9] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-xl text-[13px] text-[#3F3F46] dark:text-[#E4E4E7] outline-none w-56 transition-all focus:border-[#2563eb]"
+                                            className="pl-9 pr-4 py-2 bg-[var(--psd-bg)] border border-[var(--psd-border)] rounded-xl text-[13px] text-[var(--psd-heading)] outline-none w-56 transition-all focus:border-[var(--psd-primary)]"
                                         />
                                     </div>
                                     <div className="relative">
                                         <button
                                             onClick={() => setShowFundingFilterDropdown((v) => !v)}
-                                            className={`inline-flex items-center gap-2 px-4 py-2 text-[13px] border rounded-xl font-bold transition-all shadow-sm ${piFundingFilter !== "all" ? "border-[#2563eb] bg-blue-50 dark:bg-blue-950/30 text-[#2563eb]" : "border-[#E4E4E7] dark:border-[#3F3F46] hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] text-[#71717A] dark:text-[#A1A1AA]"}`}
+                                            className={`inline-flex items-center gap-2 px-4 py-2 text-[13px] border rounded-xl font-bold transition-all shadow-sm ${piFundingFilter !== "all" ? "border-[var(--psd-primary)] bg-blue-50 dark:bg-blue-950/30 text-[var(--psd-primary)]" : "border-[var(--psd-border)] hover:bg-[var(--psd-primary-light)]/40 text-[var(--psd-body)]"}`}
                                         >
                                             <Filter size={16} />
                                             Filter
                                             {piFundingFilter !== "all" && (
-                                                <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#2563eb] text-white text-[9px] font-extrabold leading-none ml-0.5 cursor-pointer hover:bg-red-500 transition-colors"
+                                                <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[var(--psd-primary)] text-white text-[9px] font-extrabold leading-none ml-0.5 cursor-pointer hover:bg-red-500 transition-colors"
                                                     onClick={(e) => { e.stopPropagation(); setPiFundingFilter("all"); setShowFundingFilterDropdown(false); }} title="Clear filter">×</span>
                                             )}
                                         </button>
                                         {showFundingFilterDropdown && (
                                             <>
                                                 <div className="fixed inset-0 z-[990]" onClick={() => setShowFundingFilterDropdown(false)} />
-                                                <div className="absolute right-0 top-[calc(100%+6px)] z-[999] bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-xl shadow-xl w-64 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-                                                    <div className="px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46] flex items-center justify-between">
-                                                        <span className="text-[11px] font-extrabold text-[#71717A] dark:text-[#A1A1AA] uppercase tracking-widest">Filter by Fund</span>
+                                                <div className="absolute right-0 top-[calc(100%+6px)] z-[999] bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl shadow-xl w-64 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+                                                    <div className="px-4 py-2.5 border-b border-[var(--psd-border)] flex items-center justify-between">
+                                                        <span className="text-[11px] font-extrabold text-[var(--psd-body)] uppercase tracking-widest">Filter by Fund</span>
                                                         {piFundingFilter !== "all" && (
-                                                            <button onClick={() => { setPiFundingFilter("all"); setShowFundingFilterDropdown(false); }} className="text-[10px] font-semibold text-[#2563eb] hover:underline">Clear</button>
+                                                            <button onClick={() => { setPiFundingFilter("all"); setShowFundingFilterDropdown(false); }} className="text-[10px] font-semibold text-[var(--psd-primary)] hover:underline">Clear</button>
                                                         )}
                                                     </div>
                                                     <button onClick={() => { setPiFundingFilter("all"); setShowFundingFilterDropdown(false); }} className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${piFundingFilter === "all" ? "bg-blue-50 dark:bg-blue-950/30" : "hover:bg-[#FAFAF9] dark:hover:bg-[#27272A]"}`}>
                                                         <span className="w-2.5 h-2.5 rounded-sm shrink-0 bg-[#71717A]" />
-                                                        <span className="flex-1 text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7]">All Funds</span>
+                                                        <span className="flex-1 text-[12px] font-semibold text-[var(--psd-heading)]">All Funds</span>
                                                         {piFundingFilter === "all" && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
                                                     </button>
                                                     <div className="max-h-56 overflow-y-auto">
@@ -2566,8 +2567,8 @@ export function HeadOverview() {
                                                                 <button key={agency.agency_name} onClick={() => { setPiFundingFilter(agency.agency_name); setShowFundingFilterDropdown(false); }}
                                                                     className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${isActive ? "bg-blue-50 dark:bg-blue-950/30" : "hover:bg-[#FAFAF9] dark:hover:bg-[#27272A]"}`}>
                                                                     <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: color }} />
-                                                                    <span className="flex-1 text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] truncate" title={agency.agency_name}>{agency.agency_name}</span>
-                                                                    <span className="text-[11px] font-extrabold text-[#71717A] dark:text-[#A1A1AA]">{agency.project_count}</span>
+                                                                    <span className="flex-1 text-[12px] font-semibold text-[var(--psd-heading)] truncate" title={agency.agency_name}>{agency.agency_name}</span>
+                                                                    <span className="text-[11px] font-extrabold text-[var(--psd-body)]">{agency.project_count}</span>
                                                                     {isActive && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
                                                                 </button>
                                                             );
@@ -2582,44 +2583,44 @@ export function HeadOverview() {
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left border-collapse">
                                     <thead>
-                                        <tr className="bg-[#FAFAF9] dark:bg-[#18181B] text-[#71717A] dark:text-[#A1A1AA] text-[11px] font-extrabold uppercase tracking-widest border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                                            <th className="px-6 py-4">Investigator Name</th>
-                                            <th className="px-6 py-4">Active Projects</th>
-                                            <th className="px-6 py-4 text-right">View Profile</th>
+                                        <tr className="bg-[#DCE6CD] dark:bg-[#34402B] text-[#33441F] dark:text-[#D5E2C2] text-[10.5px] font-bold uppercase tracking-widest border-b border-[#9DAE85]/50 dark:border-[#3F3F46]">
+                                            <th className="px-4 py-2">Investigator Name</th>
+                                            <th className="px-4 py-2">Active Projects</th>
+                                            <th className="px-4 py-2 text-right">View Profile</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-[#E4E4E7] dark:divide-[#3F3F46]">
+                                    <tbody className="divide-y divide-[var(--psd-border)]">
                                         {isPageLoading ? (
                                             <tr>
                                                 <td colSpan={3} className="px-6 py-16 text-center text-[#71717A] font-medium">
                                                     <div className="flex flex-col items-center justify-center gap-3">
-                                                        <div className="w-5 h-5 border-2 border-[#2563eb] border-t-transparent rounded-full animate-spin"></div>
+                                                        <div className="w-5 h-5 border-2 border-[var(--psd-primary)] border-t-transparent rounded-full animate-spin"></div>
                                                         <span>Loading data…</span>
                                                     </div>
                                                 </td>
                                             </tr>
                                         ) : paginatedPIs && paginatedPIs.length > 0 ? (
                                             paginatedPIs.map((pi: any, index: number) => (
-                                                <tr key={pi.user_email || index} className="hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] transition-colors group cursor-pointer" onClick={() => { setExpandedPI(pi.user_email); setPiModalPage(1); }}>
-                                                    <td className="px-6 py-4">
-                                                        <div className="flex items-center gap-3.5">
-                                                            <div className="w-9 h-9 rounded-full bg-indigo-50 dark:bg-indigo-950/30 flex items-center justify-center text-[#4f46e5] font-bold text-[14px] border border-indigo-100 dark:border-indigo-800 shrink-0">
+                                                <tr key={pi.user_email || index} className="even:bg-[var(--psd-bg)]/60 hover:bg-[var(--psd-primary-light)]/50 transition-colors group cursor-pointer" onClick={() => { setExpandedPI(pi.user_email); setPiModalPage(1); }}>
+                                                    <td className="px-4 py-2">
+                                                        <div className="flex items-center gap-3">
+                                                            <div className="w-8 h-8 rounded-full bg-[var(--psd-primary-light)] flex items-center justify-center text-[var(--psd-primary)] font-bold text-[13px] border border-indigo-100 dark:border-indigo-800 shrink-0">
                                                                 {pi.user_name ? pi.user_name.charAt(0).toUpperCase() : "U"}
                                                             </div>
                                                             <div>
-                                                                <p className="text-[14px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight group-hover:text-[#4f46e5] transition-colors">{pi.user_name || "Unknown PI"}</p>
-                                                                <p className="text-[11px] text-[#71717A] dark:text-[#A1A1AA] mt-0.5">{pi.user_email}</p>
+                                                                <p className="text-[13px] font-bold text-[var(--psd-heading)] leading-tight group-hover:text-[var(--psd-primary)] transition-colors">{pi.user_name || "Unknown PI"}</p>
+                                                                <p className="text-[10.5px] text-[var(--psd-muted)]">{pi.user_email}</p>
                                                             </div>
                                                         </div>
                                                     </td>
-                                                    <td className="px-6 py-4">
-                                                        <div className="flex items-center gap-1.5 inline-flex bg-[#FAFAF9] dark:bg-[#18181B] px-3 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm">
+                                                    <td className="px-4 py-2">
+                                                        <div className="flex items-center gap-1.5 inline-flex bg-[var(--psd-bg)] px-3 py-1.5 rounded-lg border border-[var(--psd-border)] shadow-sm">
                                                             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                                            <span className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7]">{pi.project_count}</span>
+                                                            <span className="text-[12px] font-extrabold text-[var(--psd-heading)]">{pi.project_count}</span>
                                                         </div>
                                                     </td>
-                                                    <td className="px-6 py-4 text-right">
-                                                        <button onClick={(e) => { e.stopPropagation(); setExpandedPI(pi.user_email); setPiModalPage(1); }} className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#A1A1AA] hover:text-[#4f46e5] hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-all border border-transparent shadow-sm">
+                                                    <td className="px-4 py-2 text-right">
+                                                        <button onClick={(e) => { e.stopPropagation(); setExpandedPI(pi.user_email); setPiModalPage(1); }} className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[#A1A1AA] hover:text-[var(--psd-primary)] hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-all border border-transparent shadow-sm">
                                                             <ArrowRight size={16} className="group-hover:translate-x-0.5 transition-transform" />
                                                         </button>
                                                     </td>
@@ -2636,14 +2637,14 @@ export function HeadOverview() {
                                 </table>
                             </div>
                             {filteredPIs.length > PAGE_SIZE && (
-                                <div className="flex items-center justify-between px-6 py-4 border-t border-[#E4E4E7] dark:border-[#3F3F46]">
-                                    <span className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
+                                <div className="flex items-center justify-between px-4 py-2 border-t border-[var(--psd-border)] bg-[var(--psd-bg)]">
+                                    <span className="text-[12px] text-[var(--psd-body)]">
                                         Showing {(piPage - 1) * PAGE_SIZE + 1} to {Math.min(piPage * PAGE_SIZE, filteredPIs.length)} of {filteredPIs.length} entries
                                     </span>
                                     <div className="flex items-center gap-1.5">
-                                        <button disabled={piPage === 1} onClick={() => setPiPage((p) => p - 1)} className="w-8 h-8 flex items-center justify-center rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] text-[#71717A] dark:text-[#A1A1AA] hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] disabled:opacity-50 transition-colors"><ChevronLeft size={16} /></button>
-                                        <span className="text-[12px] font-semibold px-2 text-[#3F3F46] dark:text-[#E4E4E7]">Page {piPage} of {piTotalPages}</span>
-                                        <button disabled={piPage === piTotalPages} onClick={() => setPiPage((p) => p + 1)} className="w-8 h-8 flex items-center justify-center rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] text-[#71717A] dark:text-[#A1A1AA] hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] disabled:opacity-50 transition-colors"><ChevronRight size={16} /></button>
+                                        <button disabled={piPage === 1} onClick={() => setPiPage((p) => p - 1)} className="w-8 h-8 flex items-center justify-center rounded-lg border border-[var(--psd-border)] text-[var(--psd-body)] hover:bg-[var(--psd-primary-light)]/40 disabled:opacity-50 transition-colors"><ChevronLeft size={16} /></button>
+                                        <span className="text-[12px] font-semibold px-2 text-[var(--psd-heading)]">Page {piPage} of {piTotalPages}</span>
+                                        <button disabled={piPage === piTotalPages} onClick={() => setPiPage((p) => p + 1)} className="w-8 h-8 flex items-center justify-center rounded-lg border border-[var(--psd-border)] text-[var(--psd-body)] hover:bg-[var(--psd-primary-light)]/40 disabled:opacity-50 transition-colors"><ChevronRight size={16} /></button>
                                     </div>
                                 </div>
                             )}
@@ -2652,9 +2653,9 @@ export function HeadOverview() {
                 )}
 
                 {/* ── Footer ── */}
-                <footer className="flex items-center justify-between pt-5 border-t border-[#E4E4E7] dark:border-[#3F3F46] text-[#71717A] dark:text-[#A1A1AA] text-[10px] font-semibold tracking-widest uppercase">
+                <footer className="flex items-center justify-between pt-5 border-t border-[var(--psd-border)] text-[var(--psd-body)] text-[10px] font-semibold tracking-widest uppercase">
                     <span>© 2026 R&D Operations · IIT Guwahati · Internal Use Only</span>
-                    <a href="mailto:ernd@iitg.ac.in" className="text-[#D97757] hover:underline normal-case font-semibold text-[11px] tracking-normal">ernd@iitg.ac.in</a>
+                    <a href="mailto:ernd@iitg.ac.in" className="text-[var(--psd-primary)] hover:underline normal-case font-semibold text-[11px] tracking-normal">ernd@iitg.ac.in</a>
                 </footer>
             </div>
 
@@ -2664,17 +2665,16 @@ export function HeadOverview() {
             {expandedPI && selectedPIDetails && (
                 <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 sm:p-6 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
                     <div className="absolute inset-0" onClick={() => setExpandedPI(null)} />
-                    <div className="relative bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-2xl shadow-2xl w-full max-w-[1200px] max-h-[90vh] flex flex-col animate-in slide-in-from-bottom-4 duration-300">
+                    <div className="relative bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-xl shadow-2xl w-full max-w-[1200px] max-h-[90vh] flex flex-col animate-in slide-in-from-bottom-4 duration-300">
                         {/* Header */}
-                        <div className="px-5 pt-5 pb-3 border-b border-[#E4E4E7] dark:border-[#3F3F46] flex items-start justify-between relative bg-white dark:bg-[#18181B] rounded-t-2xl z-10 overflow-hidden">
-                            <div className="absolute top-0 left-0 w-full h-14 bg-gradient-to-r from-indigo-500/10 to-blue-500/10 dark:from-indigo-500/20 dark:to-blue-500/20 z-0" />
-                            <div className="flex items-center gap-4 relative z-10 pt-4">
-                                <div className="w-14 h-14 rounded-full bg-white dark:bg-[#27272A] flex items-center justify-center text-[#4f46e5] font-extrabold text-[20px] border border-indigo-100 dark:border-indigo-800 shadow-md ring-4 ring-white dark:ring-[#18181B]">
+                        <div className="m-2 px-3.5 py-2.5 rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] flex items-start justify-between relative z-10">
+                            <div className="flex items-center gap-3 relative z-10">
+                                <div className="w-11 h-11 rounded-full bg-[var(--psd-primary-light)] flex items-center justify-center text-[var(--psd-primary)] font-bold text-[17px] border border-indigo-100 dark:border-indigo-800 shadow-md ring-4 ring-white dark:ring-[#18181B]">
                                     {selectedPIDetails.user_name ? selectedPIDetails.user_name.charAt(0).toUpperCase() : "U"}
                                 </div>
                                 <div>
-                                    <h2 className="text-[18px] font-extrabold tracking-tight text-[#3F3F46] dark:text-[#E4E4E7] leading-tight">{selectedPIDetails.user_name}</h2>
-                                    <p className="text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA] flex items-center gap-1.5 mt-0.5">
+                                    <h2 className="text-[16px] font-bold tracking-tight text-[var(--psd-heading)] leading-tight">{selectedPIDetails.user_name}</h2>
+                                    <p className="text-[12px] font-medium text-[var(--psd-body)] flex items-center gap-1.5 mt-0.5">
                                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>
                                         {selectedPIDetails.user_email}
                                     </p>
@@ -2686,19 +2686,19 @@ export function HeadOverview() {
                         </div>
 
                         {/* Body */}
-                        <div className="p-5 bg-slate-50/50 dark:bg-slate-900/20 overflow-y-auto flex-1 min-h-0">
+                        <div className="px-4 pb-4 pt-2 overflow-y-auto flex-1 min-h-0">
                             {/* Stats row */}
                             <PIStatCardsHead piDetails={selectedPIDetails} projects={selectedPIProjects} />
 
                             {/* Department Affiliations */}
                             <div>
-                                <h3 className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] mb-3 uppercase tracking-widest flex items-center gap-2">
+                                <h3 className="text-[12px] font-extrabold text-[var(--psd-heading)] mb-3 uppercase tracking-widest flex items-center gap-2">
                                     <Building2 className="w-3.5 h-3.5 text-[#A1A1AA]" />
                                     Department Affiliations
                                 </h3>
                                 <div className="flex flex-col gap-2">
                                     {(selectedPIDetails?.departments || [resolvedDeptName]).map((dept: string, i: number) => (
-                                        <div key={`${dept}-${i}`} className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg p-3 flex items-center justify-between text-[13px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] shadow-sm">
+                                        <div key={`${dept}-${i}`} className="bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg p-3 flex items-center justify-between text-[13px] font-bold text-[var(--psd-heading)] shadow-sm">
                                             {getDeptName(dept) !== "—" ? getDeptName(dept) : dept}
                                         </div>
                                     ))}
@@ -2713,7 +2713,7 @@ export function HeadOverview() {
                                 );
                                 return (
                                     <div className="mt-5">
-                                        <h3 className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] mb-3 uppercase tracking-widest flex items-center gap-2">
+                                        <h3 className="text-[12px] font-extrabold text-[var(--psd-heading)] mb-3 uppercase tracking-widest flex items-center gap-2">
                                             <svg className="w-3.5 h-3.5 text-[#A1A1AA]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                                                 <rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
                                             </svg>
@@ -2731,33 +2731,33 @@ export function HeadOverview() {
                                                 const progressColor = isCompleted ? "#A1A1AA" : progressPct >= 80 ? "#EF4444" : progressPct >= 60 ? "#FB923C" : progressPct >= 40 ? "#FACC15" : "#22C55E";
 
                                                 return (
-                                                    <div key={proj.name} className="bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-xl p-4 shadow-sm">
+                                                    <div key={proj.name} className="psd-card !rounded-xl border-l-[3px] !border-l-[var(--psd-primary)] p-3">
                                                         <div className="flex items-start justify-between gap-3 mb-3">
                                                             <div className="flex-1 min-w-0">
-                                                                <div className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] leading-snug line-clamp-2">{proj.project_title || proj.name}</div>
-                                                                {proj.project_no && <div className="text-[10px] font-mono font-semibold text-[#71717A] dark:text-[#A1A1AA] mt-0.5">{proj.project_no}</div>}
+                                                                <div className="text-[12px] font-extrabold text-[var(--psd-heading)] leading-snug line-clamp-2">{proj.project_title || proj.name}</div>
+                                                                {proj.project_no && <div className="text-[10px] font-mono font-semibold text-[var(--psd-body)] mt-0.5">{proj.project_no}</div>}
                                                             </div>
                                                             <div className="flex flex-col items-end gap-2 shrink-0">
                                                                 <ProjectFundStatusBadge projectName={proj.name} />
-                                                                <button onClick={() => navigate(`/project-details-overview/${proj.name}`, { state: { returnTo: location.pathname + location.search, expandedPI, piModalPage } })}
-                                                                    className="text-[10px] font-semibold text-[#D97757] hover:text-[#c26245] flex items-center gap-1 group transition-colors">
+                                                                <button onClick={() => navigate(`/project-details-overview/${proj.name}`, { state: { readOnlyView: true, returnTo: location.pathname + location.search, expandedPI, piModalPage } })}
+                                                                    className="text-[10px] font-semibold text-[var(--psd-primary)] hover:text-[#c26245] flex items-center gap-1 group transition-colors">
                                                                     View Project
                                                                     <svg className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                                                                 </button>
                                                             </div>
                                                         </div>
                                                         <div className="grid grid-cols-2 gap-2 mb-3">
-                                                            <div className="bg-slate-50 dark:bg-slate-900/30 rounded-lg p-2.5 text-center flex flex-col justify-center">
+                                                            <div className="bg-[var(--psd-bg)] rounded-lg p-2 text-center flex flex-col justify-center">
                                                                 <div className="text-[10px] font-bold text-[#A1A1AA] uppercase tracking-widest mb-1">Sanction Amount</div>
                                                                 <ProjectSanctionAmountLive
                                                                     proj={proj}
-                                                                    className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight"
-                                                                    emptyClassName="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight"
+                                                                    className="text-[12px] font-extrabold text-[var(--psd-heading)] leading-tight"
+                                                                    emptyClassName="text-[12px] font-extrabold text-[var(--psd-heading)] leading-tight"
                                                                 />
                                                             </div>
-                                                            <div className="bg-slate-50 dark:bg-slate-900/30 rounded-lg p-2.5 text-center flex flex-col justify-center">
+                                                            <div className="bg-[var(--psd-bg)] rounded-lg p-2 text-center flex flex-col justify-center">
                                                                 <div className="text-[10px] font-bold text-[#A1A1AA] uppercase tracking-widest mb-1">Funding Agency</div>
-                                                                <div className="text-[11px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight line-clamp-2" title={getProjectAgency(proj)}>
+                                                                <div className="text-[11px] font-extrabold text-[var(--psd-heading)] leading-tight line-clamp-2" title={getProjectAgency(proj)}>
                                                                     {getProjectAgency(proj)}
                                                                 </div>
                                                             </div>
@@ -2787,13 +2787,13 @@ export function HeadOverview() {
                             const piProjectTotalPages = Math.ceil(selectedPIProjects.length / PI_PROJECTS_PAGE_SIZE);
                             if (piProjectTotalPages <= 1) return null;
                             return (
-                                <div className="p-4 border-t border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#18181B] rounded-b-2xl shrink-0 flex items-center justify-between">
-                                    <button disabled={piModalPage === 1} onClick={() => setPiModalPage((p) => Math.max(1, p - 1))} className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] text-[#71717A] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46] disabled:opacity-40 transition-all">
+                                <div className="p-4 border-t border-[var(--psd-border)] bg-[var(--psd-surface)] rounded-b-2xl shrink-0 flex items-center justify-between">
+                                    <button disabled={piModalPage === 1} onClick={() => setPiModalPage((p) => Math.max(1, p - 1))} className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold rounded-lg border border-[var(--psd-border)] text-[#71717A] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46] disabled:opacity-40 transition-all">
                                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
                                         Prev
                                     </button>
                                     <span className="text-[11px] font-semibold text-[#A1A1AA]">Page {piModalPage} of {piProjectTotalPages}</span>
-                                    <button disabled={piModalPage === piProjectTotalPages} onClick={() => setPiModalPage((p) => Math.min(piProjectTotalPages, p + 1))} className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] text-[#3F3F46] dark:text-[#E4E4E7] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46] disabled:opacity-40 transition-all">
+                                    <button disabled={piModalPage === piProjectTotalPages} onClick={() => setPiModalPage((p) => Math.min(piProjectTotalPages, p + 1))} className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold rounded-lg border border-[var(--psd-border)] text-[var(--psd-heading)] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46] disabled:opacity-40 transition-all">
                                         Next
                                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" /></svg>
                                     </button>
@@ -2809,11 +2809,11 @@ export function HeadOverview() {
             {/* ═══════════════════════════════════════════════════════════════ */}
             {kpiModal && (
                 <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4" style={{ backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", backgroundColor: "rgba(0,0,0,0.45)" }} onClick={closeKpiModal}>
-                    <div className="bg-white dark:bg-[#27272A] rounded-2xl shadow-2xl border border-[#E4E4E7] dark:border-[#3F3F46] w-[95vw] max-w-[1100px] max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E4E4E7] dark:border-[#3F3F46] shrink-0">
+                    <div className="bg-[var(--psd-surface)] rounded-xl shadow-2xl border border-[var(--psd-border)] w-[95vw] max-w-[1100px] max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--psd-border)] shrink-0">
                             <div>
                                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#71717A] mb-0.5">Projects</p>
-                                <h2 className="text-[16px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] tracking-tight">{kpiModal.title}</h2>
+                                <h2 className="text-[16px] font-extrabold text-[var(--psd-heading)] tracking-tight">{kpiModal.title}</h2>
                             </div>
                             <div className="flex items-center gap-2 sm:gap-3">
                                 <span className="text-[11px] font-semibold text-[#71717A] bg-[#F4F4F5] dark:bg-[#3F3F46] px-2.5 py-1 rounded-full">{kpiModalRows.length} record{kpiModalRows.length !== 1 ? "s" : ""}</span>
@@ -2905,7 +2905,7 @@ export function HeadOverview() {
 
                         {/* Tabs for total/allocation */}
                         {(kpiModal.type === "total" || kpiModal.type === "allocation") && (
-                            <div className="flex items-center gap-1 px-6 pt-3 pb-0 shrink-0 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
+                            <div className="flex items-center gap-1 px-6 pt-3 pb-0 shrink-0 border-b border-[var(--psd-border)]">
                                 {[
                                     { key: "ongoing", label: "Ongoing", count: stats.ongoing, activeClass: "border-emerald-500 text-emerald-700 dark:text-emerald-400" },
                                     { key: "submitted", label: "Submitted", count: stats.submitted, activeClass: "border-amber-500 text-amber-700 dark:text-amber-400" },
@@ -2926,9 +2926,9 @@ export function HeadOverview() {
                         <div className="overflow-auto flex-1">
                             <table className="w-full text-left border-collapse">
                                 <thead>
-                                    <tr className="bg-[#FAFAF9] dark:bg-[#18181B] sticky top-0">
+                                    <tr className="bg-[#DCE6CD] dark:bg-[#34402B] sticky top-0 border-b border-[#9DAE85]/50">
                                         {["#", "Project", "PI", "Funding Agency", "Status", "Budget"].map((h) => (
-                                            <th key={h} className={`px-4 py-2.5 text-[10px] font-bold uppercase tracking-widest text-[#71717A]${h === "Budget" ? " text-right" : ""}`}>{h}</th>
+                                            <th key={h} className={`px-4 py-2 text-[10.5px] font-bold uppercase tracking-widest text-[#33441F] dark:text-[#D5E2C2]${h === "Budget" ? " text-right" : ""}`}>{h}</th>
                                         ))}
                                     </tr>
                                 </thead>
@@ -2939,15 +2939,15 @@ export function HeadOverview() {
                                         kpiPagedRows.map((proj: any, idx: number) => (
                                             <tr
                                                 key={proj.name || idx}
-                                                className="border-t border-[#F4F4F5] dark:border-[#3F3F46] hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] transition-colors cursor-pointer"
+                                                className="border-t border-[var(--psd-border)] even:bg-[var(--psd-bg)]/60 hover:bg-[var(--psd-primary-light)]/50 transition-colors cursor-pointer"
                                                 onClick={() => {
                                                     if (window.getSelection()?.toString()) return;
-                                                    navigate(`/project-details-overview/${proj.name}`);
+                                                    navigate(`/project-details-overview/${proj.name}`, { state: { readOnlyView: true } });
                                                 }}
                                             >
-                                                <td className="px-4 py-3 text-[10px] font-bold text-[#71717A] font-mono">{(kpiPage - 1) * KPI_PAGE_SIZE + idx + 1}</td>
-                                                <td className="px-4 py-3">
-                                                    <div className="text-[12px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] leading-tight line-clamp-1">{proj.project_title || proj.name || "—"}</div>
+                                                <td className="px-4 py-2 text-[10px] font-bold text-[var(--psd-muted)] font-mono">{(kpiPage - 1) * KPI_PAGE_SIZE + idx + 1}</td>
+                                                <td className="px-4 py-2">
+                                                    <div className="text-[12px] font-bold text-[var(--psd-heading)] leading-tight line-clamp-1">{proj.project_title || proj.name || "—"}</div>
                                                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                         {proj.project_no && (
                                                             <span className="font-mono text-[9px] text-[#71717A] bg-[#F4F4F5] dark:bg-[#3F3F46] px-1.5 py-0.5 rounded inline-block">{proj.project_no}</span>
@@ -2962,13 +2962,13 @@ export function HeadOverview() {
                                                         )}
                                                     </div>
                                                 </td>
-                                                <td className="px-4 py-3 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                                                    <div className="font-bold text-[#3F3F46] dark:text-[#E4E4E7]">
+                                                <td className="px-4 py-3 text-[11px] text-[var(--psd-body)]">
+                                                    <div className="font-bold text-[var(--psd-heading)]">
                                                         {proj.pi_webmail ? (piNameMap[proj.pi_webmail.toLowerCase().trim()] || proj.pi_webmail) : "—"}
                                                     </div>
                                                     {proj.pi_webmail && <div className="mt-0.5">{proj.pi_webmail}</div>}
                                                 </td>
-                                                <td className="px-4 py-3 text-[11px] text-[#71717A] dark:text-[#A1A1AA] max-w-[160px] truncate" title={getProjectAgency(proj)}>
+                                                <td className="px-4 py-3 text-[11px] text-[var(--psd-body)] max-w-[160px] truncate" title={getProjectAgency(proj)}>
                                                     {getProjectAgency(proj)}
                                                 </td>
                                                 <td className="px-4 py-3"><StatusBadge status={getDeptProjectStatus(proj)} /></td>
@@ -2983,14 +2983,14 @@ export function HeadOverview() {
                         </div>
 
                         {kpiTotalPages > 1 && (
-                            <div className="flex items-center justify-between px-6 py-3.5 border-t border-[#E4E4E7] dark:border-[#3F3F46] shrink-0">
+                            <div className="flex items-center justify-between px-6 py-3.5 border-t border-[var(--psd-border)] shrink-0">
                                 <span className="text-[11px] text-[#71717A]">Page {kpiPage} of {kpiTotalPages}</span>
                                 <div className="flex items-center gap-1.5">
                                     <button onClick={() => setKpiPage((p) => Math.max(1, p - 1))} disabled={kpiPage === 1} className="w-7 h-7 rounded-lg flex items-center justify-center text-[#71717A] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46] disabled:opacity-30 transition-colors"><ChevronLeft size={14} /></button>
                                     {Array.from({ length: Math.min(5, kpiTotalPages) }, (_, i) => {
                                         const start = Math.max(1, Math.min(kpiPage - 2, kpiTotalPages - 4));
                                         const page = start + i;
-                                        return <button key={page} onClick={() => setKpiPage(page)} className={`w-7 h-7 rounded-lg text-[11px] font-bold transition-colors ${page === kpiPage ? "bg-[#2563eb] text-white" : "text-[#71717A] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46]"}`}>{page}</button>;
+                                        return <button key={page} onClick={() => setKpiPage(page)} className={`w-7 h-7 rounded-lg text-[11px] font-bold transition-colors ${page === kpiPage ? "bg-[var(--psd-primary)] text-white" : "text-[#71717A] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46]"}`}>{page}</button>;
                                     })}
                                     <button onClick={() => setKpiPage((p) => Math.min(kpiTotalPages, p + 1))} disabled={kpiPage === kpiTotalPages} className="w-7 h-7 rounded-lg flex items-center justify-center text-[#71717A] hover:bg-[#F4F4F5] dark:hover:bg-[#3F3F46] disabled:opacity-30 transition-colors"><ChevronRight size={14} /></button>
                                 </div>

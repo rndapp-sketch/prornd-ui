@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useFrappeAuth } from 'frappe-react-sdk';
 import { useUserRoles } from './UserRole';
+import { isProjectStaffApplicant } from '@/hooks/useProjectStaffApplicant';
 import { safeStorage } from '@/lib/safeStorage';
 import { GlobalLoader } from '@/components/ui/global-loader';
 
@@ -51,12 +52,18 @@ type AllowedRole =
 interface AuthRouteWrapperProps {
   allowedRole: AllowedRole | AllowedRole[];
   blockedRole?: AllowedRole | AllowedRole[];
+  /**
+   * Deny users who act as project staff (the "project staff" role without Permanent
+   * Employee / Student / "staff, RnD"). Unlike blockedRole="project staff", a PI who
+   * also carries that role keeps access.
+   */
+  blockProjectStaff?: boolean;
   children: React.ReactNode;
 }
 
 const AUTH_STORAGE_KEY = 'prornd_last_user';
 
-const AuthRouteWrapper: React.FC<AuthRouteWrapperProps> = ({ allowedRole, blockedRole, children }) => {
+const AuthRouteWrapper: React.FC<AuthRouteWrapperProps> = ({ allowedRole, blockedRole, blockProjectStaff, children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { currentUser, isLoading: isAuthLoading } = useFrappeAuth();
@@ -171,6 +178,11 @@ const AuthRouteWrapper: React.FC<AuthRouteWrapperProps> = ({ allowedRole, blocke
       }
     }
 
+    if (blockProjectStaff && isProjectStaffApplicant(roles)) {
+      navigate('/dashboard');
+      return;
+    }
+
     // Exception for routes that are for all logged-in users.
     if (allowedRoles.includes('All_ProRnd_User')) {
       return; // Access granted
@@ -184,7 +196,7 @@ const AuthRouteWrapper: React.FC<AuthRouteWrapperProps> = ({ allowedRole, blocke
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthLoading, isRolesLoading, currentUser, roles, rolesError, allowedRole, lastKnownUser, retryCount]);
+  }, [isAuthLoading, isRolesLoading, currentUser, roles, rolesError, allowedRole, blockProjectStaff, lastKnownUser, retryCount]);
 
   // Show loading while authentication is being verified
   // If we have a last known user, assume we're still logged in during initial load
@@ -194,6 +206,11 @@ const AuthRouteWrapper: React.FC<AuthRouteWrapperProps> = ({ allowedRole, blocke
 
   // Don't render until we have confirmed auth
   if (!currentUser && !lastKnownUser) {
+    return null;
+  }
+
+  // Blocked: don't mount the page (and start its requests) while the redirect happens.
+  if (blockProjectStaff && isProjectStaffApplicant(roles)) {
     return null;
   }
 

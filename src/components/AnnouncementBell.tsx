@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { safeStorage } from "@/lib/safeStorage";
 import { cn } from "@/lib/utils";
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
+import { ANNOUNCEMENTS_SEEN_EVENT, markAnnouncementSeen } from "@/utils/announcementSeen";
 import { getPendingTaskRoute } from "@/utils/applicationRoutes";
 
 interface Announcement {
@@ -154,6 +155,13 @@ export function AnnouncementBell({ user }: { user: string }) {
     const [seen, setSeen] = React.useState<string[]>(() => readSeen(user));
     const [selected, setSelected] = React.useState<Announcement | null>(null);
 
+    // Keep in step when an announcement is read elsewhere (the dashboard Announcements panel)
+    React.useEffect(() => {
+        const refresh = () => setSeen(readSeen(user));
+        window.addEventListener(ANNOUNCEMENTS_SEEN_EVENT, refresh);
+        return () => window.removeEventListener(ANNOUNCEMENTS_SEEN_EVENT, refresh);
+    }, [user]);
+
     const unreadCount = announcements.filter((a) => !seen.includes(a.name)).length + putBackCount + paymentCount;
 
     // Opening the menu shows the list as fetched, marks the put backs and payment
@@ -252,11 +260,7 @@ export function AnnouncementBell({ user }: { user: string }) {
     const open = (announcement: Announcement) => {
         setMenuOpen(false);
         setSelected(announcement);
-        if (!seen.includes(announcement.name)) {
-            const next = [...seen, announcement.name];
-            setSeen(next);
-            safeStorage.setItem(`${SEEN_KEY}:${user}`, JSON.stringify(next));
-        }
+        if (!seen.includes(announcement.name)) setSeen(markAnnouncementSeen(user, announcement.name));
     };
 
     return (

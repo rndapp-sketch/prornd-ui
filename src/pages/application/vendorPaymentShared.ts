@@ -5,7 +5,12 @@ export const VENDOR_PAYMENT_DOCTYPE = "Vendor Payment";
 export const ITEMS_TABLE = "table_icoa";
 export const COMMITTEE_TABLE = "committee_members";
 export const APPROVAL_ATTACH = "upload_approval_for_the_procurement_upload_pdf";
+// Computed by the backend from the item amounts on every save; never typed.
+export const TOTAL_FIELD = "total_amt";
 export const MIN_COMMITTEE_MEMBERS = 3;
+// The committee section is shown (and required) only above this total — ₹2 lakh.
+export const COMMITTEE_THRESHOLD = 200000;
+const COMMITTEE_FIELDS = new Set(["committee_members_3_minimum_section", COMMITTEE_TABLE]);
 export const DRAFT_STATE = "Draft";
 /** State a Permanent Employee's submission lands in — staff commit the amount here before forwarding. */
 export const STAFF_COMMIT_STATE = "Pending Staff Approval";
@@ -18,8 +23,8 @@ const REQUIRED_FIELDS = new Set([
     "name_of_vendor", APPROVAL_ATTACH,
 ]);
 // Filled from the session user / the selected project, never typed.
-const AUTO_FILLED_FIELDS = new Set(["webmail_id", "department", "designation", "project_number"]);
-const REQUIRED_DECLARATIONS = new Set(["dec2", "dec3", "dec4"]);
+const AUTO_FILLED_FIELDS = new Set(["webmail_id", "department", "designation", "project_number", TOTAL_FIELD]);
+const REQUIRED_DECLARATIONS = new Set(["dec1", "dec2", "dec3", "dec4"]);
 
 /**
  * project_name / account_head are Data on the DocType (project_name holds the Project
@@ -42,11 +47,20 @@ export const shapeVendorPaymentFields = (apiFields: FormField[], opts: { lockPro
                 field.fieldtype = "Link";
                 field.options = "Budget Head";
             }
+            if (f.fieldname === TOTAL_FIELD) {
+                field.label = "Total Amount (₹)";
+            }
             if (f.fieldname === COMMITTEE_TABLE) {
                 field.label = `Committee Members (minimum ${MIN_COMMITTEE_MEMBERS})`;
             }
             return field;
         });
+
+export const needsCommittee = (total: number) => total > COMMITTEE_THRESHOLD;
+
+/** Drops the committee section and table while the total is within the threshold. */
+export const withCommitteeVisibility = (fields: FormField[], total: number): FormField[] =>
+    needsCommittee(total) ? fields : fields.filter((f) => !COMMITTEE_FIELDS.has(f.fieldname));
 
 export const parseAmount = (value: unknown): number => {
     const n = parseFloat(String(value ?? "").replace(/,/g, "").trim());

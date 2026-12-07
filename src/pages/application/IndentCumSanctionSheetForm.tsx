@@ -59,6 +59,7 @@ import { P11PrintModal as PrintModal } from "@/components/P11PrintModal";
 import { ActivityLog } from "@/components/ActivityLog";
 import { commonAPI } from "@/services/apiService";
 import { useIsOverheadProject } from '@/hooks/useIsOverheadProject';
+import { OVERHEAD_BUDGET_HEAD, isOverheadProjectNo } from '@/services/overheadLedger';
 import { ErrorModal } from "../../components/ErrorModal";
 import { parseFrappeError } from "../../utils/errorUtils";
 import { useProjectStaffApplicant } from "@/hooks/useProjectStaffApplicant";
@@ -2212,8 +2213,23 @@ const IndentCumSanctionSheetForm: React.FC = () => {
     icssSelectedProject ? `project-budget-heads-${icssSelectedProject}` : null,
   );
   const icssPiHeads = React.useMemo(
-    () => (icssSelectedProject ? toHeadOptions(piHeadsResult?.message) ?? [] : []),
-    [icssSelectedProject, piHeadsResult],
+    () => {
+      if (!icssSelectedProject) return [];
+      const selectedProject = icssPiProjects.find(
+        (project) => String(project.value) === String(icssSelectedProject),
+      );
+      const selectedProjectCode = [
+        icssSelectedProject,
+        selectedProject?.project_no,
+        selectedProject?.project_number,
+        selectedProject?.label,
+      ].find((value) => isOverheadProjectNo(String(value || "").trim()));
+      if (selectedProjectCode) {
+        return [{ value: OVERHEAD_BUDGET_HEAD, label: OVERHEAD_BUDGET_HEAD }];
+      }
+      return toHeadOptions(piHeadsResult?.message) ?? [];
+    },
+    [icssSelectedProject, icssPiProjects, piHeadsResult],
   );
 
   // Other-PI approval step: only the assigned PI charges one of their own projects.
@@ -6140,7 +6156,7 @@ const IndentCumSanctionSheetForm: React.FC = () => {
                   )}
                 </div>
               )}
-              {(formData.project_ref ||
+              {!staffMode && (formData.project_ref ||
                 formData.project_no ||
                 formData.project_code ||
                 projectRefParam ||

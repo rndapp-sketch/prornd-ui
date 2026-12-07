@@ -1273,11 +1273,11 @@ const QuickActions = ({
             icon: IndianRupeeIcon,
             items: ["Reimbursement"],
         },
-        // Vendor Payment is still under development: hidden from the PI side for now and
-        // shown only to staff, RnD (who also get it in the sidebar).
-        ...(isStaffRnDForCommit
-            ? [{ title: "Vendor Payment", icon: Receipt, items: ["Vendor Payment"] }]
-            : []),
+        {
+            title: "Vendor Payment",
+            icon: Receipt,
+            items: ["Vendor Payment"],
+        },
         {
             title: "Advance",
             icon: CreditCard,
@@ -2221,7 +2221,14 @@ const QuickActions = ({
         if (!embedded) setSearchParams(newParams, { state: location.state, replace: true });
     };
 
+    // Vendor Payment: existing applications stay viewable, but new ones can't be started yet.
+    const isApplyNewDisabled = selectedApplication === "Vendor Payment";
+    const applyNewDisabledTitle = isApplyNewDisabled
+        ? "New Vendor Payment applications are disabled for now"
+        : undefined;
+
     const handleApplyNew = () => {
+        if (isApplyNewDisabled) return;
         // Use projectNo if available, otherwise fallback to projectName (compatibility)
         const projectParam = projectNo || projectName;
 
@@ -2426,10 +2433,13 @@ const QuickActions = ({
                             unlockedApplications.includes(selectedApplication))) && (
                             <button
                                 onClick={handleApplyNew}
+                                disabled={isApplyNewDisabled}
+                                title={applyNewDisabledTitle}
                                 className={cn(
                                     "flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm",
                                     "psd-focus bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)]",
                                     "shadow-sm transition-all duration-150 active:scale-[0.98]",
+                                    "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[var(--psd-primary)] disabled:active:scale-100",
                                 )}
                             >
                                 <Plus className="w-4 h-4" />
@@ -2978,10 +2988,13 @@ const QuickActions = ({
                             </p>
                             <button
                                 onClick={handleApplyNew}
+                                disabled={isApplyNewDisabled}
+                                title={applyNewDisabledTitle}
                                 className={cn(
                                     "inline-flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm",
                                     "psd-focus bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)]",
                                     "shadow-sm transition-all duration-150 active:scale-[0.98]",
+                                    "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[var(--psd-primary)] disabled:active:scale-100",
                                 )}
                             >
                                 <Plus className="w-4 h-4" />
@@ -3424,7 +3437,8 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
     const location = useLocation();
     // Opened from the Task Registry: a read-only look at the project, so no Add Sanction /
     // Add Fund buttons, no "Funds Received" banner and no Applications tab.
-    const hideActions = hideActionsProp || !!(location.state as { fromTaskRegistry?: boolean } | null)?.fromTaskRegistry;
+    const hideActions = hideActionsProp || !!(location.state as { fromTaskRegistry?: boolean; readOnlyView?: boolean } | null)?.fromTaskRegistry
+        || !!(location.state as { readOnlyView?: boolean } | null)?.readOnlyView;
     const [activeTab, setActiveTab] = useState("overview");
     const [activityViewType, setActivityViewType] = useState<"fund" | "sanction">("sanction");
     const activityStreamRef = useRef<ActivityStreamHandle>(null);
@@ -3516,6 +3530,9 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
             r === "Hos, RnD (Head of Section, RnD)",
     );
     const isStaffRnDOnly = roles.includes("staff, RnD");
+    const isDeanRnD = roles.includes("Dean, RnD");
+    const isAdoRnD = roles.includes("Ado_RnD");
+    const canViewLedgerStatus = isRnDStaff || isDeanRnD || isAdoRnD;
     // console.log("User Roles:", roles, "Is RnD Staff:", isRnDStaff);
 
     const {
@@ -3907,43 +3924,43 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
             const result = await response.json();
 
             const rawData = Array.isArray(result) ? result : [];
-            let runningPaymentBalance = 0;
 
-            // Sort by recordTime (with fallback to transactionDate) ascending to ensure accurate running balance
+            // Sort by recordTime (with fallback to transactionDate) ascending for display order
             const sortedData = [...rawData].sort(
                 (a: any, b: any) =>
                     new Date(a.recordTime || a.transactionDate).getTime() -
                     new Date(b.recordTime || b.transactionDate).getTime(),
             );
 
-            const calculatedData = sortedData.map((txn: any) => {
-                const received = txn.fundReceivedAmount || 0;
-                const paid = txn.paymentAmount || 0;
-                runningPaymentBalance = runningPaymentBalance + received - paid;
-                return {
-                    ...txn,
-                    paymentBalance: runningPaymentBalance,
-                    // Map ledger API fields to budget entry structure
-                    sl: txn.transactionId,
-                    date: txn.transactionDate
-                        ? new Date(txn.transactionDate).toLocaleDateString(
-                            "en-IN",
-                        )
-                        : "",
-                    particulars: txn.particulars || "",
-                    ref: txn.refDetails || "",
-                    received: received,
-                    committed: txn.commitAmount || 0,
-                    bmr: txn.bmr || "", // Use empty string for null
-                    payment: paid,
-                    commitableBalance: txn.commitableBalance || 0,
-                    actualBalance: txn.balance || 0,
-                    head: "", // Will be determined later
-                    type: "transaction" as const,
-                    moduleCode: txn.moduleCode,
-                    frapAppId: txn.frapAppId,
-                };
-            });
+            // The backend already computes received/committed/paid balances per
+            // transaction (correctly excluding rejected/cancelled payments) —
+            // trust those fields as-is instead of re-deriving them here.
+            // `balance` is overloaded (= commitableBalance on commit rows, =
+            // paymentBalance on payment/fund rows), so read commitableBalance and
+            // paymentBalance directly rather than falling back to `balance`.
+            const calculatedData = sortedData.map((txn: any) => ({
+                ...txn,
+                paymentBalance: txn.paymentBalance ?? 0,
+                // Map ledger API fields to budget entry structure
+                sl: txn.transactionId,
+                date: txn.transactionDate
+                    ? new Date(txn.transactionDate).toLocaleDateString(
+                        "en-IN",
+                    )
+                    : "",
+                particulars: txn.particulars || "",
+                ref: txn.refDetails || "",
+                received: txn.fundReceivedAmount || 0,
+                committed: txn.commitAmount || 0,
+                bmr: txn.bmr || "", // Use empty string for null
+                payment: txn.paymentAmount || 0,
+                commitableBalance: txn.commitableBalance || 0,
+                actualBalance: txn.paymentBalance ?? 0,
+                head: "", // Will be determined later
+                type: "transaction" as const,
+                moduleCode: txn.moduleCode,
+                frapAppId: txn.frapAppId,
+            }));
 
             setLedgerTransactions(calculatedData);
         } finally {
@@ -4047,8 +4064,11 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                     (headCommitTotals[head] || 0) + (entry.committed || 0);
             }
 
-            // Track payments
-            if (entry.payment) {
+            // Track payments — a rejected/cancelled payment never left the account,
+            // so it must not reduce the running balance.
+            const entryStatus = String((entry as any).status || "").toUpperCase();
+            const isVoidedEntry = entryStatus === "REJECTED" || entryStatus === "CANCELLED";
+            if (entry.payment && !isVoidedEntry) {
                 runningPaymentBalance -= entry.payment;
                 headPaymentTotals[head] =
                     (headPaymentTotals[head] || 0) + entry.payment;
@@ -7523,7 +7543,10 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                             </div>
                                         ) : (
                                             <div className="max-h-[70vh] overflow-y-auto p-1 min-w-0">
-                                                <div className="hidden xl:grid grid-cols-[repeat(11,minmax(0,1fr))] rounded-t-lg border border-[#9DAE85] bg-[#DCE6CD] text-[10px] font-extrabold uppercase tracking-widest text-[#33441F] dark:border-[#5C6D4D] dark:bg-[#34402B] dark:text-[#D5E2C2] overflow-hidden">
+                                                <div className={cn(
+                                                    "hidden xl:grid rounded-t-lg border border-[#9DAE85] bg-[#DCE6CD] text-[10px] font-extrabold uppercase tracking-widest text-[#33441F] dark:border-[#5C6D4D] dark:bg-[#34402B] dark:text-[#D5E2C2] overflow-hidden",
+                                                    canViewLedgerStatus ? "grid-cols-[repeat(11,minmax(0,1fr))]" : "grid-cols-[repeat(10,minmax(0,1fr))]",
+                                                )}>
                                                     <div className="px-1.5 py-1.5 border-r border-[#9DAE85]/60 dark:border-[#5C6D4D]">Date / TID</div>
                                                     <div className="px-1.5 py-1.5 border-r border-[#9DAE85]/60 dark:border-[#5C6D4D]">Particulars</div>
                                                     <div className="px-1.5 py-1.5 border-r border-[#9DAE85]/60 dark:border-[#5C6D4D]">Module</div>
@@ -7534,12 +7557,17 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                                     <div className="px-1.5 py-1.5 border-r border-[#9DAE85]/60 dark:border-[#5C6D4D] text-right bg-[#E4DAF6] text-[#4B2FA8] dark:bg-[#3A2F5C] dark:text-[#CFC1F5]">Commit Bal</div>
                                                     <div className="px-1.5 py-1.5 border-r border-[#9DAE85]/60 dark:border-[#5C6D4D] text-right bg-[#F5C9CE] text-[#A4202F] dark:bg-[#5A2A31] dark:text-[#F5B5BC]">Paid</div>
                                                     <div className="px-1.5 py-1.5 border-r border-[#9DAE85]/60 dark:border-[#5C6D4D] text-right bg-[#CFE0F8] text-[#1F4FB0] dark:bg-[#243A5E] dark:text-[#B5CDF5]">Pay Bal</div>
-                                                    <div className="px-1.5 py-1.5 text-center">Status</div>
+                                                    {canViewLedgerStatus && (
+                                                        <div className="px-1.5 py-1.5 text-center">Status</div>
+                                                    )}
                                                 </div>
                                                 {sortedTransactions.map((txn, idx) => (
                                                     <div
                                                         key={`${txn.transactionId}-${idx}`}
-                                                        className="grid grid-cols-2 xl:grid-cols-[repeat(11,minmax(0,1fr))] items-center border-x border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#27272A] hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] min-w-0"
+                                                        className={cn(
+                                                            "grid grid-cols-2 items-center border-x border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#27272A] hover:bg-[#FAFAF9] dark:hover:bg-[#18181B] min-w-0",
+                                                            canViewLedgerStatus ? "xl:grid-cols-[repeat(11,minmax(0,1fr))]" : "xl:grid-cols-[repeat(10,minmax(0,1fr))]",
+                                                        )}
                                                     >
                                                         <div
                                                             title="Click to add a note for this transaction"
@@ -7571,20 +7599,22 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                                         <div className="px-1.5 py-1.5 xl:border-r border-[#E4E4E7] dark:border-[#3F3F46] text-[11px] xl:text-right font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] break-words">{txn.commitableBalance ? `₹${txn.commitableBalance.toLocaleString("en-IN")}` : "-"}</div>
                                                         <div className="px-1.5 py-1.5 xl:border-r border-[#E4E4E7] dark:border-[#3F3F46] text-[11px] xl:text-right font-extrabold text-red-700 break-words">{txn.paymentAmount ? `₹${txn.paymentAmount.toLocaleString("en-IN")}` : "-"}</div>
                                                         <div className="px-1.5 py-1.5 xl:border-r border-[#E4E4E7] dark:border-[#3F3F46] text-[11px] xl:text-right font-extrabold text-[#2563EB] dark:text-blue-400 break-words">{txn.paymentBalance ? `₹${txn.paymentBalance.toLocaleString("en-IN")}` : "0"}</div>
-                                                        <div className="px-1.5 py-1.5 xl:text-center">
-                                                            <span className={cn(
-                                                                "inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold",
-                                                                txn.status === "PAID"
-                                                                    ? "bg-emerald-50 text-emerald-700"
-                                                                    : txn.status === "PARTIALLY_PAID"
-                                                                        ? "bg-amber-50 text-amber-700"
-                                                                        : txn.status === "PENDING"
-                                                                            ? "bg-orange-50 text-orange-700"
-                                                                            : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300",
-                                                            )}>
-                                                                {txn.status || "Completed"}
-                                                            </span>
-                                                        </div>
+                                                        {canViewLedgerStatus && (
+                                                            <div className="px-1.5 py-1.5 xl:text-center">
+                                                                <span className={cn(
+                                                                    "inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold",
+                                                                    txn.status === "PAID"
+                                                                        ? "bg-emerald-50 text-emerald-700"
+                                                                        : txn.status === "PARTIALLY_PAID"
+                                                                            ? "bg-amber-50 text-amber-700"
+                                                                            : txn.status === "PENDING"
+                                                                                ? "bg-orange-50 text-orange-700"
+                                                                                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300",
+                                                                )}>
+                                                                    {txn.status || "Completed"}
+                                                                </span>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 ))}
                                             </div>
@@ -8271,7 +8301,9 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                                 >
                                                     Payment Bal
                                                 </th>
-                                                <th>Status</th>
+                                                {canViewLedgerStatus && (
+                                                    <th>Status</th>
+                                                )}
                                                 <th>ACTIONS</th>
                                             </tr>
                                         </thead>
@@ -8280,7 +8312,11 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                                 0 ? (
                                                 <tr>
                                                     <td
-                                                        colSpan={13}
+                                                        colSpan={
+                                                            canViewLedgerStatus
+                                                                ? 13
+                                                                : 12
+                                                        }
                                                         className="text-center py-8 text-zinc-500 dark:text-zinc-400"
                                                     >
                                                         No entries found for{" "}
@@ -8389,30 +8425,33 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                                                         "en-IN",
                                                                     )}
                                                             </td>
-                                                            <td>
-                                                                <span
-                                                                    className={
-                                                                        (
-                                                                            row as any
-                                                                        )
-                                                                            .status ===
-                                                                            "Paid"
-                                                                            ? "text-green-600 font-medium"
-                                                                            : (
+                                                            {canViewLedgerStatus && (
+                                                                <td>
+                                                                    <span
+                                                                        className={
+                                                                            (
                                                                                 row as any
                                                                             )
                                                                                 .status ===
-                                                                                "Pending"
-                                                                                ? "text-amber-600 font-medium"
-                                                                                : ""
-                                                                    }
-                                                                >
-                                                                    {(
-                                                                        row as any
-                                                                    ).status ||
-                                                                        "-"}
-                                                                </span>
-                                                            </td>
+                                                                                "Paid"
+                                                                                ? "text-green-600 font-medium"
+                                                                                : (
+                                                                                    row as any
+                                                                                )
+                                                                                    .status ===
+                                                                                    "Pending"
+                                                                                    ? "text-amber-600 font-medium"
+                                                                                    : ""
+                                                                        }
+                                                                    >
+                                                                        {(
+                                                                            row as any
+                                                                        )
+                                                                            .status ||
+                                                                            "-"}
+                                                                    </span>
+                                                                </td>
+                                                            )}
                                                             <td>
                                                                 {row.committed >
                                                                     0 &&
