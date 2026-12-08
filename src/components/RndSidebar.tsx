@@ -57,7 +57,6 @@ import { useAppwriteSession } from "@/hooks/useAppwriteSession";
 import { useMyModules } from "@/hooks/useMyModules";
 import { useUnreadCount } from "@/hooks/useUnreadCount";
 import { HelpModule } from "./HelpModule";
-import { AddStudentModal } from "./AddStudentModal";
 import { usePutBackCount, usePutBackNotice } from "@/hooks/usePutBackNotice";
 import { useRecruitmentAdvertisementPending } from "@/hooks/useRecruitmentAdvertisementPending";
 import "@/pages/dashboards/projectStaffDashboard.css";
@@ -92,7 +91,6 @@ export function AppSidebar() {
     const [openSubMenus, setOpenSubMenus] = useState<string[]>([]);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
-    const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
     const { mutate } = useSWRConfig();
     const appwriteSession = useAppwriteSession();
     const { unreadCount } = useUnreadCount(appwriteSession.user?.$id ?? null);
@@ -435,7 +433,7 @@ export function AppSidebar() {
         {
             label: "Add Student",
             icon: GraduationCap,
-            action: () => setIsAddStudentOpen(true),
+            path: "/added-students",
         },
         {
             label: "Track Application",
@@ -1037,7 +1035,6 @@ export function AppSidebar() {
                 </SidebarFooter>
             </Sidebar>
             <HelpModule isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-            <AddStudentModal isOpen={isAddStudentOpen} onClose={() => setIsAddStudentOpen(false)} />
         </>
     );
 }

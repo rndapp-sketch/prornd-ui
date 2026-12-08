@@ -509,6 +509,8 @@ export const studentAPI = {
     // Student self-service profile (must be completed before using the portal)
     getMyProfile: `rndopsapp.rndopsapp.user_api.student_api.get_my_student_profile`,
     saveMyProfile: `rndopsapp.rndopsapp.user_api.student_api.save_my_student_profile`,
+    // Paginated list of users (students) registered by the current user
+    getUsersCreatedBy: `rndopsapp.rndopsapp.user_api.user_api.get_users_created_by`,
 };
 
 // Employee ID Card API endpoints
