@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useFrappeGetCall } from "frappe-react-sdk";
 import { format } from "date-fns";
 import { useNavigate } from "react-router-dom";
-import { BellIcon, CalendarIcon, ClockIcon, MegaphoneIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { BanknoteIcon, BellIcon, CalendarIcon, ClockIcon, MegaphoneIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -14,6 +14,7 @@ import { safeStorage } from "@/lib/safeStorage";
 import { cn } from "@/lib/utils";
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { ANNOUNCEMENTS_SEEN_EVENT, markAnnouncementSeen } from "@/utils/announcementSeen";
+import { getPendingTaskRoute } from "@/utils/applicationRoutes";
 
 interface Announcement {
     name: string;
@@ -31,6 +32,22 @@ interface PutBackNotification {
 }
 
 const PUT_BACK_NOTIFICATIONS = "rndopsapp.rndopsapp.put_back_action.get_my_put_back_notifications";
+
+// "Ready for payment": a form this staff member processed has been approved (see
+// payment_ready.py). Only ever returns the session user's own rows.
+const PAYMENT_READY_NOTIFICATIONS = "rndopsapp.rndopsapp.payment_ready.get_my_payment_ready_notifications";
+
+interface PaymentReadyNotification {
+    name: string;
+    reference_doctype: string;
+    reference_name: string;
+    applicant_name?: string | null;
+    project_no?: string | null;
+    approved_by?: string | null;
+    approved_by_name?: string | null;
+    approved_on?: string | null;
+    is_read?: number;
+}
 
 const pick = (n: PutBackNotification, keys: string[]): string => {
     for (const k of keys) if (n[k]) return String(n[k]);
@@ -120,6 +137,18 @@ export function AnnouncementBell({ user }: { user: string }) {
         message: { notifications: PutBackNotification[] };
     }>(PUT_BACK_NOTIFICATIONS, { mark_read: 0, include_read: 1 }, user && tab === "history" && menuOpen ? `put-back-history-${user}` : null);
     const history = historyData?.message?.notifications ?? [];
+    const { data: paymentData, mutate: refreshPayments } = useFrappeGetCall<{
+        message: { status: string; count: number; notifications: PaymentReadyNotification[] };
+    }>(PAYMENT_READY_NOTIFICATIONS, { mark_read: 0 }, user ? `payment-ready-${user}` : null, {
+        revalidateOnFocus: true,
+        refreshInterval: 5 * 60 * 1000,
+    });
+    const { data: paymentHistoryData } = useFrappeGetCall<{
+        message: { notifications: PaymentReadyNotification[] };
+    }>(PAYMENT_READY_NOTIFICATIONS, { mark_read: 0, include_read: 1 }, user && tab === "history" && menuOpen ? `payment-ready-history-${user}` : null);
+    const payments = paymentData?.message?.notifications ?? [];
+    const paymentCount = paymentData?.message?.count ?? payments.length;
+    const paymentHistory = paymentHistoryData?.message?.notifications ?? [];
     const putBacks = putBackData?.message?.notifications ?? [];
     const putBackCount = putBackData?.message?.count ?? putBacks.length;
 
@@ -133,20 +162,57 @@ export function AnnouncementBell({ user }: { user: string }) {
         return () => window.removeEventListener(ANNOUNCEMENTS_SEEN_EVENT, refresh);
     }, [user]);
 
-    const unreadCount = announcements.filter((a) => !seen.includes(a.name)).length + putBackCount;
+    const unreadCount = announcements.filter((a) => !seen.includes(a.name)).length + putBackCount + paymentCount;
 
-    // Opening the menu shows the list as fetched, marks the put backs read on the
-    // server, and refreshes once closed so the badge clears.
+    // Opening the menu shows the list as fetched, marks the put backs and payment
+    // notices read on the server, and refreshes once closed so the badge clears.
     const handleMenuOpenChange = async (next: boolean) => {
         setMenuOpen(next);
-        if (next && putBackCount > 0) {
-            try {
-                await fetch(`${FRAPPE_BASE_URL}/api/method/${PUT_BACK_NOTIFICATIONS}?mark_read=1`, { credentials: "include" });
-            } catch { /* stays unread */ }
-        } else if (!next) {
+        if (next) {
+            const markRead = (method: string) =>
+                fetch(`${FRAPPE_BASE_URL}/api/method/${method}?mark_read=1`, { credentials: "include" })
+                    .catch(() => { /* stays unread */ });
+            await Promise.all([
+                putBackCount > 0 ? markRead(PUT_BACK_NOTIFICATIONS) : null,
+                paymentCount > 0 ? markRead(PAYMENT_READY_NOTIFICATIONS) : null,
+            ]);
+        } else {
             refreshPutBack();
+            refreshPayments();
         }
     };
+
+    const openPayment = (n: PaymentReadyNotification) => {
+        handleMenuOpenChange(false);
+        navigate(getPendingTaskRoute(n.reference_doctype, encodeURIComponent(n.reference_name)));
+    };
+
+    const renderPayments = (list: PaymentReadyNotification[], allUnread: boolean) => (
+        <>
+            {list.map((n) => {
+                const by = n.approved_by_name || n.approved_by || "";
+                const unread = allUnread || !n.is_read;
+                return (
+                    <button key={`pay-${n.name}`} type="button" onClick={() => openPayment(n)} className={rowClass}>
+                        <NotifAvatar label={initials(by)} badge={<BanknoteIcon className="h-2 w-2" />} tone="bg-[#16A34A]" />
+                        <span className="min-w-0 flex-1">
+                            <span className="block text-[11.5px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
+                                <b>{by || "Approver"}</b> approved {n.reference_doctype} <b>{n.reference_name}</b>
+                                {n.applicant_name ? <> of <b>{n.applicant_name}</b></> : null}
+                                {n.project_no ? <> (Project <b>{n.project_no}</b>)</> : null}
+                                {" "}that you processed.{" "}
+                                <span className="font-semibold text-[#16A34A]">Ready for payment: please initiate the payment.</span>
+                            </span>
+                            <span className={cn("mt-0 block text-[10px]", unread ? "font-semibold text-[#0866FF]" : "text-[#65676B] dark:text-[#B0B3B8]")}>
+                                {formatWhen(n.approved_on || undefined)}
+                            </span>
+                        </span>
+                        {unread && <UnreadDot />}
+                    </button>
+                );
+            })}
+        </>
+    );
 
     const openPutBack = (n: PutBackNotification) => {
         const route = putBackRoute(
@@ -255,23 +321,25 @@ export function AnnouncementBell({ user }: { user: string }) {
                     </div>
                     <div className="max-h-[50vh] overflow-y-auto px-1.5 pb-1.5">
                         {tab === "history" ? (
-                            history.length === 0 ? (
+                            history.length === 0 && paymentHistory.length === 0 ? (
                                 <p className="px-3 py-6 text-center text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
                                     No notification history.
                                 </p>
                             ) : (
                                 <>
                                     <p className="px-1.5 pb-0.5 pt-1 text-[12px] font-semibold text-[#050505] dark:text-[#E4E6EB]">Earlier</p>
+                                    {renderPayments(paymentHistory, false)}
                                     {renderPutBacks(history, false)}
                                 </>
                             )
-                        ) : announcements.length === 0 && putBacks.length === 0 ? (
+                        ) : announcements.length === 0 && putBacks.length === 0 && payments.length === 0 ? (
                             <p className="px-3 py-6 text-center text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
                                 No notifications right now.
                             </p>
                         ) : (
                             <>
                                 <p className="px-1.5 pb-0.5 pt-1 text-[12px] font-semibold text-[#050505] dark:text-[#E4E6EB]">New</p>
+                                {renderPayments(payments, true)}
                                 {renderPutBacks(putBacks, true)}
                                 {announcements.map((a) => {
                                     const isNew = !seen.includes(a.name);

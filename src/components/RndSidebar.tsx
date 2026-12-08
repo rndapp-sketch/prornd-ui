@@ -1,5 +1,6 @@
 
 import { safeStorage } from "@/lib/safeStorage";
+import { UC_REQUEST_ENABLED } from "@/config/features";
 import { FRAPPE_BASE_URL, frappeUrl } from "@/utils/frappeUrl";
 import React from "react";
 import {
@@ -297,6 +298,7 @@ export function AppSidebar() {
         { label: "ID Card Management", path: "/hr-id-card-management", visible: hasAnyRole(["staff, RnD"]) },
         { label: "Upload Director PDF", path: "/director-pdf-upload", visible: canUploadDirectorPdf },
         { label: "Faculty Admission PDF Upload", path: "/top-up-fellowship-faculty-admission", visible: canUploadDirectorPdf },
+        { label: "UC Format Library", path: "/uc-format-library", visible: UC_REQUEST_ENABLED && hasAnyRole(["staff, RnD"]) },
     ].filter((sub) => sub.visible);
 
     const financeGroupSubMenu: SubMenuItem[] = [

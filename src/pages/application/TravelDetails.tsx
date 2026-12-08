@@ -1,6 +1,6 @@
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { useCancellationFrozen } from "@/components/CancellationLock";
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getFileUrl } from "@/utils/fileUtils";
 import { useParams, useNavigate } from 'react-router-dom';
 
@@ -19,6 +19,7 @@ import { usePfmsProjectNames } from '@/hooks/useIsPfmsProject';
 import { useUserRoles } from '@/components/UserRole';
 import { ProjectLedgerModal } from '@/components/ProjectLedgerModal';
 import { CommitPayment } from '@/components/CommitPayment';
+import { ProcessPaymentButton } from '@/components/ProcessPaymentButton';
 import { clearActivityLogCache } from '@/components/ActivityLog';
 import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButton';
 import ViewProjectButton from '@/components/ViewProjectButton';
@@ -31,7 +32,13 @@ import { Printer, Download, UploadCloud } from 'lucide-react';
 import { ErrorModal } from "../../components/ErrorModal";
 import { parseFrappeError } from "../../utils/errorUtils";
 import { CancellationStatusBanner } from "../../components/CancellationStatusBanner";
-import { travelRequestedAdvance } from "@/services/travelSettlement";
+import {
+    travelRequestedAdvance,
+    travelSettleBlockedByAssistance,
+    FA_YES,
+    FA_NO,
+    FA_SUBJECT_TO_AVAILABILITY,
+} from "@/services/travelSettlement";
 
 // --- TYPE DEFINITIONS ---
 interface FormDataResponse {
@@ -70,39 +77,6 @@ const FrappeCard = ({
         )}
         <div className="p-4">{children}</div>
     </div>
-);
-
-const FrappeButton = ({
-    children,
-    onClick,
-    disabled,
-    className,
-    variant = "ghost",
-}: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    className?: string;
-    variant?: "primary" | "ghost" | "outline";
-}) => (
-    <button
-        onClick={onClick}
-        disabled={disabled}
-        className={cn(
-            "inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg font-bold text-sm transition-all duration-150",
-            "focus:outline-none focus:ring-2 focus:ring-zinc-400",
-            variant === "primary" &&
-                "bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)] shadow-md border border-[#C66A4E]",
-            variant === "ghost" &&
-                "bg-transparent text-[var(--psd-heading)] hover:bg-zinc-200 dark:hover:bg-zinc-700",
-            variant === "outline" &&
-                "bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800",
-            "disabled:opacity-50 disabled:cursor-not-allowed",
-            className,
-        )}
-    >
-        {children}
-    </button>
 );
 
 // --- WORKFLOW TIMELINE ---
@@ -258,8 +232,6 @@ const TravelDetails: React.FC = () => {
 
     const [isLedgerOpen, setIsLedgerOpen] = useState(false);
 
-    const [commitHead, setCommitHead] = useState("");
-    const [paymentAmount, setPaymentAmount] = useState("");
     // A pending/approved cancellation freezes the application: no payments either.
     const cancellationFrozen = useCancellationFrozen("Travel", docName);
     // Track Kafka Commit Staging status to gate workflow action buttons for Staff RnD
@@ -308,9 +280,6 @@ const TravelDetails: React.FC = () => {
     );
     const tadaSettlement = tadaListData?.message?.[0] ?? null;
     // submitCommit moved to CommitPayment component
-    const { call: submitPayment, loading: isPaying } = useFrappePostCall(
-        'rndopsapp.rndopsapp.commitPayment.submit_payment_data',
-    );
 
     const { currentUser } = useFrappeAuth();
     const { roles } = useUserRoles(currentUser ?? null);
@@ -348,6 +317,9 @@ const TravelDetails: React.FC = () => {
         headBalances,
         actualBalance,
         commitableBalance,
+        isLoading: isBudgetLoading,
+        error: budgetError,
+        failedHeads,
     } = useProjectBudget(projectTitle);
 
     const defaultCommitBudgetHead = useMemo(() => {
@@ -510,7 +482,11 @@ const TravelDetails: React.FC = () => {
     // Settle waits for a payment only when an advance was actually asked for ("Do you need
     // Advance?" = Yes) — financial assistance without an advance can be settled straight away.
     const advanceRequested = travelRequestedAdvance(formData);
-    const showSettleButton = isApplicant && isApproved && !tadaSettlement && (advanceRequested ? !!linkedPayment : true);
+    // A "No" travel (leave only, created under the financial-assistance rules) is never settled.
+    const settleBlockedByAssistance = travelSettleBlockedByAssistance(formData);
+    const showSettleButton =
+        isApplicant && isApproved && !tadaSettlement && !settleBlockedByAssistance &&
+        (advanceRequested ? !!linkedPayment : true);
 
 
     // Block "Forward" when R&D Staff hasn't committed yet but advance is required
@@ -532,24 +508,6 @@ const TravelDetails: React.FC = () => {
         isCommitted &&
         formData.workflow_state &&
         !["Draft", "Rejected", "Cancelled"].includes(formData.workflow_state);
-
-    useEffect(() => {
-        if (!showCommitSection || isCommitted || !formData.account_head) return;
-        setCommitHead(formData.account_head);
-    }, [showCommitSection, isCommitted, formData.account_head]);
-
-    useEffect(() => {
-        if (budgetHeads.length > 0 && !commitHead) {
-            setCommitHead(budgetHeads[0] || "Overhead");
-        }
-    }, [budgetHeads]);
-
-    useEffect(() => {
-        if (linkedCommitment) {
-            setCommitHead(linkedCommitment.head || "");
-            if (!paymentAmount) setPaymentAmount(String(linkedCommitment.committed));
-        }
-    }, [linkedCommitment]);
 
     // Fetch budget head list — also used to resolve account_head docname → label
     useEffect(() => {
@@ -623,6 +581,120 @@ const TravelDetails: React.FC = () => {
         setRefreshKey((k) => k + 1);
         setLoading(true);
     }, [docName]);
+
+    // --- Financial assistance "Yes": commitment capped at the head's commitable balance ---
+    // The head's live balance (floored at 0), or null while unknown (loading, or its ledger
+    // couldn't be read) — a 0 from a failed read must never trigger the switch below.
+    const travelHeadCommitable = useMemo<number | null>(() => {
+        if (!defaultCommitBudgetHead || isBudgetLoading || budgetError) return null;
+        if (failedHeads.includes(defaultCommitBudgetHead)) return null;
+        const bal = headBalances[defaultCommitBudgetHead];
+        return bal ? Math.max(0, Number(bal.commitable) || 0) : null;
+    }, [defaultCommitBudgetHead, isBudgetLoading, budgetError, failedHeads, headBalances]);
+    const isFaYes = formData.travel_financial_assistance === FA_YES;
+    const cappedCommitAmount = useMemo(() => {
+        const estimate = Number(formData.total_estimate) || 0;
+        if (!isFaYes || travelHeadCommitable === null) return estimate || undefined;
+        return Math.min(estimate, travelHeadCommitable) || undefined;
+    }, [formData.total_estimate, isFaYes, travelHeadCommitable]);
+
+    // --- Financial assistance summary, shown to everyone who opens the travel ---
+    // What is committed (from the ledger, once R&D staff has committed) or will be (the
+    // estimate capped at the head's balance), and what is left subject to availability.
+    const travelCommittedAmount = useMemo(
+        () =>
+            budgetData
+                .filter((e) => e.type === 'commitment' && e.frapAppId === docName)
+                .reduce((sum, e) => sum + (Number(e.committed) || 0), 0),
+        [budgetData, docName],
+    );
+    const faSummary = useMemo<{ answer: string; lines: string[] } | null>(() => {
+        const answer = String(formData.travel_financial_assistance || '').trim();
+        if (!answer) return null;
+        const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        const estimate = Number(formData.total_estimate) || 0;
+        const head = defaultCommitBudgetHead ? `"${defaultCommitBudgetHead}"` : 'the Account Head';
+        const lines: string[] = [];
+
+        if (answer === FA_NO) {
+            lines.push('No financial assistance: leave only.');
+            if (settleBlockedByAssistance) lines.push('This travel cannot be settled.');
+            return { answer, lines };
+        }
+
+        if (answer === FA_SUBJECT_TO_AVAILABILITY) {
+            lines.push('Nothing is committed now.');
+            lines.push(
+                `The full ${estimate > 0 ? `${inr(estimate)} ` : ''}is subject to availability: it is committed at settlement, once ${head} has enough balance.`,
+            );
+            if (travelHeadCommitable !== null) lines.push(`Available now on ${head}: ${inr(travelHeadCommitable)}.`);
+            return { answer, lines };
+        }
+
+        if (answer === FA_YES) {
+            if (travelCommittedAmount > 0) {
+                lines.push(`${inr(travelCommittedAmount)} committed on ${head}.`);
+                if (estimate > travelCommittedAmount) {
+                    lines.push(
+                        `The remaining ${inr(estimate - travelCommittedAmount)} of the ${inr(estimate)} estimate is subject to availability and will be checked at settlement.`,
+                    );
+                }
+            } else if (isBudgetLoading) {
+                lines.push(`Checking the balance of ${head}…`);
+            } else if (travelHeadCommitable !== null && estimate > 0) {
+                if (estimate > travelHeadCommitable) {
+                    lines.push(`${head} has ${inr(travelHeadCommitable)} available.`);
+                    lines.push(
+                        `${inr(travelHeadCommitable)} will be committed by R&D staff; the remaining ${inr(estimate - travelHeadCommitable)} is subject to availability and will be checked at settlement.`,
+                    );
+                } else {
+                    lines.push(`${inr(estimate)} will be committed by R&D staff (${head} has ${inr(travelHeadCommitable)} available).`);
+                }
+            } else if (estimate > 0) {
+                lines.push(`Estimate ${inr(estimate)}, to be committed by R&D staff up to the balance of ${head}.`);
+            }
+            return { answer, lines };
+        }
+
+        return { answer, lines };
+    }, [formData.travel_financial_assistance, formData.total_estimate, defaultCommitBudgetHead,
+        settleBlockedByAssistance, travelHeadCommitable, travelCommittedAmount, isBudgetLoading]);
+
+    // A "Yes" travel whose head has nothing left to commit can't be committed (0 isn't a
+    // commitment), so at the staff step it becomes "Subject to Availability" — approved without
+    // a commitment, settled later when funds are available. The server re-reads the balance.
+    const { call: switchToSubjectToAvailability } = useFrappePostCall(
+        'rndopsapp.rndopsapp.doctype.travel.travel.switch_to_subject_to_availability',
+    );
+    const faSwitchAttempted = useRef(false);
+    useEffect(() => {
+        if (
+            faSwitchAttempted.current ||
+            !docName ||
+            !isRnDStaff ||
+            !isFaYes ||
+            formData.workflow_state !== "Pending Staff Approval" ||
+            isCommittedForGate !== false ||
+            travelHeadCommitable === null ||
+            travelHeadCommitable > 0
+        ) return;
+        faSwitchAttempted.current = true;
+        switchToSubjectToAvailability({ docname: docName })
+            .then((res) => {
+                if (res?.message?.status === "success") {
+                    alert(
+                        `"${defaultCommitBudgetHead}" has no commitable balance, so this travel was changed from ` +
+                        `financial assistance "Yes" to "Subject to Availability". It can be forwarded without a ` +
+                        `commitment and settled later when funds are available.`,
+                    );
+                    handleRefresh();
+                }
+            })
+            .catch((err) => {
+                setErrorModal({ open: true, title: "Could Not Update Financial Assistance", message: parseFrappeError(err) });
+            });
+    }, [docName, isRnDStaff, isFaYes, formData.workflow_state, isCommittedForGate, travelHeadCommitable,
+        defaultCommitBudgetHead, switchToSubjectToAvailability, handleRefresh]);
 
     // --- SUBMIT DRAFT ---
     const handleSubmitDraft = async () => {
@@ -735,29 +807,6 @@ const TravelDetails: React.FC = () => {
 
     // --- COMMIT ---
     // handleCommit moved to CommitPayment component
-
-    // --- PAYMENT ---
-    const handlePayment = async () => {
-        if (!paymentAmount || !commitHead || !docName) {
-            alert("Please select a budget head and enter an amount.");
-            return;
-        }
-        try {
-            await submitPayment({
-                doctype: "Travel",
-                name: docName,
-                project_name: projectTitle,
-                payment_amount: parseFloat(paymentAmount),
-                budget_head: commitHead,
-                bmr: "",
-            });
-            alert("Payment recorded successfully!");
-            setPaymentAmount("");
-            window.location.reload();
-        } catch (error: any) {
-            setErrorModal({ open: true, title: "Submission Failed", message: parseFrappeError(error) });
-        }
-    };
 
     // No-op handlers for read-only form
     const noOp = () => {};
@@ -954,6 +1003,35 @@ const TravelDetails: React.FC = () => {
 
                     {/* Sidebar */}
                     <aside className="lg:col-span-1 space-y-3">
+                        {/* Financial assistance: what is committed and what is subject to availability */}
+                        {faSummary && (
+                            <div className="psd-card !rounded-xl px-4 py-3">
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <span className="text-xs font-semibold text-[var(--psd-body)] uppercase tracking-wider">
+                                        Financial Assistance
+                                    </span>
+                                    <span
+                                        className={cn(
+                                            "px-2.5 py-0.5 text-xs font-bold rounded-full whitespace-nowrap",
+                                            faSummary.answer === FA_YES &&
+                                                "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+                                            faSummary.answer === FA_SUBJECT_TO_AVAILABILITY &&
+                                                "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+                                            faSummary.answer === FA_NO &&
+                                                "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+                                        )}
+                                    >
+                                        {faSummary.answer}
+                                    </span>
+                                </div>
+                                {faSummary.lines.map((line) => (
+                                    <p key={line} className="text-xs text-[var(--psd-body)] leading-relaxed">
+                                        {line}
+                                    </p>
+                                ))}
+                            </div>
+                        )}
+
                         {/* TA/DA settlement status (the travel's own workflow state / last
                             modified are intentionally not shown here) */}
                         {tadaSettlement && (
@@ -1129,7 +1207,10 @@ const TravelDetails: React.FC = () => {
                                 defaultBudgetHead={defaultCommitBudgetHead}
                                 actualBalance={actualBalance}
                                 commitableBalance={commitableBalance}
-                                billAmount={Number(formData.total_estimate) || undefined}
+                                // Yes: pre-filled with the estimate capped at the head's commitable
+                                // balance, and blocked above it (headBalances turns that check on).
+                                billAmount={cappedCommitAmount}
+                                headBalances={isFaYes ? headBalances : undefined}
                                 disabled={!canSubmitCommitment}
                                 disabledReason="Only staff, RnD can submit a commitment. Hos, RnD can view what staff, RnD already committed here."
                                 onCommitSuccess={() => handleRefresh()}
@@ -1179,34 +1260,7 @@ const TravelDetails: React.FC = () => {
                                                 </p>
                                             </div>
                                         </div>
-                                        <div>
-                                            <label className="block text-sm font-medium text-[var(--psd-heading)] mb-1">
-                                                Payment Amount (₹)
-                                            </label>
-                                            <input
-                                                type="number"
-                                                className="w-full px-3 py-2 border border-[var(--psd-border)] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#D97757]/25"
-                                                placeholder="e.g., 5000"
-                                                value={paymentAmount}
-                                                onChange={(e) => setPaymentAmount(e.target.value)}
-                                                max={displayCommitment?.committed}
-                                            />
-                                            <p className="text-xs text-zinc-500 mt-1">
-                                                Max: ₹ {Number(displayCommitment?.committed || 0).toLocaleString("en-IN")}
-                                            </p>
-                                        </div>
-                                        <FrappeButton
-                                            className="w-full"
-                                            variant="outline"
-                                            onClick={handlePayment}
-                                            disabled={
-                                                isPaying ||
-                                                !paymentAmount ||
-                                                parseFloat(paymentAmount) > (displayCommitment?.committed || 0)
-                                            }
-                                        >
-                                            {isPaying ? "Processing..." : "Submit Payment"}
-                                        </FrappeButton>
+                                        <ProcessPaymentButton appId={docName || ""} />
                                     </div>
                             </div>
                         )}
