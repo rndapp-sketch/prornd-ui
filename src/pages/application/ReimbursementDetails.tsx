@@ -31,6 +31,7 @@ import { useUserRoles } from "../../components/UserRole";
 import { ProjectLedgerModal } from "../../components/ProjectLedgerModal";
 import { DeclarationFields } from "@/components/DeclarationFields";
 import { CommitPayment } from "@/components/CommitPayment";
+import { ProcessPaymentButton } from "@/components/ProcessPaymentButton";
 import { FloatingActivityLogButton } from "@/components/FloatingActivityLogButton";
 import { ActivityLog } from "@/components/ActivityLog";
 import ViewProjectButton from "@/components/ViewProjectButton";
@@ -630,15 +631,9 @@ const ReimbursementDetails: React.FC = () => {
   const [isLedgerOpen, setIsLedgerOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const activityLogContainerRef = useRef<HTMLDivElement>(null);
-  const [commitHead, setCommitHead] = useState("");
-  const [paymentAmount, setPaymentAmount] = useState("");
   // A pending/approved cancellation freezes the application: no payments either.
   const cancellationFrozen = useCancellationFrozen("Reimbursement", id);
   const [isCommittedForGate, setIsCommittedForGate] = useState<boolean | null>(null);
-
-  const { call: submitPayment, loading: isPaying } = useFrappePostCall(
-    "rndopsapp.rndopsapp.commitPayment.submit_payment_data",
-  );
 
   const projectTitle = projectNo || data?.project_number || "";
   const [budgetHeadList, setBudgetHeadList] = useState<{ name: string; id: string }[]>([]);
@@ -701,19 +696,6 @@ const ReimbursementDetails: React.FC = () => {
     id ? undefined : null
   );
 
-  useEffect(() => {
-    if (budgetHeads.length === 0) return;
-    const preferred = budgetHeads.find((h) => h.trim().toLowerCase() === accountHeadLabel.toLowerCase());
-    if (!commitHead || (preferred && !linkedCommitment)) setCommitHead(preferred || budgetHeads[0]);
-  }, [budgetHeads, accountHeadLabel]);
-
-  useEffect(() => {
-    if (linkedCommitment) {
-      setCommitHead(linkedCommitment.head || "");
-      if (!paymentAmount) setPaymentAmount(String(linkedCommitment.committed));
-    }
-  }, [linkedCommitment]);
-
   const isRnDStaff = roles.some(
     (r) =>
       r === "RnD Staff" ||
@@ -723,32 +705,6 @@ const ReimbursementDetails: React.FC = () => {
       r === "staff, RnD" ||
       r === "Hos, RnD (Head of Section, RnD)",
   );
-
-  const handlePayment = async () => {
-    if (!paymentAmount || !commitHead || !id || !data) {
-      alert("Please select a budget head and enter an amount.");
-      return;
-    }
-    try {
-      await submitPayment({
-        doctype: "Reimbursement",
-        name: id,
-        project_name: data.project_name,
-        payment_amount: parseFloat(paymentAmount),
-        budget_head: commitHead,
-        bmr: "",
-      });
-      alert("Payment recorded successfully!");
-      setPaymentAmount("");
-      window.location.reload();
-    } catch (error: any) {
-      setErrorModal({
-        open: true,
-        title: "Payment Failed",
-        message: parseFrappeError(error),
-      });
-    }
-  };
 
   const handleSubmit = async () => {
     if (!data || isSubmitting) return;
@@ -1587,28 +1543,7 @@ const ReimbursementDetails: React.FC = () => {
                           </p>
                         </div>
                       </div>
-                      <div>
-                        <FieldLabel>Payment Amount (₹)</FieldLabel>
-                        <input
-                          type="number"
-                          className="w-full px-3 py-2 border border-[#E4E4E7] dark:border-[#3F3F46] rounded-xl text-sm bg-white dark:bg-[#27272A] text-[#3F3F46] dark:text-[#E4E4E7] focus:outline-none focus:ring-2 focus:ring-[var(--psd-primary)]/25 focus:border-[var(--psd-primary)] mt-1"
-                          placeholder="e.g., 5000"
-                          value={paymentAmount}
-                          onChange={(e) => setPaymentAmount(e.target.value)}
-                          max={linkedCommitment?.committed}
-                        />
-                        <p className="text-xs text-[#71717A] dark:text-[#A1A1AA] mt-1">
-                          Max: ₹{linkedCommitment?.committed.toLocaleString("en-IN")}
-                        </p>
-                      </div>
-                      <FrappeButton
-                        className="w-full"
-                        variant="outline"
-                        onClick={handlePayment}
-                        disabled={isPaying || !paymentAmount || parseFloat(paymentAmount) > (linkedCommitment?.committed || 0)}
-                      >
-                        {isPaying ? "Processing..." : "Submit Payment"}
-                      </FrappeButton>
+                      <ProcessPaymentButton appId={id || ""} />
                     </div>
                   ) : null}
                 </div>

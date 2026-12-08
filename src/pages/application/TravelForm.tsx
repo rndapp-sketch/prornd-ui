@@ -11,6 +11,8 @@ import { DynamicFormRenderer, type FieldMessage, type FormField, type LinkOption
 import { travelAPI, prepareFormDataForApi, commonAPI } from '@/services/apiService';
 import { useIsOverheadProject } from '@/hooks/useIsOverheadProject';
 import { useIsPfmsProject, PFMS_NO_ADVANCE_MESSAGE } from '@/hooks/useIsPfmsProject';
+import { useProjectBudget } from '@/hooks/useProjectBudget';
+import { FA_YES, FA_SUBJECT_TO_AVAILABILITY } from '@/services/travelSettlement';
 import { useProjectStaffApplicant } from '@/hooks/useProjectStaffApplicant';
 import { ProjectStaffPiNotice } from '@/components/ProjectStaffPiNotice';
 import { STAFF_HIDDEN_FIELDS, hideForProjectStaff } from '@/utils/travelProjectStaff';
@@ -310,6 +312,100 @@ const TravelForm: React.FC = () => {
         }));
     }, [projectNoForHeads, projectBudgetHeadsResult]);
 
+    // --- Financial assistance vs the Account Head's commitable balance ---
+    // Yes needs a commitable balance on the chosen head; Subject to Availability is only for a
+    // head with none. The PI answers first and picks the head after, so the answer is checked
+    // (and corrected) once the head's balance is known. An Other PI travel has no project yet:
+    // it is checked at the staff commit step instead.
+    const faProjectNo = formData.travel_other_pi === 'Other' ? '' : projectNoForHeads;
+    const {
+        headBalances: faHeadBalances,
+        failedHeads: faFailedHeads,
+        isLoading: faBudgetLoading,
+        error: faBudgetError,
+    } = useProjectBudget(faProjectNo);
+    const faHeadLabel = useMemo(() => {
+        const raw = String(formData.account_head || '').trim();
+        if (!raw) return '';
+        const opt = (projectAccountHeads || allAccountHeadOptions).find(
+            (o) => String(o.value) === raw || String(o.label) === raw,
+        );
+        return String(opt?.label || raw);
+    }, [formData.account_head, projectAccountHeads, allAccountHeadOptions]);
+    /** The chosen head's commitable balance (floored at 0), or null while it isn't known. */
+    const faHeadCommitable = useMemo<number | null>(() => {
+        if (!faProjectNo || !faHeadLabel || faBudgetLoading || faBudgetError) return null;
+        const key = Object.keys(faHeadBalances).find(
+            (k) => k.trim().toLowerCase() === faHeadLabel.trim().toLowerCase(),
+        );
+        if (!key || faFailedHeads.includes(key)) return null;
+        return Math.max(0, Number(faHeadBalances[key]?.commitable) || 0);
+    }, [faProjectNo, faHeadLabel, faBudgetLoading, faBudgetError, faHeadBalances, faFailedHeads]);
+    // The project's heads with each one's commitable balance in its dropdown label, so the PI
+    // sees what is available while choosing. Only the label changes (the value stays the
+    // Budget Head docname), and an overhead fund keeps its plain "Overhead" label because
+    // that label is how its single head is found and locked.
+    const projectAccountHeadsWithBalance = useMemo<LinkOption[] | null>(() => {
+        if (!projectAccountHeads) return null;
+        if (isOverheadProject || !faProjectNo || faBudgetLoading || faBudgetError) return projectAccountHeads;
+        return projectAccountHeads.map((opt) => {
+            const label = String(opt.label || opt.value);
+            const key = Object.keys(faHeadBalances).find(
+                (k) => k.trim().toLowerCase() === label.trim().toLowerCase(),
+            );
+            if (!key || faFailedHeads.includes(key)) return opt;
+            const amount = Math.max(0, Number(faHeadBalances[key]?.commitable) || 0);
+            return { ...opt, label: `${label} (₹${amount.toLocaleString('en-IN')} available to commit)` };
+        });
+    }, [projectAccountHeads, isOverheadProject, faProjectNo, faBudgetLoading, faBudgetError, faHeadBalances, faFailedHeads]);
+    // What to tell the PI about their financial assistance answer, against the chosen head's
+    // balance. `error` is set when the answer doesn't fit the balance: the PI's choice is never
+    // changed for them, the message says what to pick and Submit stays blocked until they do.
+    const faGuidance = useMemo<{ note: string; error: string }>(() => {
+        const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        const fa = formData.travel_financial_assistance;
+        if (formData.travel_other_pi === 'Other') {
+            return { note: 'Checked against the Account Head balance once the project is assigned.', error: '' };
+        }
+        if (!faHeadLabel) {
+            return {
+                note: 'Yes needs an available balance on the Account Head chosen below; Subject to Availability is for a head with no balance; No is leave only (no settlement).',
+                error: '',
+            };
+        }
+        if (faHeadCommitable === null) {
+            return { note: `Checking the available balance of "${faHeadLabel}"…`, error: '' };
+        }
+        if (faHeadCommitable > 0) {
+            if (fa === FA_SUBJECT_TO_AVAILABILITY) {
+                const error = `"${faHeadLabel}" has ${inr(faHeadCommitable)} available, so choose Yes or No. Subject to Availability is only for a head with no balance.`;
+                return { note: error, error };
+            }
+            if (fa === FA_YES) {
+                const estimate = Number(formData.total_estimate) || 0;
+                if (estimate > faHeadCommitable) {
+                    return {
+                        note: `"${faHeadLabel}" has ${inr(faHeadCommitable)} available. ${inr(faHeadCommitable)} will be committed now; the remaining ${inr(estimate - faHeadCommitable)} is subject to availability and will be checked at settlement.`,
+                        error: '',
+                    };
+                }
+                return {
+                    note: `"${faHeadLabel}" has ${inr(faHeadCommitable)} available.${estimate > 0 ? ` ${inr(estimate)} will be committed.` : ''}`,
+                    error: '',
+                };
+            }
+            return { note: `"${faHeadLabel}" has ${inr(faHeadCommitable)} available: choose Yes or No.`, error: '' };
+        }
+        if (fa === FA_YES) {
+            const error = `"${faHeadLabel}" has no available balance, so financial assistance cannot be Yes. Choose Subject to Availability (settled later when funds are available) or No.`;
+            return { note: error, error };
+        }
+        return {
+            note: `"${faHeadLabel}" has no available balance: choose Subject to Availability (settled later when funds are available) or No.`,
+            error: '',
+        };
+    }, [formData.travel_financial_assistance, formData.travel_other_pi, formData.total_estimate, faHeadLabel, faHeadCommitable]);
+
     // --- Computed: Total Estimate ---
     const totalEstimate = useMemo(() => {
         const travel = parseFloat(formData.est_travel_amt || 0);
@@ -590,13 +686,13 @@ const TravelForm: React.FC = () => {
             return;
         }
 
-        if (!projectAccountHeads) return;
+        if (!projectAccountHeadsWithBalance) return;
         // A project with no heads must not leave the dropdown empty
         setLinkOptions(prev => ({
             ...prev,
-            account_head: projectAccountHeads.length ? projectAccountHeads : allAccountHeadOptions,
+            account_head: projectAccountHeadsWithBalance.length ? projectAccountHeadsWithBalance : allAccountHeadOptions,
         }));
-    }, [dataLoaded, projectNoForHeads, projectAccountHeads, allAccountHeadOptions]);
+    }, [dataLoaded, projectNoForHeads, projectAccountHeadsWithBalance, allAccountHeadOptions]);
 
     useEffect(() => {
         const applicant = formData.webmail_id_travel;
@@ -651,8 +747,12 @@ const TravelForm: React.FC = () => {
         }
 
         // Financial assistance validation
-        if (formData.travel_financial_assistance === "Yes" && !formData.travel_mode_of_travel) {
+        const fa = formData.travel_financial_assistance;
+        if ((fa === FA_YES || fa === FA_SUBJECT_TO_AVAILABILITY) && !formData.travel_mode_of_travel) {
             errors.push("Please select the Mode of Travel.");
+        }
+        if (faGuidance.error) {
+            errors.push(faGuidance.error);
         }
 
         // Special casual leave validation
@@ -684,7 +784,7 @@ const TravelForm: React.FC = () => {
 
         setValidationErrors(errors);
         return errors.length === 0;
-    }, [formData]);
+    }, [formData, faGuidance]);
 
     // --- EVENT HANDLERS ---
     const handleChange = useCallback((fieldname: string, value: any) => {
@@ -995,6 +1095,16 @@ const TravelForm: React.FC = () => {
             // Override account_head to Link so DynamicFormRenderer renders it as a dropdown
             if (f.fieldname === 'account_head') {
                 f.fieldtype = 'Link';
+                // The chosen head's commitable balance, right under the dropdown.
+                if (faProjectNo && faHeadLabel) {
+                    if (faHeadCommitable !== null) {
+                        f.description = `Available to commit on "${faHeadLabel}": ₹${faHeadCommitable.toLocaleString('en-IN')}`;
+                    } else if (faBudgetLoading) {
+                        f.description = `Checking the available balance of "${faHeadLabel}"…`;
+                    } else {
+                        f.description = `Could not read the available balance of "${faHeadLabel}" right now.`;
+                    }
+                }
             }
 
             if (READ_ONLY_TRAVEL_FIELDS.has(f.fieldname)) {
@@ -1010,6 +1120,10 @@ const TravelForm: React.FC = () => {
             if (f.fieldname === 'do_you_need_advance' && isPfmsProject) {
                 f.read_only = 1;
                 f.description = PFMS_NO_ADVANCE_MESSAGE;
+            }
+
+            if (f.fieldname === 'travel_financial_assistance') {
+                f.description = faGuidance.error ? `⚠ ${faGuidance.error}` : faGuidance.note;
             }
 
             if (staffLockedFields.includes(f.fieldname)) {
@@ -1037,7 +1151,7 @@ const TravelForm: React.FC = () => {
         }
 
         return processedFields;
-    }, [fields, formData, isPfmsProject, staffLockedFields]);
+    }, [fields, formData, isPfmsProject, staffLockedFields, faHeadLabel, faHeadCommitable, faGuidance, faProjectNo, faBudgetLoading]);
 
     // A PFMS project cannot fund an advance: once financial assistance is Yes (which shows
     // "Do you need Advance?"), the advance is set to No and kept there.

@@ -80,6 +80,18 @@ export interface CommitPaymentProps {
      * replaces the advance commitment.
      */
     advanceSettlement?: boolean;
+    /** Optional (with advanceSettlement): what the parent is called in the confirm dialog, e.g. "Travel" (default "Advance"). */
+    settlementParentLabel?: string;
+    /**
+     * Optional (with advanceSettlement): false when the parent made no commitment (a Travel that is
+     * "Subject to Availability", or an older "No" travel). No parent TID is looked up, nothing is
+     * released, and the settlement goes to Accounts as a fresh commitment. Default true.
+     */
+    parentCommitExpected?: boolean;
+    /** Optional (with advanceSettlement): refuse a settlement whose net new commitment exceeds the head's commitable balance. */
+    blockSettlementOverCommit?: boolean;
+    /** Optional: allow 0 for a settlement that replaces a parent commitment (it releases the whole commitment). */
+    allowZeroSettlement?: boolean;
     /** Optional: budget head to auto-select when it exists in budgetHeads */
     defaultBudgetHead?: string;
     /** Optional: map of budget head label -> ledger Budget Head id, used to query the ledger API (accountHeadId expects the id, not the label) */
@@ -253,8 +265,8 @@ interface ConfirmCommitDialogProps {
     onConfirm: () => void;
     onCancel: () => void;
     isSubmitting: boolean;
-    /** Advance Settlement mode: the advance's committed amount ("loading" while the ledger is read) */
-    advanceSettlement?: { committed: number | "loading" };
+    /** Settlement mode: the parent's committed amount ("loading" while the ledger is read) */
+    advanceSettlement?: { committed: number | "loading"; parentLabel?: string; blockOverCommit?: boolean };
 }
 
 const ConfirmCommitDialog: React.FC<ConfirmCommitDialogProps> = ({
@@ -275,6 +287,9 @@ const ConfirmCommitDialog: React.FC<ConfirmCommitDialogProps> = ({
         ? availableBalance + advanceCommitted - commitAmount
         : availableBalance - commitAmount;
     const showExceedsWarning = remainingBalance < 0 && !advanceLoading;
+    // Settlement that needs more than is free: refused rather than merely warned about.
+    const blockedOverCommit = !!advanceSettlement?.blockOverCommit && showExceedsWarning;
+    const parentLabel = advanceSettlement?.parentLabel || "Advance";
 
     const fmt = (n: number) => n.toLocaleString("en-IN");
 
@@ -282,7 +297,7 @@ const ConfirmCommitDialog: React.FC<ConfirmCommitDialogProps> = ({
         ? [
             { label: "Budget Head", value: budgetHeadName },
             { label: "Available Commitable Balance", value: `₹${fmt(availableBalance)}` },
-            { label: "Advance Committed Amount", value: advanceLoading ? "Loading…" : `₹${fmt(advanceCommitted)}` },
+            { label: `${parentLabel} Committed Amount`, value: advanceLoading ? "Loading…" : `₹${fmt(advanceCommitted)}` },
             { label: "Commitment Amount in Settlement", value: `₹${fmt(commitAmount)}`, highlight: "text-[#D97757]" },
         ]
         : [
@@ -351,8 +366,10 @@ const ConfirmCommitDialog: React.FC<ConfirmCommitDialogProps> = ({
                     {showExceedsWarning && (
                         <div className="flex items-center gap-2 p-2.5 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-xs text-red-700 dark:text-red-300">
                             <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                            {advanceSettlement
-                                ? "Warning: Settlement amount exceeds the available commitable balance plus the advance committed amount."
+                            {blockedOverCommit
+                                ? `Not enough commitable balance: this settlement needs ₹${fmt(-remainingBalance)} more than is available on this head. It can be committed once funds are available.`
+                                : advanceSettlement
+                                ? `Warning: Settlement amount exceeds the available commitable balance plus the ${parentLabel.toLowerCase()} committed amount.`
                                 : "Warning: Commitment amount exceeds available balance."}
                         </div>
                     )}
@@ -371,7 +388,7 @@ const ConfirmCommitDialog: React.FC<ConfirmCommitDialogProps> = ({
                     <button
                         type="button"
                         onClick={onConfirm}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || blockedOverCommit || (!!advanceSettlement?.blockOverCommit && advanceLoading)}
                         className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#D97757] hover:bg-[#c66a4e] rounded-lg transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {isSubmitting ? (
@@ -821,6 +838,10 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
     bmr = "",
     parentAppId,
     advanceSettlement = false,
+    settlementParentLabel,
+    parentCommitExpected = true,
+    blockSettlementOverCommit = false,
+    allowZeroSettlement = false,
     defaultBudgetHead,
     budgetHeadIds,
     lockBudgetHead = false,
@@ -1049,7 +1070,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
     const [advanceCommitted, setAdvanceCommitted] = useState<number | "loading">("loading");
     useEffect(() => {
         if (!advanceSettlement || !showConfirmDialog) return;
-        if (!parentAppId || !projectName || !commitHead) { setAdvanceCommitted(0); return; }
+        if (!parentCommitExpected || !parentAppId || !projectName || !commitHead) { setAdvanceCommitted(0); return; }
         let cancelled = false;
         setAdvanceCommitted("loading");
         (async () => {
@@ -1077,7 +1098,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
             if (!cancelled) setAdvanceCommitted(Number(commitRow?.commitAmount) || 0);
         })();
         return () => { cancelled = true; };
-    }, [advanceSettlement, showConfirmDialog, parentAppId, projectName, commitHead, budgetHeadIds]);
+    }, [advanceSettlement, showConfirmDialog, parentCommitExpected, parentAppId, projectName, commitHead, budgetHeadIds]);
 
     // Per-head figures: use what the page supplied, otherwise load the project's own ledger so
     // every commit form shows the same balance breakup without each page wiring it up.
@@ -1167,7 +1188,9 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
         setSubmitError(null);
         const amount = parseFloat(commitAmount);
         if (!commitHead) { setSubmitError("Please select a budget head."); return; }
-        if (isNaN(amount) || amount <= 0) { setSubmitError("Please enter a valid positive amount."); return; }
+        // 0 is only meaningful for a settlement that replaces a parent commitment (it releases it).
+        const zeroAllowed = allowZeroSettlement && !!parentAppId && parentCommitExpected;
+        if (isNaN(amount) || amount < 0 || (amount === 0 && !zeroAllowed)) { setSubmitError("Please enter a valid positive amount."); return; }
         if (!commitReferenceName || !payloadFrapAppId || !projectName) {
             // Name the missing piece — "project" is almost always the culprit on
             // an Other-PI form whose page was loaded before the PI assigned their
@@ -1218,7 +1241,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
             }
 
             // If a parent app is linked, fetch its committed TID from the ledger
-            if (!refDetails && parentAppId) {
+            if (!refDetails && parentAppId && parentCommitExpected) {
                 try {
                     // The ledger API's accountHeadId param expects the Budget Head's numeric/short id,
                     // not the human-readable label — resolve it via budgetHeadIds (never the label itself).
@@ -1583,7 +1606,11 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                     onConfirm={handleCommit}
                     onCancel={() => setShowConfirmDialog(false)}
                     isSubmitting={isSubmitting}
-                    advanceSettlement={advanceSettlement ? { committed: advanceCommitted } : undefined}
+                    advanceSettlement={
+                        advanceSettlement
+                            ? { committed: advanceCommitted, parentLabel: settlementParentLabel, blockOverCommit: blockSettlementOverCommit }
+                            : undefined
+                    }
                 />
             )}
         </div>
