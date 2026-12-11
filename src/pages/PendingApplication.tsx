@@ -43,6 +43,9 @@ const getAppRoute = (app: PendingApplicationRecord) => {
             return `/reimbursement/${app.name}`;
         case "Direct Purchase":
             return `/direct-purchase/${app.name}`;
+        // Back with the project's PI for Verify & Print
+        case "UC Request":
+            return `/uc-request/${app.name}`;
         case "TA DA Settlement":
             return `/ta-da-settlement?edit=${encodeURIComponent(app.name)}`;
         case "Project Registration":

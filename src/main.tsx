@@ -90,6 +90,7 @@ import TaskRegistryDetails from './pages/TaskRegistryDetails.tsx';
 import TemporaryAdvanceDetails from './pages/application/TemporaryAdvanceDetails.tsx';
 import Payments from './pages/Payments.tsx';
 import TrackApplication from './pages/TrackApplication.tsx';
+import AddedStudents from './pages/AddedStudents.tsx';
 import AdvanceSettlementForm from './pages/application/AdvanceSettlementForm.tsx';
 import AdvanceSettlementDetails from './pages/application/AdvanceSettlementDetails.tsx';
 import DisbursalOfHonorarium from './pages/application/DisbursalOfHonorarium.tsx';
@@ -105,6 +106,7 @@ import LoanRequestDetails from './pages/application/LoanRequestDetails.tsx';
 import LoanSettlementDetails from './pages/application/LoanSettlementDetails.tsx';
 import UCRequestForm from './pages/application/UCRequestForm.tsx';
 import UCRequestDetails from './pages/application/UCRequestDetails.tsx';
+import UCFormatLibrary from './pages/application/UCFormatLibrary.tsx';
 import { UC_REQUEST_ENABLED } from './config/features';
 import MiscellaneousCommit from './pages/application/MiscellaneousCommit.tsx';
 import MiscellaneousCommitForm from './pages/application/MiscellaneousCommitForm.tsx';
@@ -836,6 +838,14 @@ const router = createBrowserRouter(
                         </AuthRouteWrapper>
                     )
                 },
+                {
+                    path: "uc-format-library",
+                    element: (
+                        <AuthRouteWrapper allowedRole="staff, RnD">
+                            <UCFormatLibrary />
+                        </AuthRouteWrapper>
+                    )
+                },
                 ] : []),
                 {
                     path: "loan-settlement/:id",
@@ -979,6 +989,14 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User">
                             <WhatsNew />
+                        </AuthRouteWrapper>
+                    )
+                },
+                {
+                    path: "added-students",
+                    element: (
+                        <AuthRouteWrapper allowedRole="Permanent Employee">
+                            <AddedStudents />
                         </AuthRouteWrapper>
                     )
                 },

@@ -1,22 +1,30 @@
-import { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { withCancellationLock } from "./CancellationLock";
 import { useFrappeGetCall, useFrappePostCall } from "frappe-react-sdk";
-import { usePutBack, putBackLabel } from "@/components/PutBack";
+import { usePutBack } from "@/components/PutBack";
 import { cn } from "@/lib/utils";
 import { ucRequestAPI } from "@/services/apiService";
-import { ChevronRight, CheckCircle2, XCircle, Printer } from "lucide-react";
+import { ChevronRight, ChevronDown, CheckCircle2, XCircle, Printer, Mail } from "lucide-react";
 import { ErrorModal } from "./ErrorModal";
 import { parseFrappeError } from "../utils/errorUtils";
 
 // Workflow actions that confirm and print in one step. After the action
 // succeeds the parent opens the print preview (onPrintAction).
-export const UC_PRINT_ACTIONS = ["Verify & Print", "Print & Send to Registrar"];
+export const UC_PRINT_ACTIONS = ["Verify & Print", "Print & Send to Registrar", "Print & Send for CA Audit"];
 
-const PRINT_ACTION_NOTE: Record<string, string> = {
+const ACTION_NOTIFY_COMPLETE = "Send Notification & Complete";
+
+// Actions whose comment is optional, with the note shown in their confirmation
+const ACTION_NOTE: Record<string, string> = {
     "Verify & Print":
         "By confirming, you verify the details of this Utilization Certificate request. The print preview opens next.",
     "Print & Send to Registrar":
-        "Confirm that the Audited UC is being printed and sent to the Registrar for offline verification. The print preview opens next.",
+        "Confirm that the UC is being printed and sent to the Registrar, and then to the Dean, for signature offline. The print preview opens next.",
+    "Print & Send for CA Audit":
+        "Confirm that the Audited UC is being printed and sent for CA audit and the Registrar, HoS and Dean signatures offline. The print preview opens next.",
+    [ACTION_NOTIFY_COMPLETE]:
+        "The applicant is emailed that the signed UC is available, and the request is marked Completed.",
 };
 
 interface UCRequestActionButtonsProps {
@@ -40,7 +48,8 @@ const CommentModal = ({
 }) => {
     const [comment, setComment] = useState("");
     const isPrintAction = UC_PRINT_ACTIONS.includes(action);
-    const commentMissing = !isPrintAction && comment.trim().length === 0;
+    const note = ACTION_NOTE[action];
+    const commentMissing = !note && comment.trim().length === 0;
 
     if (!isOpen) return null;
 
@@ -51,12 +60,12 @@ const CommentModal = ({
                     Confirm: {action}
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4">
-                    {isPrintAction ? PRINT_ACTION_NOTE[action] : "A comment is required before confirming."}
+                    {note ?? "A comment is required before confirming."}
                 </p>
                 <textarea
                     className="w-full border border-zinc-300 dark:border-zinc-700 p-3 rounded-lg text-sm mb-1 resize-none focus:outline-none focus:ring-2 focus:ring-[rgba(217,119,87,0.25)] focus:border-[#D97757] dark:bg-zinc-800 dark:text-zinc-100"
                     rows={4}
-                    placeholder={isPrintAction ? "Comment (optional)" : "Enter your comment..."}
+                    placeholder={note ? "Comment (optional)" : "Enter your comment..."}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                 />
@@ -75,7 +84,9 @@ const CommentModal = ({
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-[#D97757] hover:bg-[#c66a4e] text-white disabled:opacity-50"
                     >
                         {isPrintAction && <Printer className="w-4 h-4" />}
-                        {isLoading ? "Processing..." : isPrintAction ? "Confirm & Print" : "Confirm"}
+                        {isLoading
+                            ? "Processing..."
+                            : isPrintAction ? "Confirm & Print" : action === ACTION_NOTIFY_COMPLETE ? "Send & Complete" : "Confirm"}
                     </button>
                 </div>
             </div>
@@ -83,19 +94,24 @@ const CommentModal = ({
     );
 };
 
-const getActionStyle = (action: string): string => {
+// Same grouping/style convention as the other forms' header "Actions" dropdown
+const categorise = (action: string) => {
     const a = action.toLowerCase();
-    if (a === "approve") return "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700";
-    if (a === "reject") return "bg-red-600 hover:bg-red-700 text-white border-red-700";
-    return "bg-[#D97757] hover:bg-[#c66a4e] text-white border-[#c66a4e]";
+    if (a.includes('reject')) return 'reject';
+    if (/forward|approve|submit|verify|send|complete/.test(a)) return 'forward';
+    return 'neutral';
 };
 
-const getActionIcon = (action: string) => {
-    const a = action.toLowerCase();
-    if (UC_PRINT_ACTIONS.includes(action)) return <Printer className="w-4 h-4" />;
-    if (a === "approve") return <CheckCircle2 className="w-4 h-4" />;
-    if (a === "reject") return <XCircle className="w-4 h-4" />;
-    return <ChevronRight className="w-4 h-4" />;
+const itemStyle = (action: string) => {
+    const cat = categorise(action);
+    const icon = UC_PRINT_ACTIONS.includes(action) ? <Printer className="h-3.5 w-3.5" />
+        : action === ACTION_NOTIFY_COMPLETE ? <Mail className="h-3.5 w-3.5" />
+            : cat === 'forward' ? <CheckCircle2 className="h-3.5 w-3.5" />
+                : cat === 'reject' ? <XCircle className="h-3.5 w-3.5" />
+                    : <ChevronRight className="h-3.5 w-3.5" />;
+    if (cat === 'forward') return { icon, cls: 'text-[#D97757] hover:bg-orange-50 dark:hover:bg-orange-900/20', iconCls: 'text-[#D97757]' };
+    if (cat === 'reject') return { icon, cls: 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20', iconCls: 'text-red-500' };
+    return { icon, cls: 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-700', iconCls: 'text-zinc-400 dark:text-zinc-500' };
 };
 
 const UCRequestActionButtons = ({ docname, onActionComplete, onPrintAction }: UCRequestActionButtonsProps) => {
@@ -112,6 +128,32 @@ const UCRequestActionButtons = ({ docname, onActionComplete, onPrintAction }: UC
     const [errorModal, setErrorModal] = useState<{ open: boolean; title: string; message: string }>({
         open: false, title: "Action Failed", message: "",
     });
+
+    // Header dropdown, portalled so the page header's overflow can't clip it
+    const [dropdownOpen, setDropdownOpen] = useState(false);
+    const [dropdownPos, setDropdownPos] = useState({ top: 0, right: 0 });
+    const toggleBtnRef = useRef<HTMLButtonElement>(null);
+    const dropdownPortalRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!dropdownOpen) return;
+        const handleOutside = (e: MouseEvent) => {
+            const target = e.target as Node;
+            if (!toggleBtnRef.current?.contains(target) && !dropdownPortalRef.current?.contains(target)) {
+                setDropdownOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
+    }, [dropdownOpen]);
+
+    const handleToggleDropdown = () => {
+        if (!dropdownOpen && toggleBtnRef.current) {
+            const rect = toggleBtnRef.current.getBoundingClientRect();
+            setDropdownPos({ top: rect.bottom + window.scrollY + 4, right: window.innerWidth - rect.right });
+        }
+        setDropdownOpen((o) => !o);
+    };
 
     const handleConfirmAction = async (comment: string) => {
         try {
@@ -139,39 +181,60 @@ const UCRequestActionButtons = ({ docname, onActionComplete, onPrintAction }: UC
     const canPutBack = putBack.hasPutBack && actions.length > 0;
     if (actionsLoading || !actions.length) return null;
 
+    const groups = (['forward', 'neutral', 'reject'] as const)
+        .map((cat) => actions.filter((a) => categorise(a) === cat))
+        .filter((g) => g.length > 0);
+
     return (
         <>
-            <div className="flex gap-2 flex-wrap p-4 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm">
-                <p className="w-full text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
-                    Available Actions
-                </p>
-                {actions.map((action) => (
-                    <button
-                        key={action}
-                        onClick={() => { setSelectedAction(action); setModalOpen(true); }}
-                        disabled={!!actionLoading}
-                        className={cn(
-                            "inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm transition-all duration-200 border",
-                            "focus:outline-none focus:ring-2 focus:ring-offset-1",
-                            "disabled:opacity-50 disabled:cursor-not-allowed",
-                            getActionStyle(action),
-                        )}
-                    >
-                        {getActionIcon(action)}
-                        {actionLoading ? "Processing..." : action}
-                    </button>
-                ))}
-                {canPutBack && putBack.states.map((st) => (
-                    <button
-                        key={`pb-${st}`}
-                        onClick={() => putBack.begin(st)}
-                        disabled={putBack.loading}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm transition-all duration-200 border border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-400 dark:hover:bg-amber-900/20 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        Put to {putBackLabel(st)}
-                    </button>
-                ))}
-            </div>
+            <button
+                ref={toggleBtnRef}
+                onClick={handleToggleDropdown}
+                disabled={!!actionLoading}
+                className={cn(
+                    'inline-flex items-center gap-2 h-9 px-4 text-xs font-bold uppercase tracking-wide rounded-lg shadow-sm transition-all disabled:opacity-50',
+                    dropdownOpen
+                        ? 'bg-[#D97757] text-white border border-[#c66a4e]'
+                        : 'bg-[#FFF7ED] dark:bg-[#D97757]/15 text-[#D97757] border border-[#D97757]/40 hover:bg-[#D97757] hover:text-white dark:hover:bg-[#D97757]/30',
+                )}
+            >
+                {actionLoading ? 'Processing…' : 'Actions'}
+                <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-150', dropdownOpen && 'rotate-180')} />
+            </button>
+            {dropdownOpen && createPortal(
+                <div
+                    ref={dropdownPortalRef}
+                    style={{ position: 'absolute', top: dropdownPos.top, right: dropdownPos.right, zIndex: 9999 }}
+                    className="min-w-[230px] bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-2xl overflow-hidden"
+                >
+                    <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-900/60 border-b border-zinc-100 dark:border-zinc-700">
+                        <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
+                            Workflow Actions
+                        </span>
+                    </div>
+                    {groups.map((group, gi) => (
+                        <React.Fragment key={gi}>
+                            {gi > 0 && <div className="h-px bg-zinc-100 dark:bg-zinc-700 mx-3" />}
+                            {group.map((action) => {
+                                const { icon, cls, iconCls } = itemStyle(action);
+                                return (
+                                    <button
+                                        key={action}
+                                        onClick={() => { setDropdownOpen(false); setSelectedAction(action); setModalOpen(true); }}
+                                        disabled={!!actionLoading}
+                                        className={cn('w-full flex items-center gap-2.5 px-4 py-2.5 text-[12px] font-semibold text-left transition-colors', cls)}
+                                    >
+                                        <span className={iconCls}>{icon}</span>
+                                        {action}
+                                    </button>
+                                );
+                            })}
+                        </React.Fragment>
+                    ))}
+                    {canPutBack && putBack.menu(() => setDropdownOpen(false), groups.length > 0)}
+                </div>,
+                document.body,
+            )}
             {putBack.modal}
             <CommentModal
                 key={selectedAction}

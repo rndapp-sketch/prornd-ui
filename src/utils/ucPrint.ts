@@ -2,22 +2,45 @@ import ucTemplateRaw from "@/pages/printformat/uc_request_format.html?raw";
 import { withFrappeBase } from "@/utils/frappeUrl";
 import { buildActivityLog } from "@/utils/loanRequestPrint";
 import { ToWords } from "to-words";
+import { ucPeriodLabel } from "@/utils/ucPeriod";
 
 const ucTemplate = withFrappeBase(ucTemplateRaw);
 const toWords = new ToWords({ localeCode: "en-IN", converterOptions: { ignoreDecimal: false } });
 
-/** Attach fields of a UC Request, in the order they are printed. */
-export const UC_ATTACHMENT_FIELDS: { field: string; label: string }[] = [
+// Fixed attach fields of a UC Request. prev_uc / uc_format predate the
+// uc_attachments table and are only set on older requests.
+const LEGACY_ATTACH_FIELDS = [
     { field: "prev_uc", label: "Previous UC" },
     { field: "uc_format", label: "UC Format" },
+];
+const OFFICE_ATTACH_FIELDS = [
     { field: "staff_prepared_uc", label: "UC Prepared by R&D Office" },
-    { field: "registrar_signed_uc", label: "Registrar Verified UC" },
+    { field: "registrar_signed_uc", label: "Signed UC (Returned Offline)" },
 ];
 
-export const getUcAttachments = (data: Record<string, any>) =>
-    UC_ATTACHMENT_FIELDS
-        .filter(({ field }) => typeof data[field] === "string" && data[field].trim())
-        .map(({ field, label }) => ({ label, url: data[field] as string }));
+const hasFile = (v: unknown): v is string => typeof v === "string" && !!v.trim();
+
+/** Every document of a UC Request, in print order (applicant's, then R&D Office's). */
+export const getUcAttachments = (data: Record<string, any>) => [
+    ...LEGACY_ATTACH_FIELDS.filter(({ field }) => hasFile(data[field])).map(({ field, label }) => ({ label, url: data[field] as string })),
+    ...((data.uc_attachments || []) as any[])
+        .filter((row) => hasFile(row.attachment))
+        .map((row) => ({
+            label: [row.document_type || "Document", row.description].filter(Boolean).join(" — "),
+            url: row.attachment as string,
+        })),
+    // The filled UC documents (M3). Once their combined PDF is the "UC Prepared by R&D
+    // Office" file it already holds every document, so they are not added twice.
+    ...(hasFile(data.staff_prepared_uc) && /\/combined\//.test(data.staff_prepared_uc)
+        ? []
+        : ((data.uc_documents || []) as any[])
+            .filter((row) => hasFile(row.filled_pdf))
+            .map((row) => ({ label: `Filled: ${row.document_title}`, url: row.filled_pdf as string }))),
+    ...OFFICE_ATTACH_FIELDS.filter(({ field }) => hasFile(data[field])).map(({ field, label }) => ({
+        label: field === "staff_prepared_uc" && /\/combined\//.test(data[field]) ? "UC Documents (filled, all)" : label,
+        url: data[field] as string,
+    })),
+];
 
 const esc = (v: any) =>
     String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -44,16 +67,15 @@ const amountInWords = (v: any) => {
 };
 
 function buildDocumentsTable(data: Record<string, any>): string {
-    const rows = UC_ATTACHMENT_FIELDS.map(({ field, label }, idx) => {
-        const url = data[field];
-        const name = typeof url === "string" && url ? esc(decodeURIComponent(url.split("/").pop() || "")) : "";
-        return `
+    const docs = getUcAttachments(data);
+    const rows = docs.length
+        ? docs.map((d, idx) => `
         <tr>
             <td style="text-align:center;">${idx + 1}</td>
-            <td>${esc(label)}</td>
-            <td>${name || '<span style="color:#888;font-style:italic;">Not uploaded</span>'}</td>
-        </tr>`;
-    }).join("");
+            <td>${esc(d.label)}</td>
+            <td>${esc(decodeURIComponent(d.url.split("/").pop() || ""))}</td>
+        </tr>`).join("")
+        : `<tr><td colspan="3" style="text-align:center;color:#888;font-style:italic;">No documents uploaded.</td></tr>`;
 
     return `
     <table class="breakup-table">
@@ -80,11 +102,12 @@ export function generateUcHtml(
         ? `<div class="section-title">Comments</div><div class="remarks">${esc(data.uc_comment_if_any)}</div>`
         : "";
 
-    const registrarRow = data.uc_type === "Audited UC"
+    // Offline signatures: shown once the UC has been sent out for them
+    const registrarRow = data.hos_printed_on
         ? `<tr>
-                <td class="label">Sent to Registrar On</td>
+                <td class="label">${data.uc_type === "Audited UC" ? "Sent for CA Audit & Registrar On" : "Sent to Registrar On"}</td>
                 <td>${fmtDateTime(data.hos_printed_on)}</td>
-                <td class="label">Registrar Verified Copy</td>
+                <td class="label">Signed Copy</td>
                 <td>${data.registrar_signed_uc ? "Received" : "Awaited"}</td>
            </tr>`
         : "";
@@ -110,6 +133,7 @@ export function generateUcHtml(
         .replace("{{END_DATE}}",               fmtDate(data.prj_end_date))
         .replace("{{APPLICANT_NAME}}",         orDash(data.pi_name || data.principal_investigator_name))
         .replace("{{UC_TYPE}}",                orDash(data.uc_type))
+        .replace("{{UC_PERIOD}}",              orDash(ucPeriodLabel(data)))
         .replace("{{SANCTION_AMOUNT}}",        fmtRupee(data.total_sanction_amount))
         .replace("{{AMOUNT_IN_WORDS}}",        amountInWords(data.total_sanction_amount))
         .replace("{{DOCUMENTS_TABLE}}",        buildDocumentsTable(data))

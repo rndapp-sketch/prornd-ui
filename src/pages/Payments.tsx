@@ -4,7 +4,7 @@ import { FaExclamationCircle, FaArrowLeft, FaSearch } from 'react-icons/fa';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { GlobalLoader } from '@/components/ui/global-loader';
 
 import { ledgerService } from '@/services/ledgerService';
@@ -115,6 +115,9 @@ const Payments: React.FC = () => {
 
     // New State for Commits and Tabs
     const [pendingCommits, setPendingCommits] = useState<CommitRecord[]>([]);
+    // Set once each list has loaded at least once; the ?pay= shortcut waits for both.
+    const [commitsLoaded, setCommitsLoaded] = useState(false);
+    const [paymentsLoaded, setPaymentsLoaded] = useState(false);
     const [activeTab, setActiveTab] = useState<'history' | 'commits' | 'partial' | 'misc' | 'paid'>('commits'); // Default to commits context
     const [commitPage, setCommitPage] = useState(1);
     const commitsPerPage = 50;
@@ -213,6 +216,8 @@ const Payments: React.FC = () => {
             });
             setPendingCommits(allCommits);
         } catch (err) {
+        } finally {
+            setCommitsLoaded(true);
         }
     }, []);
 
@@ -360,6 +365,7 @@ const Payments: React.FC = () => {
             }
         } catch (err) {
         } finally {
+            setPaymentsLoaded(true);
             setIsLoading(false);
         }
     }, []);
@@ -796,6 +802,48 @@ const Payments: React.FC = () => {
         setPayConfirm({ open: true, commit });
     }, []);
 
+    // Shortcut from an application page: /payments?pay=<application id> pays that application's
+    // open commitment exactly as its own Pay button would — on its tab (Pending, Partially Paid,
+    // or Miscellaneous, which asks for a confirmation comment first). When there is nothing to
+    // pay (not in the ledger yet, or a payment already in process) a note says why.
+    const [searchParams, setSearchParams] = useSearchParams();
+    const payForApp = searchParams.get('pay');
+    const [payShortcutNote, setPayShortcutNote] = useState<string | null>(null);
+    useEffect(() => {
+        if (!payForApp || !commitsLoaded || !paymentsLoaded || !isRnDStaff) return;
+        const commit = pendingCommits.find(c => String(c.frapAppId || '') === payForApp);
+        const rawMod = String(commit?.moduleId || '');
+        const modName = moduleNameMap[rawMod];
+        const onMiscTab = !!commit && (!!MISC_TAB_MODULE_IDS[rawMod] || modName === 'Miscellaneous Commit' || modName === 'Recruitment Adhoc Contractual');
+        if (onMiscTab) {
+            setActiveTab('misc');
+            setMiscSearchQuery(payForApp);
+        } else if (commit && isPartiallyPaid(commit)) {
+            setActiveTab('partial');
+            setPartialSearch(payForApp);
+        } else {
+            setActiveTab('commits');
+            setCommitSearchQuery(payForApp);
+        }
+        if (!commit) {
+            setPayShortcutNote(
+                `No open commitment found for ${payForApp}. A commitment reaches the ledger shortly after approval: refresh in a minute. If it has already been paid, see the History tab.`,
+            );
+        } else if (blockingPayment(commit)) {
+            setPayShortcutNote(`A payment for ${payForApp} is already in process: see the History tab.`);
+        } else {
+            setPayShortcutNote(null);
+            if (onMiscTab) requestPayConfirmation(commit);
+            else initiatePaymentForCommit(commit);
+        }
+        const next = new URLSearchParams(searchParams);
+        next.delete('pay');
+        setSearchParams(next, { replace: true });
+        // blockingPayment / isPartiallyPaid read the loaded lists; the loaded flags gate this
+        // to run once, after both lists are in.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [payForApp, commitsLoaded, paymentsLoaded, isRnDStaff, pendingCommits]);
+
     const cancelPayConfirmation = useCallback(() => {
         if (isSubmittingPayConfirm) return;
         setPayConfirm({ open: false, commit: null });
@@ -878,6 +926,14 @@ const Payments: React.FC = () => {
                         </div>
                     </div>
                 </FrappeCard>
+                {payShortcutNote && (
+                    <div className="mb-3 flex items-start justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-950/20 px-4 py-2.5 text-[12.5px] font-medium text-amber-800 dark:text-amber-300">
+                        <span>{payShortcutNote}</span>
+                        <button onClick={() => setPayShortcutNote(null)} className="shrink-0 text-amber-700 hover:text-amber-900" aria-label="Dismiss">
+                            <X className="h-4 w-4" />
+                        </button>
+                    </div>
+                )}
 
                 {/* Tabs */}
                 <div className="mb-3 flex gap-2 border-t-2 border-[#4A6CF7]/35 pt-3 dark:border-[#818CF8]/35 overflow-x-auto" role="tablist">
