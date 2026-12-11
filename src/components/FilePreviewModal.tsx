@@ -10,6 +10,7 @@ import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { ResizeEdges } from '@/components/ResizeEdges';
 import { readDocx } from '@/utils/docx/docxModel';
 import { renderFilledHtml } from '@/utils/docx/docxPdf';
+import { parseFrappeError } from '@/utils/errorUtils';
 
 const fileNameOf = (url: string) => {
     try {
@@ -49,6 +50,7 @@ export const FilePreviewModal = ({ url, title, onClose }: { url: string; title?:
             if (IMAGE.includes(ext)) { setView({ kind: 'src', src: getFileUrl(url), frame: 'img' }); return; }
             if (!OFFICE.includes(ext)) { setView({ kind: 'none', message: 'This kind of file cannot be shown here.' }); return; }
             let reason = '';
+            let storageDown = false;
             try {
                 const res = (await preview({ file_url: url }))?.message;
                 if (res?.status === 'success' && res.pdf) {
@@ -59,13 +61,18 @@ export const FilePreviewModal = ({ url, title, onClose }: { url: string; title?:
                 }
                 reason = res?.message || '';
             } catch (e) {
-                reason = (e as Error).message;
+                reason = parseFrappeError(e);
+                // The file store itself is down: reading the file again here would fail too
+                storageDown = (e as { httpStatus?: number })?.httpStatus === 503;
             }
             // No LibreOffice on the server: a .docx can still be shown by reading it here
-            if (ext === 'docx') {
+            if (ext === 'docx' && !storageDown) {
                 try {
                     const r = await fetch(getFileUrl(url), { credentials: 'include' });
-                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                    if (!r.ok) {
+                        const body = await r.json().catch(() => null);
+                        throw new Error(body?._server_messages ? parseFrappeError(body) : `HTTP ${r.status}`);
+                    }
                     const { model } = await readDocx(await r.arrayBuffer());
                     if (!cancelled) setView({ kind: 'html', html: renderFilledHtml(model, [], {}), note: 'Simplified view — the downloaded file shows the exact layout.' });
                     return;
@@ -73,7 +80,7 @@ export const FilePreviewModal = ({ url, title, onClose }: { url: string; title?:
                     reason = (e as Error).message;
                 }
             }
-            if (!cancelled) setView({ kind: 'none', message: `This file can't be shown here${reason ? ` (${reason})` : ''}. Download it to open it.` });
+            if (!cancelled) setView({ kind: 'none', message: storageDown ? reason : `This file can't be shown here${reason ? ` (${reason})` : ''}. Download it to open it.` });
         })();
         return () => { cancelled = true; if (blobUrl) URL.revokeObjectURL(blobUrl); };
     }, [url, ext, preview]);
