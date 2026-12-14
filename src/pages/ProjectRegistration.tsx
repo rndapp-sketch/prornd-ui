@@ -349,7 +349,8 @@ const MemoizedFormField = memo(
                             <input
                                 type="checkbox"
                                 className={checkboxClasses}
-                                checked={!!value}
+                                // Frappe defaults arrive as strings ("0"), which !!value would treat as ticked.
+                                checked={!!Number(value)}
                                 onChange={(e) =>
                                     onChange(
                                         field.fieldname,
@@ -826,6 +827,7 @@ const MemoizedBudgetTable = memo(
         totalBudgetAmount,
         allowYearActions = true,
         readOnly = false,
+        headLabels = {},
     }: any) => (
         <div className="space-y-3">
             {/* How to fill this table (display only) */}
@@ -904,7 +906,7 @@ const MemoizedBudgetTable = memo(
                                                     (o: any) => o.value === row.head,
                                                 ) && (
                                                     <option value={row.head}>
-                                                        {row.head}
+                                                        {headLabels[row.head] || row.head}
                                                     </option>
                                                 )}
                                             {budgetHeadOptions.map(
@@ -913,7 +915,7 @@ const MemoizedBudgetTable = memo(
                                                         key={option.value}
                                                         value={option.value}
                                                     >
-                                                        {option.label}
+                                                        {headLabels[option.value] || option.label}
                                                     </option>
                                                 ),
                                             )}
@@ -1607,7 +1609,7 @@ const ProjectRegistration: React.FC = () => {
                         "Operational",
                         parseFloat(currentData.cat_d_oe_base) || 0,
                     ),
-                    makeRow("Others", parseFloat(currentData.cat_d_gst_amt) || 0),
+                    makeRow("GST", parseFloat(currentData.cat_d_gst_amt) || 0),
                 ];
             } else if (
                 category.includes("Routine") &&
@@ -1623,7 +1625,7 @@ const ProjectRegistration: React.FC = () => {
                         parseFloat(currentData.cat_ef_honorarium) || 0,
                     ),
                     makeRow(
-                        "Others",
+                        "GST",
                         parseFloat(currentData.cat_ef_gst) || 0,
                     ),
                 ];
@@ -1638,7 +1640,7 @@ const ProjectRegistration: React.FC = () => {
                         parseFloat(currentData.cat_ef_honorarium) || 0,
                     ),
                     makeRow(
-                        "Others",
+                        "GST",
                         parseFloat(currentData.cat_ef_gst) || 0,
                     ),
                 ];
@@ -1700,6 +1702,28 @@ const ProjectRegistration: React.FC = () => {
             return { ...nextData, ...calculateParentTotals(nextData) };
         });
     }, [isConsultancyProject, budgetYears.length, calculateParentTotals]);
+
+    // Consultancy budget heads keep their Budget Head master names (Accounts maps them to ids);
+    // only the label shown in the table changes per category.
+    const consultancyHeadLabels = useMemo((): Record<string, string> => {
+        if (!isConsultancyProject) return {};
+        const category = formData.consultancy_category || "";
+        if (category.startsWith("Category D")) return { Operational: "Operational Expense" };
+        return {};
+    }, [isConsultancyProject, formData.consultancy_category]);
+
+    // Consultancy rows saved before GST had its own head used "Others" for the GST amount.
+    useEffect(() => {
+        if (!isConsultancyProject) return;
+        const rows = formData.proposed_budget_breakup || [];
+        if (!rows.some((row: any) => row.head === "Others")) return;
+        setFormData((prev) => ({
+            ...prev,
+            proposed_budget_breakup: (prev.proposed_budget_breakup || []).map((row: any) =>
+                row.head === "Others" ? { ...row, head: "GST" } : row,
+            ),
+        }));
+    }, [isConsultancyProject, formData.proposed_budget_breakup]);
 
     const calculateEndDate = useCallback((currentData: FormData) => {
         const startDate = currentData.prj_start_date;
@@ -4676,7 +4700,13 @@ Endorsement is optional. You may continue completing Project Registration while 
                                                 }
                                                 allowYearActions={!isConsultancyProject}
                                                 readOnly={isConsultancyProject}
+                                                headLabels={consultancyHeadLabels}
                                             />
+                                            {isConsultancyProject && formData.consultancy_category?.startsWith("Category D") && (
+                                                <p className="text-xs text-[var(--psd-body)]">
+                                                    Overhead = Institute Share + Overhead on Consultancy Fee + Overhead on Operational Expense.
+                                                </p>
+                                            )}
                                             {showMoneyReceived && (
                                                 <div className="space-y-4 border-t border-zinc-300 dark:border-zinc-700 pt-6">
                                                     {renderField("money_recieved")}
