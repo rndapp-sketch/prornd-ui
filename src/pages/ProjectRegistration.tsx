@@ -55,6 +55,14 @@ import { LocalDraftNotice, LocalDraftChooser, LocalDraftRestoreDialog, LocalDraf
 import { useLocalProjectDraft } from "@/hooks/useLocalProjectDraft";
 import { hasMeaningfulInput, listLocalDrafts } from "@/utils/localProjectDrafts";
 import "@/pages/dashboards/projectStaffDashboard.css";
+import {
+    type QuickFundState,
+    buildQuickFundPayload,
+    emptyQuickFund,
+    quickFundFromDocs,
+    validateQuickFund,
+} from "@/components/project/quickFund";
+import QuickFundSection from "@/components/project/QuickFundSection";
 
 // --- TYPE DEFINITIONS ---
 interface Field {
@@ -341,7 +349,8 @@ const MemoizedFormField = memo(
                             <input
                                 type="checkbox"
                                 className={checkboxClasses}
-                                checked={!!value}
+                                // Frappe defaults arrive as strings ("0"), which !!value would treat as ticked.
+                                checked={!!Number(value)}
                                 onChange={(e) =>
                                     onChange(
                                         field.fieldname,
@@ -818,6 +827,7 @@ const MemoizedBudgetTable = memo(
         totalBudgetAmount,
         allowYearActions = true,
         readOnly = false,
+        headLabels = {},
     }: any) => (
         <div className="space-y-3">
             {/* How to fill this table (display only) */}
@@ -896,7 +906,7 @@ const MemoizedBudgetTable = memo(
                                                     (o: any) => o.value === row.head,
                                                 ) && (
                                                     <option value={row.head}>
-                                                        {row.head}
+                                                        {headLabels[row.head] || row.head}
                                                     </option>
                                                 )}
                                             {budgetHeadOptions.map(
@@ -905,7 +915,7 @@ const MemoizedBudgetTable = memo(
                                                         key={option.value}
                                                         value={option.value}
                                                     >
-                                                        {option.label}
+                                                        {headLabels[option.value] || option.label}
                                                     </option>
                                                 ),
                                             )}
@@ -1599,7 +1609,7 @@ const ProjectRegistration: React.FC = () => {
                         "Operational",
                         parseFloat(currentData.cat_d_oe_base) || 0,
                     ),
-                    makeRow("Others", parseFloat(currentData.cat_d_gst_amt) || 0),
+                    makeRow("GST", parseFloat(currentData.cat_d_gst_amt) || 0),
                 ];
             } else if (
                 category.includes("Routine") &&
@@ -1615,7 +1625,7 @@ const ProjectRegistration: React.FC = () => {
                         parseFloat(currentData.cat_ef_honorarium) || 0,
                     ),
                     makeRow(
-                        "Others",
+                        "GST",
                         parseFloat(currentData.cat_ef_gst) || 0,
                     ),
                 ];
@@ -1630,7 +1640,7 @@ const ProjectRegistration: React.FC = () => {
                         parseFloat(currentData.cat_ef_honorarium) || 0,
                     ),
                     makeRow(
-                        "Others",
+                        "GST",
                         parseFloat(currentData.cat_ef_gst) || 0,
                     ),
                 ];
@@ -1692,6 +1702,28 @@ const ProjectRegistration: React.FC = () => {
             return { ...nextData, ...calculateParentTotals(nextData) };
         });
     }, [isConsultancyProject, budgetYears.length, calculateParentTotals]);
+
+    // Consultancy budget heads keep their Budget Head master names (Accounts maps them to ids);
+    // only the label shown in the table changes per category.
+    const consultancyHeadLabels = useMemo((): Record<string, string> => {
+        if (!isConsultancyProject) return {};
+        const category = formData.consultancy_category || "";
+        if (category.startsWith("Category D")) return { Operational: "Operational Expense" };
+        return {};
+    }, [isConsultancyProject, formData.consultancy_category]);
+
+    // Consultancy rows saved before GST had its own head used "Others" for the GST amount.
+    useEffect(() => {
+        if (!isConsultancyProject) return;
+        const rows = formData.proposed_budget_breakup || [];
+        if (!rows.some((row: any) => row.head === "Others")) return;
+        setFormData((prev) => ({
+            ...prev,
+            proposed_budget_breakup: (prev.proposed_budget_breakup || []).map((row: any) =>
+                row.head === "Others" ? { ...row, head: "GST" } : row,
+            ),
+        }));
+    }, [isConsultancyProject, formData.proposed_budget_breakup]);
 
     const calculateEndDate = useCallback((currentData: FormData) => {
         const startDate = currentData.prj_start_date;
@@ -2381,8 +2413,39 @@ const ProjectRegistration: React.FC = () => {
 
     const ALWAYS_HIDDEN_FIELDS = ["department_head", "head_approver"];
 
-    // "Is money already recieved" checkbox — hidden until its visibility rule is decided.
-    const showMoneyReceived = false;
+    // "Is money already recieved" — only for Consultancy Category E / T.
+    const showMoneyReceived =
+        formData.project_type === "Consultancy" &&
+        /^Category [ET]\b/.test(formData.consultancy_category || "");
+
+    useEffect(() => {
+        if (!showMoneyReceived && Number(formData.money_recieved)) {
+            setFormData((prev) => ({ ...prev, money_recieved: 0 }));
+        }
+    }, [showMoneyReceived, formData.money_recieved]);
+
+    // Ticked: the Fund Sanction and Fund Received forms are filled in the Budget tab and
+    // saved as drafts with the registration (backend: project_registration/quick_fund.py).
+    const quickFundActive = showMoneyReceived && !!Number(formData.money_recieved);
+    const quickFundSupported = fields.some((f) => f.fieldname === "money_recieved");
+    const [quickFund, setQuickFund] = useState<QuickFundState>(emptyQuickFund);
+    const quickFundLoadedFor = useRef<string | null>(null);
+    const { data: quickFundDrafts } = useFrappeGetCall<{ message: any }>(
+        "rndopsapp.rndopsapp.doctype.project_registration.quick_fund.get_quick_fund_drafts",
+        { docname },
+        docname && quickFundSupported ? `quick-fund-${docname}` : null,
+    );
+    useEffect(() => {
+        if (!docname || !quickFundDrafts?.message || quickFundLoadedFor.current === docname) return;
+        quickFundLoadedFor.current = docname;
+        setQuickFund(quickFundFromDocs(quickFundDrafts.message, budgetYears.length));
+    }, [quickFundDrafts, docname, budgetYears.length]);
+
+    /** `quick_fund` argument for the save endpoints; {} removes any drafts when unticked. */
+    const getQuickFundArg = async () =>
+        quickFundSupported
+            ? { quick_fund: JSON.stringify(quickFundActive ? await buildQuickFundPayload(quickFund) : {}) }
+            : {};
 
     const CONSULTANCY_CALCULATED_FIELDS = new Set([
         "cat_d_project_cost_excl_gst",
@@ -2728,7 +2791,10 @@ const ProjectRegistration: React.FC = () => {
     const handleSubmit = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         if (isSubmitting || isSavingDraft) return;
-        const errors = validateMandatoryFields();
+        const errors = [
+            ...validateMandatoryFields(),
+            ...(quickFundActive ? validateQuickFund(quickFund) : []),
+        ];
         if (errors.length > 0) {
             setValidationErrors(errors);
             return;
@@ -2736,7 +2802,7 @@ const ProjectRegistration: React.FC = () => {
         setIsSubmitting(true);
         try {
             const { doc_data, files } = await prepareDataWithFiles();
-            await submitForm({ docname, doc: doc_data, files });
+            await submitForm({ docname, doc: doc_data, files, ...(await getQuickFundArg()) });
         } catch (err: any) {
             setErrorModal({
                 open: true,
@@ -2831,6 +2897,7 @@ const ProjectRegistration: React.FC = () => {
                 doc_data: JSON.stringify(doc_data),
                 files: files.length > 0 ? files : null,
                 html_content: endorsementHtml,
+                ...(await getQuickFundArg()),
             };
 
 
@@ -2854,7 +2921,10 @@ const ProjectRegistration: React.FC = () => {
     const handleConfirmSubmitInstead = async () => {
         setShowSubmitInsteadModal(false);
         if (isSubmitting || isSavingDraft) return;
-        const errors = validateMandatoryFields();
+        const errors = [
+            ...validateMandatoryFields(),
+            ...(quickFundActive ? validateQuickFund(quickFund) : []),
+        ];
         if (errors.length > 0) {
             setValidationErrors(errors);
             return;
@@ -2862,7 +2932,7 @@ const ProjectRegistration: React.FC = () => {
         setIsSubmitting(true);
         try {
             const { doc_data, files } = await prepareDataWithFiles();
-            await submitForm({ docname, doc: doc_data, files });
+            await submitForm({ docname, doc: doc_data, files, ...(await getQuickFundArg()) });
         } catch (err: any) {
             setErrorModal({
                 open: true,
@@ -4588,7 +4658,6 @@ Endorsement is optional. You may continue completing Project Registration while 
                                                     <span>Consultancy projects use a single read-only budget column calculated from consultancy inputs. Duration months/days do not split this budget into years.</span>
                                                 </div>
                                             )}
-                                            {showMoneyReceived && renderField("money_recieved")}
                                             <p className="font-semibold text-sm text-zinc-700 dark:text-zinc-300">
                                                 {isConsultancyProject
                                                     ? "Provide the single proposed budget breakup for this consultancy project."
@@ -4631,7 +4700,34 @@ Endorsement is optional. You may continue completing Project Registration while 
                                                 }
                                                 allowYearActions={!isConsultancyProject}
                                                 readOnly={isConsultancyProject}
+                                                headLabels={consultancyHeadLabels}
                                             />
+                                            {isConsultancyProject && formData.consultancy_category?.startsWith("Category D") && (
+                                                <p className="text-xs text-[var(--psd-body)]">
+                                                    Overhead = Institute Share + Overhead on Consultancy Fee + Overhead on Operational Expense.
+                                                </p>
+                                            )}
+                                            {showMoneyReceived && (
+                                                <div className="space-y-4 border-t border-zinc-300 dark:border-zinc-700 pt-6">
+                                                    {renderField("money_recieved")}
+                                                    {quickFundActive && (
+                                                        <>
+                                                            <p className="text-xs text-[var(--psd-body)]">
+                                                                The separate Fund Sanction step is skipped. Fill the sanction and received details below — they are saved with this registration, and both are approved and sent to Accounts automatically when the project is approved — no separate approval is needed.
+                                                            </p>
+                                                            <QuickFundSection
+                                                                value={quickFund}
+                                                                onChange={setQuickFund}
+                                                                budgetRows={budgetTableData}
+                                                                yearCount={budgetYears.length}
+                                                                defaultBankAccount={formData.account_number || formData.enter_scheme_number || ""}
+                                                                projectRef={docname || ""}
+                                                                disabled={!isEditMode}
+                                                            />
+                                                        </>
+                                                    )}
+                                                </div>
+                                            )}
                                             <div className="space-y-6 border-t border-zinc-300 dark:border-zinc-700 pt-8">
                                                 <div>
                                                     <p className="font-semibold text-sm text-zinc-700 dark:text-zinc-300">

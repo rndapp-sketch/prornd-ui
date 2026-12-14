@@ -8,6 +8,31 @@ interface LedgerRow {
     paymentAmount?: number | null;
 }
 
+// --- "Do you require financial assistance?" -------------------------------------------
+//   Yes                     – commit now; only when the Account Head has commitable balance,
+//                             and the commitment is capped at that balance.
+//   No                      – leave only, no fund expenditure: no commitment, no settlement.
+//   Subject to Availability – only when the head has no commitable balance: approved without
+//                             a commitment, settled later once funds are available.
+export const FA_YES = "Yes";
+export const FA_NO = "No";
+export const FA_SUBJECT_TO_AVAILABILITY = "Subject to Availability";
+
+export const TRAVEL_NO_SETTLE_MESSAGE =
+    "This travel did not request financial assistance (leave only, no fund expenditure), so it cannot be settled.";
+
+/**
+ * Whether a Travel may be settled under the financial-assistance rules: a "No" travel may not.
+ * Only travels created after the rule went live carry `fa_rules_v2`; older "No" travels keep
+ * their old behaviour. The backend refuses the settlement too (TA DA Settlement.validate).
+ */
+export const travelSettleBlockedByAssistance = (doc: {
+    travel_financial_assistance?: string | null;
+    fa_rules_v2?: number | string | boolean | null;
+}): boolean =>
+    Number(doc?.fa_rules_v2 || 0) === 1 &&
+    String(doc?.travel_financial_assistance ?? "").trim() === FA_NO;
+
 /**
  * Whether a Travel application actually asked for an advance.
  *

@@ -1,4 +1,5 @@
 import React, { memo, useCallback } from "react";
+import { useFrappeAuth } from "frappe-react-sdk";
 import { cn } from "@/lib/utils";
 import {
   isFieldVisible,
@@ -1052,7 +1053,7 @@ const FormSection = ({
 // --- MAIN DYNAMIC FORM RENDERER ---
 export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
   fields,
-  formData,
+  formData: rawFormData,
   linkOptions,
   onChange,
   onFileChange,
@@ -1072,6 +1073,16 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
   hideTableLabels = false,
   overheadFund = false,
 }) => {
+  // depends_on/hidden expressions from the backend can reference frappe.session.user
+  // (evalExpression.ts substitutes it with doc._currentUser) — that key is never set
+  // by any caller, so such expressions always resolved against '' instead of the
+  // real logged-in user. Stamp it onto formData here, once, for every form.
+  const { currentUser } = useFrappeAuth();
+  const formData = React.useMemo(
+    () => (rawFormData._currentUser ? rawFormData : { ...rawFormData, _currentUser: currentUser || "" }),
+    [rawFormData, currentUser],
+  );
+
   // --- OVERHEAD FUNDS: every Budget Head selector is fixed to "Overhead" ---
   // Detection and value both live in @/hooks/useIsOverheadProject, shared with the
   // hand-rolled field loops in TemporaryAdvance and DirectPurchase so the rule is

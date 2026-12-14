@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { X, Search, Loader2, GraduationCap, CheckCircle2, AlertCircle } from "lucide-react";
 import { useFrappePostCall, useFrappeGetCall } from "frappe-react-sdk";
 import { studentAPI } from "@/services/apiService";
@@ -11,6 +12,8 @@ import { cn } from "@/lib/utils";
 interface AddStudentModalProps {
     isOpen: boolean;
     onClose: () => void;
+    /** Called after a student is successfully added, so the caller can refresh its list. */
+    onSuccess?: () => void;
 }
 
 interface StudentData {
@@ -29,6 +32,11 @@ interface PiProject {
     project_title: string;
 }
 
+interface UserSuggestion {
+    email: string;
+    fullName?: string;
+}
+
 const extractError = (err: any): string => {
     const serverMessages = err?._server_messages;
     if (serverMessages) {
@@ -43,12 +51,41 @@ const extractError = (err: any): string => {
     return err?.message || err?.exc || "Something went wrong. Please try again.";
 };
 
-export const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClose }) => {
+export const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClose, onSuccess }) => {
     const [email, setEmail] = React.useState("");
     const [student, setStudent] = React.useState<StudentData | null>(null);
     const [selectedProjects, setSelectedProjects] = React.useState<string[]>([]);
     const [error, setError] = React.useState<string | null>(null);
     const [success, setSuccess] = React.useState<string | null>(null);
+    const [allUsers, setAllUsers] = React.useState<UserSuggestion[]>([]);
+    const [showSuggestions, setShowSuggestions] = React.useState(false);
+    const [dropdownRect, setDropdownRect] = React.useState<{ top: number; left: number; width: number } | null>(null);
+    const emailFieldRef = React.useRef<HTMLDivElement>(null);
+
+    const updateDropdownRect = () => {
+        const el = emailFieldRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const dropdownHeight = 208; // max-h-52
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const top = spaceBelow < dropdownHeight && rect.top > dropdownHeight
+            ? rect.top - dropdownHeight - 4
+            : rect.bottom + 4;
+        setDropdownRect({ top, left: rect.left, width: rect.width });
+    };
+
+    // Keep the dropdown glued to the field while the modal body scrolls or the
+    // window resizes, instead of drifting away from the input.
+    React.useEffect(() => {
+        if (!showSuggestions) return;
+        const handler = () => updateDropdownRect();
+        window.addEventListener("scroll", handler, true);
+        window.addEventListener("resize", handler);
+        return () => {
+            window.removeEventListener("scroll", handler, true);
+            window.removeEventListener("resize", handler);
+        };
+    }, [showSuggestions]);
 
     const { call: fetchStudent, loading: fetching } = useFrappePostCall<{
         message: { status: string; data: StudentData };
@@ -58,12 +95,45 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClos
         message: { status: string; docname: string; message: string };
     }>(studentAPI.addStudent);
 
+    const { call: getListCall } = useFrappePostCall<{
+        message: { name: string; full_name?: string }[];
+    }>("frappe.client.get_list");
+
     // Load the PI's own projects once the modal is open.
     const { data: projectsResp, isLoading: loadingProjects } = useFrappeGetCall<{
         message: { status: string; data: PiProject[] };
     }>(studentAPI.getPiProjects, undefined, isOpen ? undefined : null);
 
     const piProjects = projectsResp?.message?.data ?? [];
+
+    // Load every enabled user with the Student role once, so the email field can
+    // suggest as you type instead of requiring the exact address up front — and so
+    // it doesn't suggest staff/PI accounts that can't be added as a student.
+    React.useEffect(() => {
+        if (!isOpen || allUsers.length > 0) return;
+        getListCall({
+            doctype: "User",
+            fields: ["name", "full_name"],
+            filters: [["enabled", "=", 1], ["Has Role", "role", "=", "Student"]],
+            limit_page_length: 0,
+        })
+            .then((res) => {
+                const users = (res?.message ?? [])
+                    .filter((u) => u.name !== "Administrator" && u.name !== "Guest")
+                    .map((u) => ({ email: u.name, fullName: u.full_name }));
+                setAllUsers(users);
+            })
+            .catch(() => { /* suggestions are a convenience, not required */ });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen]);
+
+    const suggestions = React.useMemo(() => {
+        const q = email.trim().toLowerCase();
+        if (!q) return [];
+        return allUsers
+            .filter((u) => u.email.toLowerCase().includes(q) || u.fullName?.toLowerCase().includes(q))
+            .slice(0, 8);
+    }, [email, allUsers]);
 
     // Reset everything when the modal is closed.
     React.useEffect(() => {
@@ -73,6 +143,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClos
             setSelectedProjects([]);
             setError(null);
             setSuccess(null);
+            setShowSuggestions(false);
         }
     }, [isOpen]);
 
@@ -118,6 +189,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClos
             setStudent(null);
             setEmail("");
             setSelectedProjects([]);
+            onSuccess?.();
         } catch (err) {
             setError(extractError(err));
         }
@@ -166,15 +238,44 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClos
                             Student Email ID
                         </Label>
                         <div className="flex gap-2">
-                            <Input
-                                id="student-email"
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                onKeyDown={(e) => e.key === "Enter" && handleFetch()}
-                                placeholder="e.g. a.sumit"
-                                className="flex-1 h-9 text-[13px]"
-                                disabled={fetching || submitting}
-                            />
+                            <div ref={emailFieldRef} className="relative flex-1">
+                                <Input
+                                    id="student-email"
+                                    value={email}
+                                    onChange={(e) => { setEmail(e.target.value); updateDropdownRect(); setShowSuggestions(true); }}
+                                    onFocus={() => { updateDropdownRect(); setShowSuggestions(true); }}
+                                    onBlur={() => setTimeout(() => setShowSuggestions(false), 100)}
+                                    onKeyDown={(e) => e.key === "Enter" && handleFetch()}
+                                    placeholder="e.g. a.sumit"
+                                    className="h-9 text-[13px]"
+                                    disabled={fetching || submitting}
+                                    autoComplete="off"
+                                />
+                                {showSuggestions && suggestions.length > 0 && dropdownRect && createPortal(
+                                    <div
+                                        style={{ position: "fixed", top: dropdownRect.top, left: dropdownRect.left, width: dropdownRect.width }}
+                                        className="z-[200] max-h-52 overflow-y-auto rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#18181B] shadow-lg"
+                                    >
+                                        {suggestions.map((u) => (
+                                            <button
+                                                key={u.email}
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => { setEmail(u.email); setShowSuggestions(false); }}
+                                                className="flex w-full flex-col items-start px-3 py-2 text-left hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] transition-colors"
+                                            >
+                                                <span className="text-[12.5px] font-semibold text-[#18181B] dark:text-[#E4E4E7] truncate w-full">
+                                                    {u.fullName || u.email}
+                                                </span>
+                                                {u.fullName && (
+                                                    <span className="text-[10.5px] text-[#71717A] truncate w-full">{u.email}</span>
+                                                )}
+                                            </button>
+                                        ))}
+                                    </div>,
+                                    document.body,
+                                )}
+                            </div>
                             <Button
                                 onClick={handleFetch}
                                 disabled={fetching || submitting}

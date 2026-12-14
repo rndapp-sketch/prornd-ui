@@ -1,5 +1,6 @@
 
 import { safeStorage } from "@/lib/safeStorage";
+import { UC_REQUEST_ENABLED } from "@/config/features";
 import { FRAPPE_BASE_URL, frappeUrl } from "@/utils/frappeUrl";
 import React from "react";
 import {
@@ -57,7 +58,6 @@ import { useAppwriteSession } from "@/hooks/useAppwriteSession";
 import { useMyModules } from "@/hooks/useMyModules";
 import { useUnreadCount } from "@/hooks/useUnreadCount";
 import { HelpModule } from "./HelpModule";
-import { AddStudentModal } from "./AddStudentModal";
 import { usePutBackCount, usePutBackNotice } from "@/hooks/usePutBackNotice";
 import { useRecruitmentAdvertisementPending } from "@/hooks/useRecruitmentAdvertisementPending";
 import "@/pages/dashboards/projectStaffDashboard.css";
@@ -92,7 +92,6 @@ export function AppSidebar() {
     const [openSubMenus, setOpenSubMenus] = useState<string[]>([]);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
-    const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
     const { mutate } = useSWRConfig();
     const appwriteSession = useAppwriteSession();
     const { unreadCount } = useUnreadCount(appwriteSession.user?.$id ?? null);
@@ -299,6 +298,7 @@ export function AppSidebar() {
         { label: "ID Card Management", path: "/hr-id-card-management", visible: hasAnyRole(["staff, RnD"]) },
         { label: "Upload Director PDF", path: "/director-pdf-upload", visible: canUploadDirectorPdf },
         { label: "Faculty Admission PDF Upload", path: "/top-up-fellowship-faculty-admission", visible: canUploadDirectorPdf },
+        { label: "UC Format Library", path: "/uc-format-library", visible: UC_REQUEST_ENABLED && hasAnyRole(["staff, RnD"]) },
     ].filter((sub) => sub.visible);
 
     const financeGroupSubMenu: SubMenuItem[] = [
@@ -435,7 +435,7 @@ export function AppSidebar() {
         {
             label: "Add Student",
             icon: GraduationCap,
-            action: () => setIsAddStudentOpen(true),
+            path: "/added-students",
         },
         {
             label: "Track Application",
@@ -1037,7 +1037,6 @@ export function AppSidebar() {
                 </SidebarFooter>
             </Sidebar>
             <HelpModule isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-            <AddStudentModal isOpen={isAddStudentOpen} onClose={() => setIsAddStudentOpen(false)} />
         </>
     );
 }

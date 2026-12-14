@@ -46,7 +46,7 @@ const MODULE_OPTIONS: { label: string; short: string; value: ModuleFilter }[] = 
     { label: "Indent General Form", short: "IGF", value: "Indent General Form" },
     { label: "Travel", short: "Travel", value: "Travel" },
     { label: "Disbursal of Honorarium", short: "Honorarium", value: "Disbursal of Honorarium" },
-    ...(UC_REQUEST_ENABLED ? [{ label: "UC Request (Registrar)", short: "UC", value: "UC Request" as const }] : []),
+    ...(UC_REQUEST_ENABLED ? [{ label: "UC Request (Offline Signed)", short: "UC", value: "UC Request" as const }] : []),
 ];
 
 const MODULE_BADGE: Record<string, { bg: string; text: string }> = {
@@ -155,7 +155,7 @@ const DirectorPdfUpload = () => {
         {},
     );
 
-    // Audited UCs come back from the Registrar (not the Director) — same upload flow
+    // UCs come back signed offline (Registrar / Dean / CA audit), not by the Director — same upload flow
     const {
         data: ucData,
         isLoading: ucLoading,

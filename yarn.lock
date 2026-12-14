@@ -1305,6 +1305,11 @@
   resolved "https://registry.npmjs.org/@tiptap/extension-strike/-/extension-strike-3.32.2.tgz"
   integrity sha512-i3d4vCrZySS9g5nGa5W0LS6LPMKxcAnJO6uADTnGVlKK0ewklcWWZbZ9GB/Fpx/IjKAvXWeayjfsNpTae/yVZg==
 
+"@tiptap/extension-table@3.32.2":
+  version "3.32.2"
+  resolved "https://registry.yarnpkg.com/@tiptap/extension-table/-/extension-table-3.32.2.tgz#e6f6416254210ef5e7a0a26036107c1ae24016b7"
+  integrity sha512-CIFQaKOwdNFPaApymZRNhAnpGpl3Y53V1sqTgQV9FtI4qi6H3mAR032GtasUzo7DpBaOHpNNbMgph0yyVCJF9g==
+
 "@tiptap/extension-task-item@3.32.2":
   version "3.32.2"
   resolved "https://registry.npmjs.org/@tiptap/extension-task-item/-/extension-task-item-3.32.2.tgz"

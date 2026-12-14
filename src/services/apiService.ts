@@ -325,6 +325,30 @@ export const indentGeneralFormAPI = {
     getPiProjects: `${API_BASE}.indent_general_form.indent_general_form.get_igf_pi_projects`,
 };
 
+// UC Format Library — agency UC / SoE formats kept once in MinIO (rndopsapp/uc_format_library.py)
+const UC_FORMAT_LIBRARY = 'rndopsapp.rndopsapp.uc_format_library';
+export const ucFormatLibraryAPI = {
+    list: `${UC_FORMAT_LIBRARY}.list_formats`,
+    upload: `${UC_FORMAT_LIBRARY}.upload_format`,
+    updateDetails: `${UC_FORMAT_LIBRARY}.update_format_details`,
+    replaceFile: `${UC_FORMAT_LIBRARY}.replace_format_file`,
+    setStatus: `${UC_FORMAT_LIBRARY}.set_format_status`,
+    remove: `${UC_FORMAT_LIBRARY}.delete_format`,
+    findByFile: `${UC_FORMAT_LIBRARY}.find_by_file`,
+    addUcDocument: `${UC_FORMAT_LIBRARY}.add_uc_document`,
+    removeUcDocument: `${UC_FORMAT_LIBRARY}.remove_uc_document`,
+    saveFill: `${UC_FORMAT_LIBRARY}.save_uc_document_fill`,
+    saveLayoutToLibrary: `${UC_FORMAT_LIBRARY}.save_mapping_to_library`,
+    previousHeadMapping: `${UC_FORMAT_LIBRARY}.get_previous_head_mapping`,
+    setUcPeriod: `${UC_FORMAT_LIBRARY}.set_uc_period`,
+    storeOutputs: `${UC_FORMAT_LIBRARY}.store_uc_document_outputs`,
+    storeCombinedPdf: `${UC_FORMAT_LIBRARY}.store_uc_combined_pdf`,
+    docxToPdf: `${UC_FORMAT_LIBRARY}.docx_to_pdf`,
+    previewFile: `${UC_FORMAT_LIBRARY}.preview_file`,
+    getFormatLayout: `${UC_FORMAT_LIBRARY}.get_format_layout`,
+    saveFormatLayout: `${UC_FORMAT_LIBRARY}.save_format_layout`,
+};
+
 // Loan Request API endpoints
 export const loanRequestAPI = {
     getFields: `${API_BASE}.loan_request.loan_request.get_loan_request_fields`,
@@ -509,6 +533,8 @@ export const studentAPI = {
     // Student self-service profile (must be completed before using the portal)
     getMyProfile: `rndopsapp.rndopsapp.user_api.student_api.get_my_student_profile`,
     saveMyProfile: `rndopsapp.rndopsapp.user_api.student_api.save_my_student_profile`,
+    // Paginated list of users (students) registered by the current user
+    getUsersCreatedBy: `rndopsapp.rndopsapp.user_api.user_api.get_users_created_by`,
 };
 
 // Employee ID Card API endpoints

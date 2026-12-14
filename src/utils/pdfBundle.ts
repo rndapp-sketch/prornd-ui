@@ -16,10 +16,12 @@ export interface BundleResult {
 
 const A4 = { w: 595.28, h: 841.89 }; // points
 
-/** Render a print-format HTML string (with a `.page` root) to PDF bytes. */
-async function htmlToPdfBytes(html: string): Promise<ArrayBuffer> {
+/** Render a print-format HTML string (with a `.page` root) to A4 PDF bytes. */
+export async function htmlToPdfBytes(html: string, orientation: "portrait" | "landscape" = "portrait"): Promise<ArrayBuffer> {
+    // A4 at 96 dpi
+    const widthPx = orientation === "landscape" ? 1123 : 794;
     const iframe = document.createElement("iframe");
-    iframe.style.cssText = "position:fixed;left:-99999px;top:0;width:794px;height:1123px;border:0;visibility:hidden;";
+    iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${widthPx}px;height:1123px;border:0;visibility:hidden;`;
     document.body.appendChild(iframe);
     try {
         const iDoc = iframe.contentDocument!;
@@ -31,9 +33,9 @@ async function htmlToPdfBytes(html: string): Promise<ArrayBuffer> {
         // Screen-only chrome of the template (shadow, grey margin) shouldn't land on paper
         page.style.margin = "0";
         page.style.boxShadow = "none";
-        const canvas = await html2canvas(page, { scale: 2, useCORS: true, allowTaint: true, logging: false, windowWidth: 794 });
+        const canvas = await html2canvas(page, { scale: 2, useCORS: true, allowTaint: true, logging: false, windowWidth: widthPx });
 
-        const pdf = new jsPDF("p", "pt", "a4");
+        const pdf = new jsPDF(orientation === "landscape" ? "l" : "p", "pt", "a4");
         const pageW = pdf.internal.pageSize.getWidth();
         const pageH = pdf.internal.pageSize.getHeight();
         const pxPerPt = canvas.width / pageW;

@@ -93,7 +93,12 @@ import { awaitingLabel } from "@/utils/cancellationLabels";
 import { loanSettlementAPI } from "@/services/apiService";
 import { OVERHEAD_BUDGET_HEAD, OVERHEAD_BUDGET_HEAD_ID, fetchOverheadLedger } from "@/services/overheadLedger";
 import { UC_REQUEST_ENABLED } from "@/config/features";
-import { isTravelAdvancePaid, travelRequestedAdvance } from "@/services/travelSettlement";
+import {
+    isTravelAdvancePaid,
+    travelRequestedAdvance,
+    travelSettleBlockedByAssistance,
+    TRAVEL_NO_SETTLE_MESSAGE,
+} from "@/services/travelSettlement";
 import "@/pages/dashboards/projectStaffDashboard.css";
 import { fetchPerson } from "@/hooks/useMyRecentApplications";
 
@@ -1046,6 +1051,11 @@ const QuickActions = ({
         }
     };
     const handleTravelSettleClick = async (item: any) => {
+        // A "No" travel (leave only) is never settled — the backend refuses it too.
+        if (travelSettleBlockedByAssistance(item)) {
+            alert(TRAVEL_NO_SETTLE_MESSAGE);
+            return;
+        }
         setIsLoading(true);
 
         // Same rule as TravelDetails: a travel that asked for an advance can only be
@@ -1569,7 +1579,7 @@ const QuickActions = ({
                         ? `&filters=${encodeURIComponent(JSON.stringify([["travel_project_title", "=", projectName]]))}`
                         : "";
                     const travelPromise = fetch(
-                        `${FRAPPE_BASE_URL}/api/v2/document/Travel?fields=["name","creation","workflow_state","owner","travel_project_title","travel_project_number","webmail_id_travel","applicant_name_travel","travel_financial_assistance","do_you_need_advance"]&order_by=creation desc&limit_page_length=100000&limit=100000${travelFilters}`,
+                        `${FRAPPE_BASE_URL}/api/v2/document/Travel?fields=["name","creation","workflow_state","owner","travel_project_title","travel_project_number","webmail_id_travel","applicant_name_travel","travel_financial_assistance","do_you_need_advance","fa_rules_v2"]&order_by=creation desc&limit_page_length=100000&limit=100000${travelFilters}`,
                         {
                             method: "GET",
                             headers: { Accept: "application/json" },
