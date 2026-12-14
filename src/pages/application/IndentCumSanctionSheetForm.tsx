@@ -2011,6 +2011,23 @@ const IndentCumSanctionSheetForm: React.FC = () => {
           };
         }
 
+        // AMC GST is entered as a Rs amount; show the rate it works out to,
+        // on the taxable value (AMC value + other charges).
+        if (field.fieldname === "amc_gst") {
+          const taxable =
+            toNumber(formData.amc_computed_value) +
+            toNumber(formData.amc_other_charges);
+          const gst = toNumber(formData.amc_gst);
+          const rate =
+            taxable > 0 && gst > 0
+              ? `${(Math.round((gst / taxable) * 10000) / 100).toFixed(2)}`
+              : "____";
+          field = {
+            ...field,
+            description: `@ ${rate} % of (AMC Value + Other Charges)`,
+          };
+        }
+
         if (staffLockedFields.includes(field.fieldname)) {
           return { ...field, read_only: 1, read_only_depends_on: undefined };
         }
@@ -3409,19 +3426,31 @@ const IndentCumSanctionSheetForm: React.FC = () => {
       if (
         [
           "basic_value_bv_of_the_po",
+          "amc_value_type",
           "amc_value",
+          "amc_value_percentage",
+          "amc_computed_value",
           "amc_other_charges",
           "amc_gst",
           "amc_grand_total",
         ].some((fieldname) => fieldname in next)
       ) {
+        // "Value Of The AMC Is In": Percentage → % of the PO's Basic Value;
+        // Value → the Rs amount as entered. GST is a Rs amount, added as-is.
         const basicValue = toNumber(next.basic_value_bv_of_the_po);
-        const amcPercent = toNumber(next.amc_value);
-        const amcValueAmount = (basicValue * amcPercent) / 100;
-        const subtotal = amcValueAmount + toNumber(next.amc_other_charges);
-        const gstAmount = (subtotal * toNumber(next.amc_gst)) / 100;
-        const grandTotal = roundCurrency(subtotal + gstAmount);
+        const isPercentage = next.amc_value_type === "Percentage";
+        const computedValue = roundCurrency(
+          isPercentage
+            ? (basicValue * toNumber(next.amc_value_percentage)) / 100
+            : toNumber(next.amc_value),
+        );
+        const grandTotal = roundCurrency(
+          computedValue +
+          toNumber(next.amc_other_charges) +
+          toNumber(next.amc_gst),
+        );
 
+        next.amc_computed_value = computedValue;
         next.amc_grand_total = grandTotal;
         next.grand_total_in_words = convertAmountToWords(grandTotal);
         next.amount_in_words = convertAmountToWords(grandTotal);
