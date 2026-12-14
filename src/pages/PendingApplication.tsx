@@ -46,6 +46,8 @@ const getAppRoute = (app: PendingApplicationRecord) => {
         // Back with the project's PI for Verify & Print
         case "UC Request":
             return `/uc-request/${app.name}`;
+        case "TA DA Settlement":
+            return `/ta-da-settlement?edit=${encodeURIComponent(app.name)}`;
         case "Project Registration":
             return `/pending-application/project-registration/${encodeURIComponent(app.name)}`;
         // Cancellation Request has no dedicated detail page — it renders inside the generic

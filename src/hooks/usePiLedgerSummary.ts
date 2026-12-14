@@ -73,9 +73,9 @@ async function loadProject(p: { name: string; project_no: string; project_title:
     let received = 0, committed = 0, paid = 0;
     perHead.forEach(({ head, rows: list }) => {
         (Array.isArray(list) ? list : []).forEach((r: any) => {
-            const cancelled = r.status === "CANCELLED";
+            const voided = r.status === "CANCELLED" || r.status === "REJECTED";
             received += r.fundReceivedAmount || 0;
-            if (!cancelled) {
+            if (!voided) {
                 committed += r.commitAmount || 0;
                 paid += r.paymentAmount || 0;
             }

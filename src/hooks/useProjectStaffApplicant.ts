@@ -22,6 +22,16 @@ const OUTRANKING_ROLES = ["Permanent Employee", "Student", "staff, RnD"];
 export const isProjectStaffApplicant = (roles: string[] | undefined) =>
     !!roles?.includes("project staff") && !roles.some((r) => OUTRANKING_ROLES.includes(r));
 
+/**
+ * The current user acts as project staff. Project staff may not view project details,
+ * so "View Project" controls and the project pages are withheld from them.
+ */
+export function useIsProjectStaffViewer(): boolean {
+    const { currentUser } = useFrappeAuth();
+    const { roles } = useUserRoles(currentUser ?? null);
+    return isProjectStaffApplicant(roles);
+}
+
 export interface ProjectStaffApplicant {
     /** The current user applies as project staff (project / account head are left to the PI). */
     isProjectStaff: boolean;

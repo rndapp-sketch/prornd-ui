@@ -381,22 +381,21 @@ export const ProjectLedgerModal: React.FC<ProjectLedgerModalProps> = ({
             const result = await response.json();
 
             const rawData = Array.isArray(result) ? result : [];
-            let runningPaymentBalance = 0;
 
-            // Sort by recordTime (with fallback to transactionDate) ascending to ensure accurate running balance
+            // Sort by recordTime (with fallback to transactionDate) ascending for display order
             const sortedData = [...rawData].sort((a: any, b: any) =>
                 new Date(a.recordTime || a.transactionDate).getTime() - new Date(b.recordTime || b.transactionDate).getTime()
             );
 
-            const calculatedData = sortedData.map((txn: any) => {
-                const received = txn.fundReceivedAmount || 0;
-                const paid = txn.paymentAmount || 0;
-                runningPaymentBalance = runningPaymentBalance + received - paid;
-                return {
-                    ...txn,
-                    paymentBalance: runningPaymentBalance
-                };
-            });
+            // The backend already computes the running balance per transaction
+            // (and correctly excludes rejected/cancelled payments from it) — trust
+            // txn.paymentBalance as-is instead of re-deriving it here.
+            // `balance` is overloaded (= commitableBalance on commit rows, =
+            // paymentBalance on payment/fund rows), so don't fall back to it here.
+            const calculatedData = sortedData.map((txn: any) => ({
+                ...txn,
+                paymentBalance: txn.paymentBalance ?? 0,
+            }));
 
             setLedgerTransactions(calculatedData);
         } catch (err: any) {

@@ -188,7 +188,6 @@ const ProjectLedgerFull = () => {
             const result = await response.json();
 
             const rawData = Array.isArray(result) ? result : [];
-            let runningPaymentBalance = 0;
 
             // Sort by recordTime (with fallback to transactionDate) ascending
             const sortedData = [...rawData].sort((a: any, b: any) => {
@@ -197,15 +196,15 @@ const ProjectLedgerFull = () => {
                 return timeA - timeB;
             });
 
-            const calculatedData = sortedData.map((txn: any) => {
-                const received = txn.fundReceivedAmount || 0;
-                const paid = txn.paymentAmount || 0;
-                runningPaymentBalance = runningPaymentBalance + received - paid;
-                return {
-                    ...txn,
-                    paymentBalance: runningPaymentBalance,
-                };
-            });
+            // The backend already computes the running balance per transaction
+            // (and correctly excludes rejected/cancelled payments from it) — trust
+            // txn.paymentBalance as-is instead of re-deriving it here.
+            // `balance` is overloaded (= commitableBalance on commit rows, =
+            // paymentBalance on payment/fund rows), so don't fall back to it here.
+            const calculatedData = sortedData.map((txn: any) => ({
+                ...txn,
+                paymentBalance: txn.paymentBalance ?? 0,
+            }));
 
             // Store in ascending order; display sort is handled separately
             setLedgerTransactions(calculatedData);

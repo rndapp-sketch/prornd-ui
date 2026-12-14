@@ -97,6 +97,7 @@ import {
 } from "@/components/forms/DynamicFormRenderer";
 import DisbursalOfHonorariumActionButtons from "@/components/DisbursalOfHonorariumActionButtons";
 import { CommitPayment } from "@/components/CommitPayment";
+import { ProcessPaymentButton } from "@/components/ProcessPaymentButton";
 import { useProjectBudget } from "@/hooks/useProjectBudget";
 import { useUserRoles } from "@/components/UserRole";
 import { ProjectLedgerModal } from "@/components/ProjectLedgerModal";
@@ -202,9 +203,6 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
 
     const [isLedgerOpen, setIsLedgerOpen] = useState(false);
 
-    // Commit / Payment state (commitAmount moved to CommitPayment component)
-    const [commitHead, setCommitHead] = useState("");
-    const [paymentAmount, setPaymentAmount] = useState("");
     // A pending/approved cancellation freezes the application: no payments either.
     const cancellationFrozen = useCancellationFrozen("Disbursal of Honorarium", id);
     // Track commitment staging status to gate workflow action buttons for Staff RnD
@@ -238,9 +236,6 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
         id ? undefined : null,
     );
     // CommitPayment component handles submit_commit_data internally
-    const { call: submitPayment, loading: isPaying } = useFrappePostCall(
-        "rndopsapp.rndopsapp.commitPayment.submit_payment_data",
-    );
     const { call: submitForm } = useFrappePostCall(
         disbursalOfHonorariumAPI.submit,
     );
@@ -372,20 +367,6 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
     );
 
     const isCommitted = !!linkedCommitment;
-
-    useEffect(() => {
-        if (budgetHeads.length > 0 && !commitHead) {
-            setCommitHead(budgetHeads[0]);
-        }
-    }, [budgetHeads]);
-
-    useEffect(() => {
-        if (linkedCommitment) {
-            setCommitHead(linkedCommitment.head || "");
-            if (!paymentAmount)
-                setPaymentAmount(String(linkedCommitment.committed));
-        }
-    }, [linkedCommitment]);
 
     const isRnDStaff = roles.some(
         (r) =>
@@ -533,29 +514,6 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
     }, []);
 
     // handleCommit moved to CommitPayment component
-
-    // --- PAYMENT ---
-    const handlePayment = async () => {
-        if (!paymentAmount || !commitHead || !id || !formData) {
-            alert("Please select a budget head and enter an amount.");
-            return;
-        }
-        try {
-            await submitPayment({
-                doctype: "Disbursal of Honorarium",
-                name: id,
-                project_name: projectTitle,
-                payment_amount: parseFloat(paymentAmount),
-                budget_head: commitHead,
-                bmr: "",
-            });
-            alert("Payment recorded successfully!");
-            setPaymentAmount("");
-            window.location.reload();
-        } catch (error: any) {
-            setErrorModal({ open: true, title: "Payment Failed", message: parseFrappeError(error) });
-        }
-    };
 
     // --- SUBMIT APPLICATION ---
     const handleSubmitApplication = async () => {
@@ -889,47 +847,13 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                                                     </p>
                                                 </div>
                                             </div>
-                                            <div>
-                                                <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                                                    Payment Amount (₹)
-                                                </label>
-                                                <input
-                                                    type="number"
-                                                    className="w-full px-3 py-2 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#D97757]/25"
-                                                    placeholder="e.g., 5000"
-                                                    value={paymentAmount}
-                                                    onChange={(e) =>
-                                                        setPaymentAmount(
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    max={
-                                                        linkedCommitment?.committed
-                                                    }
-                                                />
-                                                <p className="text-xs text-zinc-500 mt-1">
-                                                    Max: ₹{" "}
-                                                    {linkedCommitment?.committed.toLocaleString(
-                                                        "en-IN",
-                                                    )}
+                                            {formData.workflow_state === "Approved" ? (
+                                                <ProcessPaymentButton appId={id || ""} />
+                                            ) : (
+                                                <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center italic">
+                                                    Payment can be processed once the form is Approved.
                                                 </p>
-                                            </div>
-                                            <FrappeButton
-                                                className="w-full"
-                                                variant="outline"
-                                                onClick={handlePayment}
-                                                disabled={
-                                                    isPaying ||
-                                                    !paymentAmount ||
-                                                    parseFloat(paymentAmount) >
-                                                    (linkedCommitment?.committed ||
-                                                        0)
-                                                }
-                                            >
-                                                {isPaying
-                                                    ? "Processing..."
-                                                    : "Submit Payment"}
-                                            </FrappeButton>
+                                            )}
                                         </div>
                                     ) : (
                                         <div className="text-center py-6 px-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-700">

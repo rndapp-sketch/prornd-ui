@@ -1,4 +1,5 @@
 import React from "react";
+import { APPLICATION_LIST_TYPES } from "@/utils/applicationListTypes";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useFrappeAuth, useFrappeGetDoc, useFrappeGetCall, useFrappeGetDocList } from "frappe-react-sdk";
 import { AnalyticsCard } from "../../components/DashboardCards";
@@ -1363,7 +1364,7 @@ export function ProjectStaffDashboard() {
                     {group.items.map((item) => (
                       <button
                         key={item.label}
-                        onClick={() => navigate(item.path)}
+                        onClick={() => navigate(APPLICATION_LIST_TYPES[item.label] ? `/application-list?type=${encodeURIComponent(item.label)}` : item.path)}
                         className="psd-focus group flex h-full w-full items-start gap-3 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] p-4 text-left shadow-sm transition-all hover:border-[var(--psd-primary)]/40 hover:shadow-md"
                       >
                         <div className={cn("shrink-0 rounded-lg p-2.5 transition-colors group-hover:bg-[var(--psd-primary-light)]", group.color.bg)}>

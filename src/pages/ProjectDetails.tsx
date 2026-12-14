@@ -1649,6 +1649,15 @@ const ProjectDetailsView: React.FC<ProjectDetailsProps> = ({
         fetchBudgetHeads();
     }, []);
 
+    // Fund Sanction / Fund Received saved with the project ("Is money already recieved", Consultancy E/T).
+    const { data: quickFundResult } = useFrappeGetCall<{ message: { sanction?: any; received?: any } }>(
+        "rndopsapp.rndopsapp.doctype.project_registration.quick_fund.get_quick_fund_drafts",
+        { docname: projectName },
+        projectName && Number(data?.money_recieved) ? `quick-fund-preview-${projectName}-${data?.modified}` : null,
+    );
+    const quickSanction = quickFundResult?.message?.sanction;
+    const quickReceived = quickFundResult?.message?.received;
+
     // Fetch Funding Agency master details
     const { data: fundingAgencyResult } = useFrappeGetCall<{ message: Record<string, any> }>(
         "frappe.client.get_value",
@@ -2914,6 +2923,134 @@ const ProjectDetailsView: React.FC<ProjectDetailsProps> = ({
                                             ) : undefined}
                                         />
                                         )}
+                                        {(quickSanction || quickReceived) && (() => {
+                                            const yearFields = [
+                                                ["first_year_budget", "Year 1"],
+                                                ["second_year_budget", "Year 2"],
+                                                ["third_year_budget", "Year 3"],
+                                                ["fourth_year_budget", "Year 4"],
+                                                ["fifth_year_budget", "Year 5"],
+                                            ];
+                                            const sanctionRows = (quickSanction?.sanctioned_budget_breakup ?? []).filter((r: any) => !r.is_total_row);
+                                            const lastYear = yearFields.reduce(
+                                                (last, [f], i) => (sanctionRows.some((r: any) => Number(r[f]) > 0) ? i : last),
+                                                0,
+                                            );
+                                            const inr = (v: any) => `₹ ${(Number(v) || 0).toLocaleString("en-IN")}`;
+                                            const facts = (items: [string, React.ReactNode][]) => (
+                                                <dl className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                                                    {items.map(([k, v]) => (
+                                                        <div key={k}>
+                                                            <dt className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500">{k}</dt>
+                                                            <dd className="mt-0.5 text-sm text-zinc-900 dark:text-zinc-100">{v || "—"}</dd>
+                                                        </div>
+                                                    ))}
+                                                </dl>
+                                            );
+                                            const header = (title: string, doc: any) => (
+                                                <CardHeader className="py-3 px-5 border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#27272A]">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="flex items-center gap-2">
+                                                            <IndianRupeeIcon className="h-3.5 w-3.5 text-[#4A6CF7] dark:text-[#93C5FD]" />
+                                                            <CardTitle className="font-sans text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] uppercase tracking-[0.1em]">
+                                                                {title}
+                                                            </CardTitle>
+                                                            <span className="text-xs text-zinc-500">({doc.name})</span>
+                                                        </div>
+                                                        <span className="rounded-md border border-[#E4E4E7] dark:border-[#3F3F46] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                                                            {doc.workflow_state || "Draft"}
+                                                        </span>
+                                                    </div>
+                                                </CardHeader>
+                                            );
+                                            return (
+                                                <>
+                                                    {quickSanction && (
+                                                        <Card className="border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#27272A] shadow-sm overflow-hidden rounded-xl">
+                                                            {header("Fund Sanction", quickSanction)}
+                                                            {facts([
+                                                                ["Sanctioned Letter No", quickSanction.sanctioned_letter_no],
+                                                                ["Sanctioned Letter Date", quickSanction.sanctioned_letter_date],
+                                                                [
+                                                                    "Total Sanctioned Amount",
+                                                                    inr(sanctionRows.reduce(
+                                                                        (s: number, r: any) => s + yearFields.reduce((t, [f]) => t + (Number(r[f]) || 0), 0),
+                                                                        0,
+                                                                    )),
+                                                                ],
+                                                            ])}
+                                                        </Card>
+                                                    )}
+                                                    {quickSanction && (
+                                                        <TableDisplay
+                                                            label="Sanctioned Budget Breakup"
+                                                            data={sanctionRows}
+                                                            columns={[
+                                                                { fieldname: "account_head", label: "Budget Head" },
+                                                                ...yearFields.slice(0, lastYear + 1).map(([fieldname, label]) => ({
+                                                                    fieldname,
+                                                                    label: lastYear === 0 ? "Amount" : label,
+                                                                })),
+                                                            ]}
+                                                            icon={IndianRupeeIcon}
+                                                            budgetHeadList={budgetHeadList}
+                                                        />
+                                                    )}
+                                                    {quickReceived && (
+                                                        <Card className="border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#27272A] shadow-sm overflow-hidden rounded-xl">
+                                                            {header("Fund Received", quickReceived)}
+                                                            {facts([
+                                                                ["Fund Received Amount", inr(quickReceived.fund_received_amt)],
+                                                                ["Bank Account / Scheme", quickReceived.bank_account],
+                                                                ["GST Invoice Issued", quickReceived.gst_invoice_issued],
+                                                                ...(quickReceived.gst_invoice_issued === "Yes"
+                                                                    ? [["Invoice No", quickReceived.invoice_no] as [string, React.ReactNode]]
+                                                                    : []),
+                                                                [
+                                                                    "Supporting Document",
+                                                                    quickReceived.document_upload ? (
+                                                                        <a href={getFileUrl(quickReceived.document_upload)} target="_blank" rel="noreferrer" className="text-[#4A6CF7] underline">
+                                                                            View
+                                                                        </a>
+                                                                    ) : null,
+                                                                ],
+                                                            ])}
+                                                        </Card>
+                                                    )}
+                                                    {quickReceived && (
+                                                        <TableDisplay
+                                                            label="Transaction Details"
+                                                            data={quickReceived.fund_transactions}
+                                                            columns={[
+                                                                { fieldname: "transaction_number", label: "Transaction No" },
+                                                                { fieldname: "transaction_date", label: "Date" },
+                                                                { fieldname: "amount", label: "Amount (₹)", render: (v) => (Number(v) || 0).toLocaleString("en-IN") },
+                                                                {
+                                                                    fieldname: "attachment",
+                                                                    label: "Attachment",
+                                                                    render: (v) => v ? (
+                                                                        <a href={getFileUrl(v)} target="_blank" rel="noreferrer" className="text-[#4A6CF7] underline">View</a>
+                                                                    ) : "—",
+                                                                },
+                                                            ]}
+                                                            icon={CreditCardIcon}
+                                                        />
+                                                    )}
+                                                    {quickReceived && (
+                                                        <TableDisplay
+                                                            label="Budget Breakup of the Received Amount"
+                                                            data={quickReceived.received_amt_breakup}
+                                                            columns={[
+                                                                { fieldname: "account_head", label: "Budget Head" },
+                                                                { fieldname: "amount_received", label: "Amount Received (₹)", render: (v) => (Number(v) || 0).toLocaleString("en-IN") },
+                                                            ]}
+                                                            icon={IndianRupeeIcon}
+                                                            budgetHeadList={budgetHeadList}
+                                                        />
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
                                         {data?.equipment_checkbox === 1 && (
                                             <TableDisplay
                                                 label="Proposed Equipment"

@@ -17,7 +17,7 @@ import { parseFrappeError } from '@/utils/errorUtils';
 import {
     STAFF_COMMIT_STATE, STAFF_ROLE, VENDOR_PAYMENT_DOCTYPE, type BudgetHeadRow,
     fetchBudgetHeadList, formatINR, isApplicant, isBackwardAction, isDraftDoc, projectOptionLabel,
-    shapeVendorPaymentFields,
+    COMMITTEE_TABLE, MIN_COMMITTEE_MEMBERS, needsCommittee, shapeVendorPaymentFields, withCommitteeVisibility,
 } from './vendorPaymentShared';
 
 const REVIEWER_ROLES = [STAFF_ROLE, 'Hos, RnD (Head of Section, RnD)', 'Dean, RnD', 'System Manager'];
@@ -111,6 +111,11 @@ const VendorPaymentDetails: React.FC = () => {
     const [isCommitted, setIsCommitted] = useState<boolean | null>(null);
     const commitRequired = commitStage && isCommitted !== true;
 
+    // Above ₹2 lakh a draft cannot be submitted until at least 3 committee members are filled in
+    // (a member counts once their webmail id is entered — same rule as the backend).
+    const committeeCount = (doc?.[COMMITTEE_TABLE] || []).filter((m: any) => String(m?.webmail_id || '').trim()).length;
+    const committeeShort = draft && needsCommittee(total) && committeeCount < MIN_COMMITTEE_MEMBERS;
+
     const [isLedgerOpen, setIsLedgerOpen] = useState(false);
     const [pendingAction, setPendingAction] = useState('');
     const [busy, setBusy] = useState(false);
@@ -199,13 +204,16 @@ const VendorPaymentDetails: React.FC = () => {
                         </>
                     )}
                     {actions.map((action) => {
-                        const gated = commitRequired && !isBackwardAction(action);
+                        const forward = !isBackwardAction(action);
+                        const gated = forward && (commitRequired || committeeShort);
                         return (
                             <FrappeButton
                                 key={action}
                                 onClick={() => setPendingAction(action)}
                                 disabled={busy || gated}
-                                title={gated ? 'Make the commitment first' : undefined}
+                                title={!gated ? undefined
+                                    : committeeShort ? `Add at least ${MIN_COMMITTEE_MEMBERS} committee members first`
+                                    : 'Make the commitment first'}
                                 className={actionClass(action)}
                             >
                                 {action}
@@ -215,6 +223,15 @@ const VendorPaymentDetails: React.FC = () => {
                 </div>
             </PageHeader>
 
+            {committeeShort && actions.some((a) => !isBackwardAction(a)) && (
+                <div className="mb-4 flex gap-3 px-4 py-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 text-sm text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <p>
+                        The total is above ₹2,00,000, so at least {MIN_COMMITTEE_MEMBERS} committee members are needed
+                        ({committeeCount} added). {applicant && <>Use <strong>Edit</strong> to add them before submitting.</>}
+                    </p>
+                </div>
+            )}
             {commitRequired && actions.some((a) => !isBackwardAction(a)) && (
                 <div className="mb-4 flex gap-3 px-4 py-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 text-sm text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -240,7 +257,7 @@ const VendorPaymentDetails: React.FC = () => {
                             </div>
                         ) : (
                             <DynamicFormRenderer
-                                fields={fields}
+                                fields={withCommitteeVisibility(fields, total)}
                                 formData={doc}
                                 linkOptions={linkOptions}
                                 onChange={noop}

@@ -59,6 +59,7 @@ import { P11PrintModal as PrintModal } from "@/components/P11PrintModal";
 import { ActivityLog } from "@/components/ActivityLog";
 import { commonAPI } from "@/services/apiService";
 import { useIsOverheadProject } from '@/hooks/useIsOverheadProject';
+import { OVERHEAD_BUDGET_HEAD, isOverheadProjectNo } from '@/services/overheadLedger';
 import { ErrorModal } from "../../components/ErrorModal";
 import { parseFrappeError } from "../../utils/errorUtils";
 import { useProjectStaffApplicant } from "@/hooks/useProjectStaffApplicant";
@@ -2204,17 +2205,31 @@ const IndentCumSanctionSheetForm: React.FC = () => {
   );
   const scopedDisplayLinkOptions = React.useMemo(() => withProjectHeads(displayLinkOptions), [withProjectHeads, displayLinkOptions]);
   const scopedLinkOptions = React.useMemo(() => withProjectHeads(linkOptions), [withProjectHeads, linkOptions]);
-  const { data: piHeadsResult } = useFrappeGetCall<{
-    message: { name: string; id: number | null; budget_head: string }[];
-  }>(
-    "rndopsapp.rndopsapp.doctype.budget_head.budget_head.get_budget_heads_by_project",
-    { project_no: icssSelectedProject },
-    icssSelectedProject ? `project-budget-heads-${icssSelectedProject}` : null,
-  );
-  const icssPiHeads = React.useMemo(
-    () => (icssSelectedProject ? toHeadOptions(piHeadsResult?.message) ?? [] : []),
-    [icssSelectedProject, piHeadsResult],
-  );
+  const { call: fetchIcssProjectHeads } = useFrappePostCall(icssAPI.getProjectAccountHeads);
+  const [icssPiHeads, setIcssPiHeads] = React.useState<LinkOption[]>([]);
+  React.useEffect(() => {
+    setIcssSelectedHead("");
+    if (!icssSelectedProject) {
+      setIcssPiHeads([]);
+      return;
+    }
+    const selectedProject = icssPiProjects.find(
+      (project) => String(project.value) === String(icssSelectedProject),
+    );
+    const selectedProjectCode = [
+      icssSelectedProject,
+      selectedProject?.project_no,
+      selectedProject?.project_number,
+      selectedProject?.label,
+    ].find((value) => isOverheadProjectNo(String(value || "").trim()));
+    if (selectedProjectCode) {
+      setIcssPiHeads([{ value: OVERHEAD_BUDGET_HEAD, label: OVERHEAD_BUDGET_HEAD }]);
+      return;
+    }
+    fetchIcssProjectHeads({ project_name: icssSelectedProject })
+      .then((r: any) => setIcssPiHeads(r?.message || []))
+      .catch(() => setIcssPiHeads([]));
+  }, [icssSelectedProject, icssPiProjects]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Other-PI approval step: only the assigned PI charges one of their own projects.
   const isIcssPiStep =
@@ -2228,10 +2243,6 @@ const IndentCumSanctionSheetForm: React.FC = () => {
       .then((r: any) => setIcssPiProjects(r?.message || []))
       .catch(() => setIcssPiProjects([]));
   }, [isIcssPiStep]);
-
-  React.useEffect(() => {
-    setIcssSelectedHead("");
-  }, [icssSelectedProject]);
 
   const { call: updateSendToDirectorCall } = useFrappePostCall(
     icssAPI.updateSendToDirector,
@@ -6140,7 +6151,7 @@ const IndentCumSanctionSheetForm: React.FC = () => {
                   )}
                 </div>
               )}
-              {(formData.project_ref ||
+              {!staffMode && (formData.project_ref ||
                 formData.project_no ||
                 formData.project_code ||
                 projectRefParam ||

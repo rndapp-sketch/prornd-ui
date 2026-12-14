@@ -31,6 +31,9 @@ import { DepartmentName } from "@/components/DepartmentName";
 import { useUserRoles } from "@/components/UserRole";
 import { studentAPI } from "@/services/apiService";
 import { cn } from "@/lib/utils";
+import AccountSwitchCard from "@/components/AccountSwitchCard";
+import { useActingProfile } from "@/hooks/useActingProfile";
+import "@/pages/dashboards/projectStaffDashboard.css";
 
 type UserDoc = {
     name: string;
@@ -188,8 +191,8 @@ const Field = ({
     children: React.ReactNode;
 }) => (
     <div className="space-y-1">
-        <Label htmlFor={id} className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
-            <Icon className="h-3.5 w-3.5 text-[#2563EB]/70" />
+        <Label htmlFor={id} className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--psd-body)]">
+            <Icon className="h-3.5 w-3.5 text-[var(--psd-primary)]" />
             {label}
         </Label>
         {children}
@@ -215,10 +218,10 @@ const Section = ({
     tone: keyof typeof SECTION_TONES;
     children: React.ReactNode;
 }) => (
-    <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#27272A]">
-        <header className={cn("flex items-center gap-2 border-b border-[#C7D2FE] px-4 py-2 dark:border-zinc-800", SECTION_TONES[tone].head)}>
-            <Icon className={cn("h-4 w-4", SECTION_TONES[tone].icon)} />
-            <h2 className={cn("text-[13px] font-extrabold uppercase tracking-wide", SECTION_TONES[tone].title)}>{title}</h2>
+    <section className="psd-card overflow-hidden rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)]" data-tone={tone}>
+        <header className="flex items-center gap-2 border-b border-[var(--psd-border)] border-l-[3px] border-l-[var(--psd-accent)] bg-[var(--psd-bg,transparent)] px-4 py-2">
+            <Icon className="h-4 w-4 text-[var(--psd-primary)]" />
+            <h2 className="text-[13px] font-extrabold uppercase tracking-wide text-[var(--psd-heading)]">{title}</h2>
         </header>
         <div className="p-4">{children}</div>
     </section>
@@ -234,11 +237,11 @@ const ReadOnlyDetail = ({
     value?: React.ReactNode;
 }) => (
     <div className="flex items-start gap-3 py-2 first:pt-0 last:pb-0">
-        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--psd-primary)]" />
         <div className="min-w-0">
-            <dt className="text-[12px] font-semibold text-zinc-600 dark:text-zinc-400">{label}</dt>
-            <dd className="mt-0.5 break-words text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
-                {value || <span className="font-normal text-zinc-400">Not set</span>}
+            <dt className="text-[12px] font-semibold text-[var(--psd-muted)]">{label}</dt>
+            <dd className="mt-0.5 break-words text-[13px] font-medium text-[var(--psd-heading)]">
+                {value || <span className="font-normal text-[var(--psd-muted)]">Not set</span>}
             </dd>
         </div>
     </div>
@@ -271,6 +274,8 @@ const CONTACT_FIELDS: Array<{ name: keyof ProfileForm; label: string; icon: Reac
 
 export default function Profile() {
     const { currentUser } = useFrappeAuth();
+    const { isActing, active } = useActingProfile();
+    const locked = isActing;
     const { mutate } = useSWRConfig();
     const [form, setForm] = useState<ProfileForm>(emptyForm);
     const [isDirty, setIsDirty] = useState(false);
@@ -322,11 +327,13 @@ export default function Profile() {
     }, [studentProfile]);
 
     const setStudentField = (key: string, value: string) => {
+        if (locked) return;
         setStudentForm((prev) => ({ ...prev, [key]: value }));
         setStudentDirty(true);
     };
 
     const handleStudentSave = async () => {
+        if (locked) return;
         setStudentSaving(true);
         try {
             await saveStudentProfile({ data: JSON.stringify(studentForm) });
@@ -365,12 +372,13 @@ export default function Profile() {
     }, [currentUser, form.full_name]);
 
     const updateField = (field: keyof ProfileForm, value: string) => {
+        if (locked) return;
         setForm((prev) => ({ ...prev, [field]: value }));
         setIsDirty(true);
     };
 
     const handleProfileImageUpload = async (file: File | undefined) => {
-        if (!file) return;
+        if (!file || locked) return;
 
         if (!currentUser) {
             alert("No logged-in user found.");
@@ -439,6 +447,7 @@ export default function Profile() {
 
     const handleSave = async (event: React.FormEvent) => {
         event.preventDefault();
+        if (locked) return;
 
         if (!currentUser) {
             alert("No logged-in user found.");
@@ -495,18 +504,28 @@ export default function Profile() {
     const dirty = isStudent ? studentDirty : isDirty;
 
     return (
-        <div className="w-full text-[#3F3F46] dark:text-[#E4E4E7]">
+        <div className="psd-root psd-uform w-full space-y-3 text-[var(--psd-body)]">
+            <AccountSwitchCard />
+            {locked && (
+                <div className="flex items-start gap-2 rounded-lg border border-[var(--psd-review)] bg-[var(--psd-review-bg)] px-3 py-2 text-[12.5px] font-medium text-[var(--psd-review)]">
+                    <Shield className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                        You are acting on a delegated profile{active?.label ? ` (${active.label})` : ""}. This profile is view-only — switch back to your own account to make changes.
+                    </span>
+                </div>
+            )}
             <form
                 onSubmit={handleSave}
                 className="w-full space-y-3 [&_input]:h-9 [&_input]:text-[13px] [&_select]:h-9 [&_select]:text-[13px] [&_textarea]:text-[13px]"
             >
+                <fieldset disabled={locked} className="m-0 min-w-0 space-y-3 border-0 p-0 disabled:[&_input]:cursor-not-allowed disabled:[&_input]:opacity-70 disabled:[&_select]:opacity-70 disabled:[&_textarea]:opacity-70">
                 {/* Identity */}
-                <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#27272A]">
-                    <div className="h-[3px] bg-gradient-to-r from-[#2563EB] via-[#7C3AED] to-[#D97757]" />
+                <div className="psd-hero psd-card relative overflow-hidden rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)]">
+                    <div className="h-[3px] bg-gradient-to-r from-[#6842D9] via-[#4775E8] to-[#F47721]" />
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
                         <div className="flex min-w-0 items-center gap-3">
                             <div className="relative shrink-0">
-                                <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-blue-200 bg-blue-50 text-lg font-semibold text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
+                                <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-[var(--psd-primary)]/40 bg-[var(--psd-info-bg)] text-lg font-semibold text-[var(--psd-primary)]">
                                     {form.user_image ? (
                                         <img
                                             src={getImageUrl(form.user_image)}
@@ -530,9 +549,9 @@ export default function Profile() {
                                 <button
                                     type="button"
                                     onClick={() => fileInputRef.current?.click()}
-                                    disabled={isUploadingImage || isSaving}
+                                    disabled={isUploadingImage || isSaving || locked}
                                     title="Change profile picture"
-                                    className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-zinc-300 bg-white text-zinc-600 shadow-sm transition hover:text-[#2563EB] disabled:opacity-60 dark:border-zinc-600 dark:bg-[#27272A] dark:text-zinc-300"
+                                    className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-body)] shadow-sm transition hover:text-[var(--psd-primary)] disabled:opacity-60 disabled:hover:text-[var(--psd-body)]"
                                 >
                                     {isUploadingImage ? (
                                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-zinc-500 border-t-transparent" />
@@ -543,39 +562,39 @@ export default function Profile() {
                             </div>
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <h1 className="truncate text-[18px] font-extrabold text-zinc-900 dark:text-white">
+                                    <h1 className="truncate text-[18px] font-extrabold text-[var(--psd-heading)]">
                                         {form.full_name || "User"}
                                     </h1>
-                                    <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", user?.enabled ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400" : "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400")}>
+                                    <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", user?.enabled ? "bg-[var(--psd-approved-bg)] text-[var(--psd-approved)]" : "bg-[var(--psd-returned-bg)] text-[var(--psd-returned)]")}>
                                         {user?.enabled ? "Active" : "Disabled"}
                                     </span>
                                 </div>
-                                <p className="mt-0.5 break-all text-[13px] text-zinc-500 dark:text-zinc-400">{currentUser}</p>
+                                <p className="mt-0.5 break-all text-[13px] text-[var(--psd-muted)]">{currentUser}</p>
                                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                     {user?.designation_name && (
-                                        <span className="rounded bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-950/30 dark:text-violet-300">
+                                        <span className="rounded bg-[var(--psd-info-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--psd-primary)]">
                                             {user.designation_name}
                                         </span>
                                     )}
                                     {user?.department_name && (
-                                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">
+                                        <span className="rounded bg-[var(--psd-approved-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--psd-approved)]">
                                             <DepartmentName name={user.department_name} />
                                         </span>
                                     )}
                                     {user?.employee_id && (
-                                        <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-700 dark:bg-blue-950/30 dark:text-blue-300">
+                                        <span className="rounded bg-[var(--psd-review-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--psd-review)]">
                                             {user.employee_id}
                                         </span>
                                     )}
                                 </div>
                             </div>
                         </div>
-                        <span className={cn("text-[12px] font-medium", dirty ? "text-amber-700 dark:text-amber-400" : "text-zinc-400")}>
-                            {dirty ? "Unsaved changes" : "All changes saved"}
+                        <span className={cn("text-[12px] font-medium", dirty ? "text-[var(--psd-review)]" : "text-[var(--psd-muted)]")}>
+                            {locked ? "View only" : dirty ? "Unsaved changes" : "All changes saved"}
                         </span>
                     </div>
                     {isDirty && form.user_image && !isStudent && (
-                        <p className="border-t border-zinc-100 px-4 py-1.5 text-[12px] text-amber-700 dark:border-zinc-800 dark:text-amber-400">
+                        <p className="border-t border-[var(--psd-border)] px-4 py-1.5 text-[12px] text-[var(--psd-review)]">
                             Save the profile to apply the new picture.
                         </p>
                     )}
@@ -591,7 +610,7 @@ export default function Profile() {
                                             {f.options ? (
                                                 <select
                                                     id={f.name}
-                                                    className="flex h-10 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-[#18181B] dark:text-[#E4E4E7]"
+                                                    className="flex h-10 w-full rounded-md border border-[var(--psd-border)] bg-[var(--psd-surface)] px-3 py-2 text-sm text-[var(--psd-heading)]"
                                                     value={studentForm[f.name] || ""}
                                                     onChange={(e) => setStudentField(f.name, e.target.value)}
                                                 >
@@ -618,15 +637,15 @@ export default function Profile() {
                                         </Field>
                                     ))}
                                 </div>
-                                <div className="mt-4 flex items-center justify-end gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                                    <span className="mr-auto text-xs font-medium text-zinc-500">
+                                <div className="mt-4 flex items-center justify-end gap-3 border-t border-[var(--psd-border)] pt-3">
+                                    <span className="mr-auto text-xs font-medium text-[var(--psd-muted)]">
                                         {studentDirty ? "You have unsaved changes" : "All changes saved"}
                                     </span>
                                     <Button
                                         type="button"
                                         onClick={handleStudentSave}
                                         disabled={!studentDirty || studentSaving}
-                                        className="bg-[#D97757] font-semibold text-white hover:bg-[#c66a4e]"
+                                        className="bg-[var(--psd-accent)] font-semibold text-white hover:opacity-90"
                                     >
                                         <Save className="mr-2 h-4 w-4" />
                                         {studentSaving ? "Saving..." : "Save Student Details"}
@@ -644,7 +663,7 @@ export default function Profile() {
                                                         id={f.name}
                                                         value={form[f.name]}
                                                         onChange={(event) => updateField(f.name, event.target.value)}
-                                                        className="flex h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] dark:border-zinc-700 dark:bg-[#18181B] dark:text-[#E4E4E7]"
+                                                        className="flex h-9 w-full rounded-md border border-[var(--psd-border)] bg-[var(--psd-surface)] px-3 text-[13px] text-[var(--psd-heading)]"
                                                     >
                                                         <option value="">Select…</option>
                                                         {/* keep a stored value that isn't one of the standard options selectable */}
@@ -663,7 +682,7 @@ export default function Profile() {
                                                     readOnly={f.readOnly}
                                                     required={f.required}
                                                     onChange={(event) => updateField(f.name, event.target.value)}
-                                                    className={f.readOnly ? "cursor-not-allowed bg-zinc-100 font-semibold text-zinc-500 dark:bg-[#18181B]" : undefined}
+                                                    className={f.readOnly ? "cursor-not-allowed bg-[var(--psd-bg,#f4f4f5)] font-semibold text-[var(--psd-muted)]" : undefined}
                                                 />
                                                 )}
                                             </Field>
@@ -702,7 +721,7 @@ export default function Profile() {
                     </div>
 
                     <Section title="Account" icon={Shield} tone="amber">
-                        <dl className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                        <dl className="divide-y divide-[var(--psd-border)]">
                             <ReadOnlyDetail icon={Mail} label="Email" value={user?.email || user?.name || currentUser} />
                             <ReadOnlyDetail icon={Briefcase} label="Employee ID" value={user?.employee_id} />
                             <ReadOnlyDetail
@@ -718,8 +737,8 @@ export default function Profile() {
                 </div>
 
                 {!isStudent && (
-                    <div className="sticky bottom-2 flex flex-col-reverse gap-2 rounded-lg border border-zinc-200 bg-white/95 px-4 py-2.5 shadow-md backdrop-blur-sm dark:border-zinc-800 dark:bg-[#27272A]/95 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="hidden text-xs font-medium text-zinc-500 sm:block">
+                    <div className="sticky bottom-2 flex flex-col-reverse gap-2 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] px-4 py-2.5 shadow-md sm:flex-row sm:items-center sm:justify-between">
+                        <p className="hidden text-xs font-medium text-[var(--psd-muted)] sm:block">
                             {isDirty ? "You have unsaved changes" : "All changes saved"}
                         </p>
                         <div className="flex flex-col-reverse gap-3 sm:flex-row">
@@ -736,7 +755,7 @@ export default function Profile() {
                             <Button
                                 type="submit"
                                 disabled={!isDirty || isSaving}
-                                className="bg-[#2563EB] text-[13px] font-medium text-white hover:bg-[#1D4ED8]"
+                                className="bg-[var(--psd-primary)] text-[13px] font-medium text-white hover:opacity-90"
                             >
                                 <Save className="mr-2 h-4 w-4" />
                                 {isSaving ? "Saving..." : "Save Profile"}
@@ -744,6 +763,7 @@ export default function Profile() {
                         </div>
                     </div>
                 )}
+                </fieldset>
             </form>
         </div>
     );

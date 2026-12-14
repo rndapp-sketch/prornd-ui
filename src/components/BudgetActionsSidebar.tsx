@@ -27,6 +27,13 @@ interface BudgetActionsSidebarProps {
     commitAmountNote?: string;
     /** Include bill_amount (equal to the entered commitment amount) in the Kafka commit payload — e.g. required for TA DA Settlement */
     includeBillAmount?: boolean;
+    /** Settlement of the parent's commitment (see CommitPayment's advanceSettlement and related props) */
+    settlement?: {
+        parentLabel?: string;
+        parentCommitExpected?: boolean;
+        blockOverCommit?: boolean;
+        allowZero?: boolean;
+    };
 }
 
 export const BudgetActionsSidebar: React.FC<BudgetActionsSidebarProps> = ({
@@ -41,6 +48,7 @@ export const BudgetActionsSidebar: React.FC<BudgetActionsSidebarProps> = ({
     commitBlockedReason,
     commitAmountNote,
     includeBillAmount = false,
+    settlement,
 }) => {
     const { currentUser } = useFrappeAuth();
     const { roles } = useUserRoles(currentUser ?? null);
@@ -145,6 +153,11 @@ export const BudgetActionsSidebar: React.FC<BudgetActionsSidebarProps> = ({
                     blockedReason={commitBlockedReason}
                     description={commitAmountNote}
                     includeBillAmount={includeBillAmount}
+                    advanceSettlement={!!settlement}
+                    settlementParentLabel={settlement?.parentLabel}
+                    parentCommitExpected={settlement?.parentCommitExpected ?? true}
+                    blockSettlementOverCommit={!!settlement?.blockOverCommit}
+                    allowZeroSettlement={!!settlement?.allowZero}
                     onCommitSuccess={(head, amount) => setCommitSuccess({ head, amount })}
                     onStagingStatusChange={onStagingStatusChange}
                 />

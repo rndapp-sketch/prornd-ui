@@ -2311,6 +2311,9 @@ const DirectPurchase: React.FC = () => {
     const { call: fetchBudgetHeads } = useFrappePostCall<{ message: { name: string; budget_head?: string }[] }>(
         'frappe.client.get_list'
     );
+    const { call: fetchEnabledUsers } = useFrappePostCall<{ message: { name: string; full_name?: string }[] }>(
+        'frappe.client.get_list'
+    );
     const dpCurrency = React.useMemo(
         () => getDpCurrency(formData, linkOptions['quoted_price_currency'] || linkOptions['Currency'] || []),
         [formData, linkOptions],
@@ -2576,13 +2579,33 @@ const DirectPurchase: React.FC = () => {
                     console.error("API did not return a valid 'fields' array.");
                 }
 
+                let enabledUserOptions: LinkOption[] = [];
+                try {
+                    const usersRes = await fetchEnabledUsers({
+                        doctype: 'User',
+                        fields: ['name', 'full_name'],
+                        filters: [['enabled', '=', 1]],
+                        limit_page_length: 0,
+                    });
+                    enabledUserOptions = (usersRes?.message || [])
+                        .filter(user => user.name !== 'Administrator' && user.name !== 'Guest')
+                        .map(user => ({
+                            value: user.name,
+                            label: user.full_name ? `${user.full_name} (${user.name})` : user.name,
+                        }));
+                } catch (err) {
+                    console.error('Failed to load enabled Users:', err);
+                }
+
                 setLinkOptions(prev => {
                     const merged = { ...prev, ...(link_options || {}) };
                     // Ensure User list is available under multiple keys for child table fields
-                    const userList = merged['applying_for_name'] || merged['User'] || [];
+                    const userList = [...(merged['applying_for_name'] || merged['User'] || []), ...enabledUserOptions];
                     if (userList.length > 0) {
-                        if (!merged['User']) merged['User'] = userList;
-                        if (!merged['webmail_id']) merged['webmail_id'] = userList;
+                        const uniqueUsers = Array.from(new Map(userList.map(option => [option.value, option])).values());
+                        merged['User'] = uniqueUsers;
+                        merged['webmail_id'] = uniqueUsers;
+                        merged['dp_other_pi_id'] = uniqueUsers;
                     }
                     return merged;
                 });

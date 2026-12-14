@@ -1,4 +1,5 @@
 import React, { memo, useCallback } from "react";
+import { useFrappeAuth } from "frappe-react-sdk";
 import { cn } from "@/lib/utils";
 import {
   isFieldVisible,
@@ -320,6 +321,8 @@ const MemoizedFormField = memo(
                         field.fieldname === "ps_department" ||
                         field.fieldname === "implementation_department" ||
                         field.fieldname === "applicant_department" ||
+                        field.fieldname === "reimbursement_for_department" ||
+                        field.fieldname === "reimb_applying_for_department" ||
                         field.fieldname === "account_head") &&
                         value)
                         // Keep the native select's own text permanently transparent
@@ -343,7 +346,9 @@ const MemoizedFormField = memo(
                     field.fieldname === "upfa_department" ||
                     field.fieldname === "ps_department" ||
                     field.fieldname === "implementation_department" ||
-                    field.fieldname === "applicant_department") &&
+                    field.fieldname === "applicant_department" ||
+                    field.fieldname === "reimbursement_for_department" ||
+                    field.fieldname === "reimb_applying_for_department") &&
                     value && (
                       <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[calc(100%-2.5rem)] pointer-events-none z-20">
                         <DepartmentName name={value} />
@@ -374,6 +379,8 @@ const MemoizedFormField = memo(
                       field.fieldname === "ps_department" ||
                       field.fieldname === "implementation_department" ||
                       field.fieldname === "applicant_department" ||
+                      field.fieldname === "reimbursement_for_department" ||
+                      field.fieldname === "reimb_applying_for_department" ||
                       field.fieldname === "account_head") &&
                       value)
                       // Keep text permanently transparent (not just on blur) so it
@@ -396,7 +403,9 @@ const MemoizedFormField = memo(
                   field.fieldname === "upfa_department" ||
                   field.fieldname === "ps_department" ||
                   field.fieldname === "implementation_department" ||
-                  field.fieldname === "applicant_department") &&
+                  field.fieldname === "applicant_department" ||
+                  field.fieldname === "reimbursement_for_department" ||
+                  field.fieldname === "reimb_applying_for_department") &&
                   value ? (
                   <>
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[calc(100%-2.5rem)] pointer-events-none z-20">
@@ -1044,7 +1053,7 @@ const FormSection = ({
 // --- MAIN DYNAMIC FORM RENDERER ---
 export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
   fields,
-  formData,
+  formData: rawFormData,
   linkOptions,
   onChange,
   onFileChange,
@@ -1064,6 +1073,16 @@ export const DynamicFormRenderer: React.FC<DynamicFormRendererProps> = ({
   hideTableLabels = false,
   overheadFund = false,
 }) => {
+  // depends_on/hidden expressions from the backend can reference frappe.session.user
+  // (evalExpression.ts substitutes it with doc._currentUser) — that key is never set
+  // by any caller, so such expressions always resolved against '' instead of the
+  // real logged-in user. Stamp it onto formData here, once, for every form.
+  const { currentUser } = useFrappeAuth();
+  const formData = React.useMemo(
+    () => (rawFormData._currentUser ? rawFormData : { ...rawFormData, _currentUser: currentUser || "" }),
+    [rawFormData, currentUser],
+  );
+
   // --- OVERHEAD FUNDS: every Budget Head selector is fixed to "Overhead" ---
   // Detection and value both live in @/hooks/useIsOverheadProject, shared with the
   // hand-rolled field loops in TemporaryAdvance and DirectPurchase so the rule is

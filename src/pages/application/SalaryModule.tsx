@@ -1386,11 +1386,29 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         return d && !isNaN(d.getTime()) ? d : null;
     }, [resignedMap]);
 
+    /** Rejected/withdrawn/cancelled resignations never happened: treat the staff as not resigning at all */
+    const isResignationCancelled = useCallback((r: { employee_id: string }): boolean => {
+        const info = resignedMap[r.employee_id];
+        if (!info) return false;
+        const state = (info.state || "").trim();
+        return /reject|cancel|withdraw|returned/i.test(state);
+    }, [resignedMap]);
+
     const isPayableResigned = useCallback((r: { employee_id: string }): boolean => {
-        if (!isApprovedResignation(r)) return false;
+        if (isResignationCancelled(r)) return true;
         const d = lastWorkingDateOf(r);
-        return !(d && d < new Date(selectedYear, selectedMonth, 1)); // left before this month: pay it in their last month
-    }, [isApprovedResignation, lastWorkingDateOf, selectedYear, selectedMonth]);
+        const selectedMonthStart = new Date(selectedYear, selectedMonth, 1);
+        // Months strictly before the resignation/last-working month are unaffected by resignation
+        // status — whether the resignation is merely applied or already approved, salary for those
+        // earlier months is owed as normal.
+        if (d) {
+            const resignationMonthStart = new Date(d.getFullYear(), d.getMonth(), 1);
+            if (selectedMonthStart < resignationMonthStart) return true;
+        }
+        // From the resignation month onward, hold pay until the resignation is actually approved.
+        if (!isApprovedResignation(r)) return false;
+        return !(d && d < selectedMonthStart); // left before this month: pay it in their last month
+    }, [isApprovedResignation, isResignationCancelled, lastWorkingDateOf, selectedYear, selectedMonth]);
 
     // Payable resigned staff are paid up to their last working date (it replaces the term end if it is earlier)
     const payRecords = useMemo(() => records.map(r => {
@@ -2489,6 +2507,24 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                                         {info?.state && (
                                                                             <span className="mt-0.5 block text-[11px] text-zinc-500 dark:text-zinc-400">{info.state}</span>
                                                                         )}
+                                                                        {(() => {
+                                                                            const d = lastWorkingDateOf(r);
+                                                                            const label = d ? d.toLocaleDateString("en-IN", { month: "short", year: "numeric" }) : null;
+                                                                            const payableNow = isPayableResigned(r);
+                                                                            let note: string | null = null;
+                                                                            if (!payableNow) {
+                                                                                note = label
+                                                                                    ? `Salary held from ${label} until approved`
+                                                                                    : "Salary held until approved";
+                                                                            } else if (label) {
+                                                                                note = isApprovedResignation(r)
+                                                                                    ? `Payable up to ${label}`
+                                                                                    : `Payable before ${label} (pending approval)`;
+                                                                            }
+                                                                            return note ? (
+                                                                                <span className="mt-0.5 block max-w-[180px] text-[10.5px] italic leading-tight text-zinc-400 dark:text-zinc-500">{note}</span>
+                                                                            ) : null;
+                                                                        })()}
                                                                     </td>
 
                                                                     {/* Action: pay the final salary of an approved resignation */}
@@ -2538,10 +2574,26 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                                             if (!payRec) {
                                                                                 return <span className="text-[11px] text-zinc-400" title="No working days in the selected month">No pay this month</span>;
                                                                             }
+                                                                            // Defensive guard: never let the selected month's resignation-month-or-later
+                                                                            // pay through here unless the resignation is approved, even if some other
+                                                                            // state drifted — only months strictly before the resignation month pass.
+                                                                            const d = lastWorkingDateOf(r);
+                                                                            const selectedMonthStart = new Date(selectedYear, selectedMonth, 1);
+                                                                            const resignationMonthStart = d ? new Date(d.getFullYear(), d.getMonth(), 1) : null;
+                                                                            const isBeforeResignationMonth = !resignationMonthStart || selectedMonthStart < resignationMonthStart;
+                                                                            if (!isBeforeResignationMonth && !isApprovedResignation(r)) {
+                                                                                return (
+                                                                                    <span className="text-[11px] text-zinc-400" title="Payable once the resignation is approved">
+                                                                                        Held until approved
+                                                                                    </span>
+                                                                                );
+                                                                            }
+                                                                            const monthLabel = selectedMonthStart.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
                                                                             return (
                                                                                 <button
                                                                                     type="button"
                                                                                     disabled={loadingEmpId === "__bulk__"}
+                                                                                    title={`Pay salary for ${monthLabel}`}
                                                                                     onClick={() => {
                                                                                         // Same payment flow as the Pending tab, for this person only
                                                                                         setActiveTab("pending");
@@ -2550,7 +2602,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                                                     }}
                                                                                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#D97757] px-3 py-1 text-[11.5px] font-bold text-white shadow-sm transition-colors hover:bg-[#c66a4e] disabled:cursor-not-allowed disabled:opacity-50"
                                                                                 >
-                                                                                    <IndianRupee className="h-3.5 w-3.5" /> Pay
+                                                                                    <IndianRupee className="h-3.5 w-3.5" /> Pay for {monthLabel}
                                                                                 </button>
                                                                             );
                                                                         })()}
@@ -3716,6 +3768,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         <p className="text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
                                             One BMR for all staff under scheme <span className="font-bold text-violet-600 dark:text-violet-400">{schemeName}</span>
                                         </p>
+                                        <p className="mt-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                            Salary for {new Date(selectedYear, selectedMonth, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}
+                                        </p>
                                     </div>
                                 </div>
                                 {!bmrSubmitting && (
@@ -3752,6 +3807,62 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                 <span className="shrink-0 text-[12px] font-bold tabular-nums text-amber-700 dark:text-amber-400">
                                                     {fmt(grossPay)}
                                                 </span>
+                                            </div>
+
+                                            {/* Calculation breakdown */}
+                                            <div className="mt-2 rounded-md border border-dashed border-[#E4E4E7] dark:border-[#3F3F46] bg-white/60 dark:bg-black/10 px-2.5 py-1.5 text-[10.5px] text-[#52525B] dark:text-[#A1A1AA]">
+                                                <div className="flex items-center justify-between">
+                                                    <span>Working days</span>
+                                                    <span className="font-mono font-semibold text-[#3F3F46] dark:text-[#E4E4E7]">{wd} / {dim}</span>
+                                                </div>
+                                                <div className="mt-1 flex items-center justify-between gap-2">
+                                                    <span title={`Basic ÷ ${dim} days × ${wd} worked days`}>
+                                                        Basic
+                                                    </span>
+                                                    <input
+                                                        type="number"
+                                                        value={inputs.basic || ""}
+                                                        onChange={e => handleInputChange(r.docName, "basic", parseInt(e.target.value, 10) || 0)}
+                                                        onWheel={e => e.currentTarget.blur()}
+                                                        className="w-20 rounded border border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-zinc-800 px-1.5 py-0.5 text-right font-mono text-[10.5px] focus:outline-none focus:ring-1 focus:ring-[#D97757]/40"
+                                                        placeholder="0"
+                                                        min="0"
+                                                        step="1"
+                                                    />
+                                                </div>
+                                                <div className="flex items-center justify-between">
+                                                    <span>→ Basic (pro-rata)</span>
+                                                    <span className="font-mono">{fmt(prb)}</span>
+                                                </div>
+                                                <div className="flex items-center justify-between">
+                                                    <span title={`HRA ${fmt(currentHRA)} ÷ ${dim} days × ${wd} worked days`}>
+                                                        HRA (pro-rata)
+                                                    </span>
+                                                    <span className="font-mono">{fmt(proRataHRA)}</span>
+                                                </div>
+                                                <div className="flex items-center justify-between">
+                                                    <span title={`Medical allowance ${fmt(r.medical_allowance)} ÷ ${dim} days × ${wd} worked days`}>
+                                                        Medical (pro-rata)
+                                                    </span>
+                                                    <span className="font-mono">{fmt(proRataMedical)}</span>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span>Arrear</span>
+                                                    <input
+                                                        type="number"
+                                                        value={inputs.arrear || ""}
+                                                        onChange={e => handleInputChange(r.docName, "arrear", parseInt(e.target.value, 10) || 0)}
+                                                        onWheel={e => e.currentTarget.blur()}
+                                                        className="w-20 rounded border border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-zinc-800 px-1.5 py-0.5 text-right font-mono text-[10.5px] focus:outline-none focus:ring-1 focus:ring-[#D97757]/40"
+                                                        placeholder="0"
+                                                        min="0"
+                                                        step="1"
+                                                    />
+                                                </div>
+                                                <div className="mt-1 flex items-center justify-between border-t border-dashed border-[#E4E4E7] dark:border-[#3F3F46] pt-1 font-bold text-[#3F3F46] dark:text-[#E4E4E7]">
+                                                    <span>Gross payout</span>
+                                                    <span className="font-mono">{fmt(grossPay)}</span>
+                                                </div>
                                             </div>
                                             {salaryGap && (
                                                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200/60 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/10 px-2.5 py-2">

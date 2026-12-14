@@ -3,8 +3,11 @@ import type { ElementType } from "react";
 import { useNavigate } from "react-router-dom";
 import { useFrappeAuth, useFrappeGetDoc, useFrappeGetCall } from "frappe-react-sdk";
 import { cn } from "@/lib/utils";
+import "@/pages/dashboards/projectStaffDashboard.css";
+import { AnnouncementsPanel } from "@/components/dashboard/AnnouncementsPanel";
 import { getPendingTaskRoute } from "@/utils/applicationRoutes";
 import { vendorPaymentAPI } from "@/services/apiService";
+import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import {
   FolderKanban, ClipboardList, Layers, Activity,
   AlertCircle, Zap, BarChart3, ChevronRight, Search,
@@ -16,15 +19,13 @@ import {
 
 interface TaskRecord { name: string; title: string; status: string; creation: string; modified: string; owner: string; }
 interface TaskGroup { doctype: string; records: TaskRecord[]; mod_vis?: number; }
-// Row shape returned by get_categorized_pending_task, already bucketed into
-// research/consultancy/others and resolved server-side via DOCTYPE_PR_LINKS.
-// It has no `modified` field — only `date` (creation, truncated) — so every
-// age/recency computation below is keyed off creation date, not last-modified.
-interface CategorizedTaskRow {
-  status: string; module: string; title: string; project_no: string; date: string;
-  owner: string; doctype: string; name: string; mod_vis: number | null; deposit_slip?: string;
+// Row shape returned by work_intelligence.get_my_work (status=pending).
+interface MyWorkRecord {
+  form: string; name: string; title: string; state: string; docstatus: number;
+  owner: string; owner_name?: string; creation: string; modified: string;
+  queue?: "action_needed" | "follow_up"; actions?: string[]; tier?: string; category?: string;
 }
-interface PendingTaskResponse { message: { research: CategorizedTaskRow[]; consultancy: CategorizedTaskRow[]; others: CategorizedTaskRow[] }; }
+interface MyWorkResponse { message: { status: string; pending?: { total_count: number; has_next: boolean; records: MyWorkRecord[]; counts_by_queue?: { action_needed: number; follow_up: number } } } }
 interface VendorPaymentRow {
   name: string; project_number?: string; name_of_vendor?: string; invoice_bill_no?: string;
   workflow_state?: string; total_amount?: number; modified: string;
@@ -37,24 +38,24 @@ const getAgeDays = (d: string) => (Date.now() - new Date(d).getTime()) / 8640000
 
 const getPriority = (d: string) => {
   const age = getAgeDays(d);
-  if (age > 3) return { label: "High",   dot: "bg-red-500",     badge: "bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400" };
-  if (age > 1) return { label: "Medium", dot: "bg-amber-400",   badge: "bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400" };
-  return             { label: "Normal",  dot: "bg-emerald-400", badge: "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400" };
+  if (age > 3) return { label: "High",   dot: "bg-[var(--psd-returned)]", badge: "bg-[var(--psd-returned-bg)] text-[#C02B3D] dark:text-rose-300" };
+  if (age > 1) return { label: "Medium", dot: "bg-[var(--psd-review)]",   badge: "bg-[var(--psd-review-bg)] text-[#B26A00] dark:text-amber-300" };
+  return             { label: "Normal",  dot: "bg-[var(--psd-approved)]", badge: "bg-[var(--psd-approved-bg)] text-[#0A8A60] dark:text-emerald-300" };
 };
 
 const getStatusStyle = (s: string) => {
   const l = s?.toLowerCase() || "";
   if (["pending", "under review", "approval pending"].some(t => l.includes(t)))
-    return "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800/40";
+    return "bg-[var(--psd-review-bg)] text-[#B26A00] dark:text-amber-300 border border-[var(--psd-review)]/40";
   if (l.includes("approved"))
-    return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40";
+    return "bg-[var(--psd-approved-bg)] text-[#0A8A60] dark:text-emerald-300 border border-[var(--psd-approved)]/40";
   if (l.includes("draft"))
-    return "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700/40";
+    return "bg-[var(--psd-bg)] text-[var(--psd-body)] border border-[var(--psd-border)]";
   if (l.includes("rejected"))
-    return "bg-red-50 text-red-600 dark:bg-red-950/30 dark:text-red-400 border border-red-200 dark:border-red-800/40";
+    return "bg-[var(--psd-returned-bg)] text-[#C02B3D] dark:text-rose-300 border border-[var(--psd-returned)]/40";
   if (l.includes("forwarded") || l.includes("processed"))
-    return "bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-400 border border-violet-200 dark:border-violet-800/40";
-  return "bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-200 dark:border-blue-800/40";
+    return "bg-[var(--psd-primary-light)] text-[var(--psd-primary)] border border-[var(--psd-primary)]/35";
+  return "bg-[var(--psd-info-bg)] text-[#2F5BC4] dark:text-blue-300 border border-[var(--psd-info)]/35";
 };
 
 const fmtTime = (dateStr: string) => {
@@ -73,48 +74,74 @@ const fmtTime = (dateStr: string) => {
 
 function Spinner() {
   return (
-    <div className="flex items-center justify-center py-12">
-      <div className="w-5 h-5 border-2 border-[#E4E4E7] dark:border-[#3F3F46] border-t-[#71717A] rounded-full animate-spin" />
+    <div className="space-y-2 p-4">
+      <div className="psd-loadbar" />
+      {[70, 55, 80].map((w, i) => (
+        <div key={i} className="psd-shimmer h-4" style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }} />
+      ))}
     </div>
   );
 }
 
 function EmptyState({ icon: Icon, message }: { icon: ElementType; message: string }) {
   return (
-    <div className="py-14 flex flex-col items-center text-[#A1A1AA] dark:text-[#71717A]">
-      <Icon className="h-9 w-9 mb-3 opacity-25" />
-      <p className="text-[13px] font-medium">{message}</p>
+    <div className="py-10 flex flex-col items-center text-[var(--psd-muted)]">
+      <Icon className="h-8 w-8 mb-2 opacity-40" />
+      <p className="text-[12.5px] font-medium">{message}</p>
     </div>
   );
 }
 
-function KpiCard({ title, value, subtitle, icon: Icon, accentColor, bgClass, textClass, onClick }: {
+function KpiCard({ title, value, subtitle, icon: Icon, accentColor, onClick }: {
   title: string; value: string; subtitle: string; icon: ElementType;
-  accentColor: string; bgClass: string; textClass: string; onClick?: () => void;
+  accentColor: string; bgClass?: string; textClass?: string; onClick?: () => void;
 }) {
   return (
     <div
       onClick={onClick}
       className={cn(
-        "bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-xl px-4 py-3 relative overflow-hidden transition-all duration-150 flex items-center gap-3",
-        onClick && "cursor-pointer hover:-translate-y-0.5 hover:shadow-md select-none"
+        "psd-card !rounded-xl border-l-[3px] border-r-[3px] px-3 py-2 flex items-center gap-2.5 transition-all duration-150",
+        onClick && "cursor-pointer hover:-translate-y-0.5 select-none",
       )}
+      style={{ borderLeftColor: accentColor, borderRightColor: accentColor }}
     >
       <div
-        className="absolute bottom-0 right-0 w-14 h-14 rounded-full translate-x-3 translate-y-3 pointer-events-none"
-        style={{ backgroundColor: accentColor, opacity: 0.07 }}
-      />
-      <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0", bgClass)}>
-        <Icon className={cn("h-3.5 w-3.5", textClass)} />
+        className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+        style={{ backgroundColor: `${accentColor}1A`, color: accentColor }}
+      >
+        <Icon className="h-4 w-4" />
       </div>
       <div className="min-w-0">
-        <div className="text-[10px] font-bold text-[#71717A] dark:text-[#A1A1AA] uppercase tracking-wider mb-0.5 truncate">{title}</div>
-        <div className={cn("text-[20px] font-extrabold tracking-tight leading-none mb-0.5", textClass)}>{value}</div>
-        <div className="text-[10px] text-[#A1A1AA] dark:text-[#71717A] font-medium truncate">{subtitle}</div>
+        <div className="text-[10px] font-bold text-[var(--psd-body)] uppercase tracking-wider truncate">{title}</div>
+        <div className="text-[19px] font-bold tracking-tight leading-tight tabular-nums text-[var(--psd-heading)]">{value}</div>
+        <div className="text-[10.5px] text-[var(--psd-muted)] truncate">{subtitle}</div>
       </div>
     </div>
   );
 }
+
+// The clock ticks every second, so it lives in its own component: only this small chip re-renders,
+// not the whole dashboard (which made the lists and cards flicker).
+function LiveClock() {
+  const [t, setT] = useState(new Date());
+  useEffect(() => {
+    const id = setInterval(() => setT(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return <>{t.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</>;
+}
+
+// Dashboard data is loaded once and kept: no refetch on focus, reconnect or re-render
+const STABLE_FETCH = {
+  revalidateOnFocus: false,
+  revalidateOnReconnect: false,
+  revalidateIfStale: false,
+  dedupingInterval: 10 * 60 * 1000,
+  keepPreviousData: true,
+} as const;
+const VENDOR_PENDING_PARAMS = { page_length: 50 };
+const MY_WORK_PARAMS = { status: "pending", page: 1, page_size: 100 };
+const TASK_REGISTRY_PARAMS = { page_name: "task-registry" };
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
@@ -123,51 +150,74 @@ export function RndStaffDashboard() {
   const { currentUser } = useFrappeAuth();
   const { data: userData } = useFrappeGetDoc("User", currentUser ?? "", currentUser ? undefined : null);
 
-  const { data: pendingData, isLoading: pendingLoading } = useFrappeGetCall<PendingTaskResponse>(
-    "rndopsapp.rndopsapp.doctype.module_registry.module_registry.get_categorized_pending_task", { page_name: "pending-task" }
+  const { data: pendingData, isLoading: pendingLoading } = useFrappeGetCall<MyWorkResponse>(
+    "rndopsapp.rndopsapp.work_intelligence.get_my_work", MY_WORK_PARAMS, undefined, STABLE_FETCH
   );
   const { data: registryData, isLoading: registryLoading } = useFrappeGetCall<TaskRegistryResponse>(
-    "rndopsapp.rndopsapp.doctype.module_registry.module_registry.get_task_registry", { page_name: "task-registry" }
+    "rndopsapp.rndopsapp.doctype.module_registry.module_registry.get_task_registry", TASK_REGISTRY_PARAMS, undefined, STABLE_FETCH
   );
 
   // Vendor Payments waiting on this user — for staff, the ones to commit before forwarding.
   const { data: vendorPaymentData, isLoading: vendorPaymentLoading } = useFrappeGetCall<{ message: VendorPaymentRow[] }>(
-    vendorPaymentAPI.getPending, { page_length: 50 }, "dashboard-vendor-payments-pending"
+    vendorPaymentAPI.getPending, VENDOR_PENDING_PARAMS, "dashboard-vendor-payments-pending", STABLE_FETCH
   );
   const vendorPayments = vendorPaymentData?.message ?? [];
 
-  const [liveTime, setLiveTime] = useState(new Date());
+  // Greeting and date are fixed for the visit; only the small LiveClock chip ticks
+  const [liveTime] = useState(new Date());
   const [search, setSearch]           = useState("");
   const [moduleFilter, setModuleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
   const [showFilters, setShowFilters]   = useState(false);
 
-  useEffect(() => {
-    const id = setInterval(() => setLiveTime(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
   const fullName = (userData?.full_name || currentUser || "Guest") as string;
   const initials = fullName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase();
   const greeting = liveTime.getHours() < 12 ? "Good morning" : liveTime.getHours() < 17 ? "Good afternoon" : "Good evening";
   const isLoading = pendingLoading || registryLoading;
 
+  // Per-module counts need every pending record, not just page 1: load the remaining pages in the background.
+  const [extraRecords, setExtraRecords] = useState<MyWorkRecord[]>([]);
+  const hasNextPage = pendingData?.message?.pending?.has_next;
+  useEffect(() => {
+    if (!hasNextPage) { setExtraRecords([]); return; }
+    let cancelled = false;
+    (async () => {
+      const acc: MyWorkRecord[] = [];
+      for (let page = 2; page <= 30; page++) {
+        try {
+          const res = await fetch(
+            `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.work_intelligence.get_my_work?status=pending&page=${page}&page_size=100`,
+            { credentials: "include", headers: { Accept: "application/json" } }
+          );
+          if (!res.ok) break;
+          const pg = (await res.json())?.message?.pending;
+          acc.push(...(pg?.records ?? []));
+          if (cancelled) return;
+          setExtraRecords([...acc]);
+          if (!pg?.has_next) break;
+        } catch { break; }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [hasNextPage]);
+
+  // Every loaded page, not just page 1: get_my_work orders pages by the user's history with each
+  // form, so a form nobody has worked on yet (e.g. a newly added module) only appears on later pages.
   const pendingTasks = useMemo(() => {
-    if (!pendingData?.message) return [];
-    const records = [
-      ...(pendingData.message.research ?? []),
-      ...(pendingData.message.consultancy ?? []),
-      ...(pendingData.message.others ?? []),
-    ];
-    const tasks: (TaskRecord & { doctype: string })[] = records
-      .filter(r => r.mod_vis || r.doctype === "Advance Settlement")
-      .map(r => ({
-        name: r.name, title: r.title, status: r.status,
-        creation: r.date, modified: r.date, owner: r.owner, doctype: r.doctype,
-      }));
+    const seen = new Set<string>();
+    const records = [...(pendingData?.message?.pending?.records ?? []), ...extraRecords].filter(r => {
+      const k = `${r.form}::${r.name}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    const tasks: (TaskRecord & { doctype: string })[] = records.map(r => ({
+      name: r.name, title: r.title || r.name, status: r.state,
+      creation: r.creation, modified: r.modified, owner: r.owner_name || r.owner, doctype: r.form,
+    }));
     return tasks.sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime());
-  }, [pendingData]);
+  }, [pendingData, extraRecords]);
 
   const registryTasks = useMemo(() => {
     if (!registryData?.message?.results) return [];
@@ -178,7 +228,7 @@ export function RndStaffDashboard() {
     return tasks.sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime());
   }, [registryData]);
 
-  const totalPending   = pendingTasks.length;
+  const totalPending   = pendingData?.message?.pending?.total_count ?? pendingTasks.length;
   const totalProcessed = registryTasks.length;
   const staleCount     = useMemo(() => pendingTasks.filter(t => getAgeDays(t.modified) > 3).length, [pendingTasks]);
   const freshCount     = useMemo(() => pendingTasks.filter(t => getAgeDays(t.modified) < 1).length, [pendingTasks]);
@@ -196,10 +246,16 @@ export function RndStaffDashboard() {
   );
 
   const moduleBreakdown = useMemo(() => {
+    const seen = new Set<string>();
     const counts: Record<string, number> = {};
-    pendingTasks.forEach(t => { counts[t.doctype] = (counts[t.doctype] || 0) + 1; });
+    [...(pendingData?.message?.pending?.records ?? []), ...extraRecords].forEach(r => {
+      const k = `${r.form}::${r.name}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      counts[r.form] = (counts[r.form] || 0) + 1;
+    });
     return Object.entries(counts).map(([doctype, count]) => ({ doctype, count })).sort((a, b) => b.count - a.count);
-  }, [pendingTasks]);
+  }, [pendingData, extraRecords]);
   const maxCount = Math.max(...moduleBreakdown.map(m => m.count), 1);
 
   const allModules  = useMemo(() => [...new Set(pendingTasks.map(t => t.doctype))], [pendingTasks]);
@@ -217,74 +273,67 @@ export function RndStaffDashboard() {
   const clearFilters = () => { setSearch(""); setModuleFilter(""); setStatusFilter(""); setPriorityFilter(""); };
 
   const quickActions = [
-    { label: "Pending Tasks",  icon: ClipboardList, route: "/pending-task",   color: "#D97757" },
-    { label: "Task Registry",  icon: FolderKanban,  route: "/task-registry",  color: "#4A6CF7" },
-    { label: "Fund Received",  icon: Banknote,      route: "/fund-received",  color: "#10B981" },
-    { label: "Reimbursements", icon: Receipt,       route: "/reimbursement",  color: "#8B5CF6" },
+    { label: "Pending Tasks",  icon: ClipboardList, route: "/pending-task",   color: "#F47721" },
+    { label: "Task Registry",  icon: FolderKanban,  route: "/task-registry",  color: "#4775E8" },
+    { label: "Fund Received",  icon: Banknote,      route: "/fund-received",  color: "#0DA875" },
+    { label: "Reimbursements", icon: Receipt,       route: "/reimbursement",  color: "#6842D9" },
   ];
 
   return (
-    <div className="bg-[#FAFAF9] dark:bg-[#18181B] min-h-screen font-sans text-[14px] text-[#3F3F46] dark:text-[#E4E4E7]">
+    <div className="psd-root min-h-screen font-sans text-[14px]">
       <div className="px-0 pt-0 pb-4">
 
         {/* ─── Header ─── */}
-        <div className="flex items-center justify-between gap-4 mb-4">
-          {/* Left: logo + title */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 bg-[#D97757] rounded-xl flex items-center justify-center text-white shadow-sm flex-shrink-0">
-              <ClipboardList size={17} />
+        <header className="psd-hero relative mb-2.5 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] px-3 py-2">
+          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+            <div className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white shadow-sm">
+              <ClipboardList className="size-4" strokeWidth={1.8} />
             </div>
             <div className="min-w-0">
-              <h1 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#27272A] dark:text-[#F4F4F5] leading-none">
-                R&D Operations
-              </h1>
-              <p className="text-[11px] text-[#71717A] dark:text-[#A1A1AA] mt-0.5 truncate">
-                {greeting}, <span className="font-semibold text-[#3F3F46] dark:text-[#D4D4D8]">{fullName.split(" ")[0]}</span>
-                <span className="hidden sm:inline"> · {liveTime.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</span>
-              </p>
+              <div className="text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-[var(--psd-body)]">R&D Staff</div>
+              <h1 className="mt-0.5 text-[16px] font-bold leading-tight tracking-[-0.01em] text-[var(--psd-heading)]">R&D Operations</h1>
             </div>
+            <p className="hidden pl-2 text-xs text-[var(--psd-body)] lg:block truncate">
+              {greeting}, <span className="font-semibold text-[var(--psd-heading)]">{fullName.split(" ")[0]}</span>
+              <span> · {liveTime.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</span>
+            </p>
           </div>
 
-          {/* Right: search + controls */}
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <div className="hidden md:flex items-center gap-2 bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-xl px-3 py-2 w-48 focus-within:border-[#D97757] dark:focus-within:border-[#D97757] transition-colors">
-              <Search className="h-3.5 w-3.5 text-[#A1A1AA] dark:text-[#71717A] flex-shrink-0" />
+          <div className="relative z-10 flex items-center gap-2 flex-shrink-0">
+            <div className="hidden md:flex items-center gap-2 bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg px-2.5 h-8 w-48 focus-within:border-[var(--psd-primary)] transition-colors">
+              <Search className="h-3.5 w-3.5 text-[var(--psd-muted)] flex-shrink-0" />
               <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Search tasks…"
-                className="bg-transparent text-[12px] text-[#3F3F46] dark:text-[#E4E4E7] placeholder-[#A1A1AA] dark:placeholder-[#71717A] outline-none w-full"
+                className="bg-transparent text-[12px] text-[var(--psd-heading)] placeholder:text-[var(--psd-muted)] outline-none w-full"
               />
               {search && (
-                <button onClick={() => setSearch("")}>
-                  <X className="h-3 w-3 text-[#A1A1AA] hover:text-[#71717A]" />
+                <button onClick={() => setSearch("")} aria-label="Clear search">
+                  <X className="h-3 w-3 text-[var(--psd-muted)] hover:text-[var(--psd-heading)]" />
                 </button>
               )}
             </div>
-
-            {/* Live clock */}
-            <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-[#71717A] dark:text-[#A1A1AA] font-mono bg-white dark:bg-[#27272A] px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#3F3F46]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-              {liveTime.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            <div className="hidden sm:flex items-center gap-1.5 text-[10.5px] text-[var(--psd-body)] font-mono bg-[var(--psd-surface)] px-2.5 h-8 rounded-lg border border-[var(--psd-border)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--psd-approved)] animate-pulse flex-shrink-0" />
+              <LiveClock />
             </div>
-
-            {/* Avatar */}
-            <div className="w-9 h-9 rounded-xl bg-[#D97757] flex items-center justify-center text-white text-[11px] font-extrabold flex-shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#6842D9] to-[#4775E8] flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
               {initials}
             </div>
           </div>
-        </div>
+        </header>
 
         {/* ─── KPI Cards ─── */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-2.5">
           <KpiCard
             title="Pending Tasks"
             value={isLoading ? "—" : String(totalPending)}
             subtitle={isLoading ? "Loading…" : `${freshCount} fresh today`}
             icon={AlertCircle}
-            accentColor="#D97757"
-            bgClass="bg-orange-50 dark:bg-orange-950/20"
-            textClass="text-[#D97757]"
+            accentColor="#F47721"
+            bgClass="bg-[var(--psd-primary-light)]"
+            textClass="text-[var(--psd-primary)]"
             onClick={() => navigate("/pending-task")}
           />
           <KpiCard
@@ -292,9 +341,9 @@ export function RndStaffDashboard() {
             value={isLoading ? "—" : String(totalProcessed)}
             subtitle="Total handled"
             icon={CheckCircle2}
-            accentColor="#4A6CF7"
-            bgClass="bg-blue-50 dark:bg-blue-950/20"
-            textClass="text-[#4A6CF7]"
+            accentColor="#4775E8"
+            bgClass="bg-[var(--psd-info-bg)]"
+            textClass="text-[var(--psd-info)]"
             onClick={() => navigate("/task-registry")}
           />
           <KpiCard
@@ -302,16 +351,16 @@ export function RndStaffDashboard() {
             value={isLoading ? "—" : String(activeModules)}
             subtitle={`${moduleBreakdown.length} with pending`}
             icon={Layers}
-            accentColor="#8B5CF6"
-            bgClass="bg-violet-50 dark:bg-violet-950/20"
-            textClass="text-[#8B5CF6]"
+            accentColor="#6842D9"
+            bgClass="bg-[var(--psd-primary-light)]"
+            textClass="text-[var(--psd-primary)]"
           />
           <KpiCard
             title="Today's Activity"
             value={isLoading ? "—" : String(todayCount)}
             subtitle="Modified today"
             icon={Activity}
-            accentColor="#10B981"
+            accentColor="#0DA875"
             bgClass="bg-emerald-50 dark:bg-emerald-950/20"
             textClass="text-emerald-600 dark:text-emerald-400"
           />
@@ -320,33 +369,33 @@ export function RndStaffDashboard() {
             value={isLoading ? "—" : String(staleCount)}
             subtitle="Older than 3 days"
             icon={Clock}
-            accentColor={staleCount > 0 ? "#EF4444" : "#10B981"}
+            accentColor={staleCount > 0 ? "#F04455" : "#0DA875"}
             bgClass={staleCount > 0 ? "bg-red-50 dark:bg-red-950/20" : "bg-emerald-50 dark:bg-emerald-950/20"}
             textClass={staleCount > 0 ? "text-red-500 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}
           />
         </div>
 
         {/* ─── Content Grid ─── */}
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_268px] gap-3">
+        <div className="grid grid-cols-1 items-start xl:grid-cols-[1fr_280px] gap-2.5">
 
           {/* Left: Pending Tasks + Recent Activity */}
-          <div className="space-y-3 min-w-0">
+          <div className="grid min-w-0 grid-cols-1 items-stretch gap-2.5 lg:grid-cols-2">
 
             {/* My Pending Tasks */}
-            <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
+            <div className="psd-card !rounded-xl overflow-hidden flex h-full flex-col">
 
               {/* Card header */}
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
+              <div className="flex items-center justify-between px-3.5 py-2 border-b border-x-[3px] border-b-[var(--psd-border)] border-x-[var(--psd-accent)] bg-[var(--psd-bg)]">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <div className="w-6 h-6 bg-orange-50 dark:bg-orange-950/20 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <ClipboardList className="h-3.5 w-3.5 text-[#D97757]" />
+                  <div className="w-6 h-6 bg-[var(--psd-primary-light)] rounded-lg flex items-center justify-center flex-shrink-0">
+                    <ClipboardList className="h-3.5 w-3.5 text-[var(--psd-primary)]" />
                   </div>
-                  <span className="text-[13px] font-bold text-[#27272A] dark:text-[#F4F4F5]">My Pending Tasks</span>
+                  <span className="text-[13px] font-bold text-[var(--psd-heading)]">My Pending Tasks</span>
                   {!isLoading && totalPending > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-[#D97757]/10 text-[#D97757] text-[10px] font-extrabold">{totalPending}</span>
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--psd-primary-light)] text-[var(--psd-primary)] text-[10px] font-bold">{totalPending}</span>
                   )}
                   {!isLoading && staleCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-red-50 dark:bg-red-950/30 text-red-500 dark:text-red-400 text-[10px] font-bold border border-red-100 dark:border-red-900/50">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--psd-returned-bg)] text-[#C02B3D] dark:text-rose-300 text-[10px] font-bold border border-[var(--psd-returned)]/40">
                       {staleCount} overdue
                     </span>
                   )}
@@ -357,21 +406,21 @@ export function RndStaffDashboard() {
                     className={cn(
                       "flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg border transition-colors",
                       showFilters
-                        ? "bg-[#D97757]/10 border-[#D97757]/30 text-[#D97757]"
-                        : "bg-[#F4F4F5] dark:bg-[#3F3F46] border-transparent text-[#71717A] dark:text-[#A1A1AA] hover:border-[#E4E4E7] dark:hover:border-[#52525B]"
+                        ? "bg-[var(--psd-primary-light)] border-[var(--psd-primary)]/30 text-[var(--psd-primary)]"
+                        : "bg-[var(--psd-bg)] border-transparent text-[var(--psd-body)] hover:border-[#E4E4E7] dark:hover:border-[#52525B]"
                     )}
                   >
                     <Filter className="h-3 w-3" />
                     Filters
                     {activeFilterCount > 0 && (
-                      <span className="w-4 h-4 rounded-full bg-[#D97757] text-white text-[9px] font-extrabold flex items-center justify-center">
+                      <span className="w-4 h-4 rounded-full bg-[var(--psd-primary)] text-white text-[9px] font-extrabold flex items-center justify-center">
                         {activeFilterCount}
                       </span>
                     )}
                   </button>
                   <button
                     onClick={() => navigate("/pending-task")}
-                    className="flex items-center gap-1 text-[11px] font-bold text-[#4A6CF7] hover:text-[#3b5cf6] transition-colors"
+                    className="flex items-center gap-1 text-[11px] font-bold text-[var(--psd-primary)] hover:text-[var(--psd-primary-hover)] transition-colors"
                   >
                     View all <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -380,22 +429,22 @@ export function RndStaffDashboard() {
 
               {/* Filters panel */}
               {showFilters && (
-                <div className="px-4 py-2 border-b border-[#F4F4F5] dark:border-[#3F3F46]/60 bg-[#FAFAF9] dark:bg-[#1C1C1F] flex flex-wrap gap-2 items-center">
+                <div className="px-4 py-2 border-b border-[var(--psd-border)] bg-[var(--psd-bg)] flex flex-wrap gap-2 items-center">
                   {/* Mobile search */}
-                  <div className="flex md:hidden items-center gap-2 bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-3 py-1.5 flex-1 min-w-[140px]">
+                  <div className="flex md:hidden items-center gap-2 bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg px-3 py-1.5 flex-1 min-w-[140px]">
                     <Search className="h-3 w-3 text-[#A1A1AA] flex-shrink-0" />
                     <input
                       value={search}
                       onChange={e => setSearch(e.target.value)}
                       placeholder="Search…"
-                      className="bg-transparent text-[12px] outline-none w-full text-[#3F3F46] dark:text-[#E4E4E7] placeholder-[#A1A1AA]"
+                      className="bg-transparent text-[12px] outline-none w-full text-[var(--psd-heading)] placeholder-[#A1A1AA]"
                     />
                   </div>
 
                   <select
                     value={moduleFilter}
                     onChange={e => setModuleFilter(e.target.value)}
-                    className="text-[11px] font-semibold bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-2.5 py-1.5 text-[#3F3F46] dark:text-[#E4E4E7] outline-none cursor-pointer"
+                    className="text-[11px] font-semibold bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg px-2.5 py-1.5 text-[var(--psd-heading)] outline-none cursor-pointer"
                   >
                     <option value="">All Modules</option>
                     {allModules.map(m => <option key={m} value={m}>{m}</option>)}
@@ -404,7 +453,7 @@ export function RndStaffDashboard() {
                   <select
                     value={statusFilter}
                     onChange={e => setStatusFilter(e.target.value)}
-                    className="text-[11px] font-semibold bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-2.5 py-1.5 text-[#3F3F46] dark:text-[#E4E4E7] outline-none cursor-pointer"
+                    className="text-[11px] font-semibold bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg px-2.5 py-1.5 text-[var(--psd-heading)] outline-none cursor-pointer"
                   >
                     <option value="">All Statuses</option>
                     {allStatuses.map(s => <option key={s} value={s}>{s}</option>)}
@@ -413,7 +462,7 @@ export function RndStaffDashboard() {
                   <select
                     value={priorityFilter}
                     onChange={e => setPriorityFilter(e.target.value)}
-                    className="text-[11px] font-semibold bg-white dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] rounded-lg px-2.5 py-1.5 text-[#3F3F46] dark:text-[#E4E4E7] outline-none cursor-pointer"
+                    className="text-[11px] font-semibold bg-[var(--psd-surface)] border border-[var(--psd-border)] rounded-lg px-2.5 py-1.5 text-[var(--psd-heading)] outline-none cursor-pointer"
                   >
                     <option value="">All Priorities</option>
                     <option value="High">High</option>
@@ -424,7 +473,7 @@ export function RndStaffDashboard() {
                   {activeFilterCount > 0 && (
                     <button
                       onClick={clearFilters}
-                      className="flex items-center gap-1 text-[11px] font-bold text-[#71717A] dark:text-[#A1A1AA] hover:text-red-500 transition-colors"
+                      className="flex items-center gap-1 text-[11px] font-bold text-[var(--psd-body)] hover:text-red-500 transition-colors"
                     >
                       <X className="h-3 w-3" /> Clear
                     </button>
@@ -440,45 +489,44 @@ export function RndStaffDashboard() {
                 />
               ) : (
                 <>
-                  <div className="divide-y divide-[#F4F4F5] dark:divide-[#3F3F46]/50">
+                  <div className="divide-y divide-[var(--psd-border)]">
                     {filteredTasks.slice(0, 6).map(task => {
                       const priority = getPriority(task.modified);
                       return (
                         <div
                           key={task.name}
-                          className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#FAFAF9] dark:hover:bg-[#3F3F46]/20 transition-colors"
+                          className="flex items-center gap-3 px-4 py-1.5 hover:bg-[var(--psd-primary-light)]/40 transition-colors"
                         >
                           {/* Priority dot */}
                           <span className={cn("w-2 h-2 rounded-full flex-shrink-0 mt-0.5", priority.dot)} />
 
                           {/* Info block */}
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1 flex-wrap">
-                              <span className="text-[13px] font-semibold text-[#27272A] dark:text-[#F4F4F5] truncate">{task.title}</span>
-                              <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded flex-shrink-0", priority.badge)}>
+                            <div className="flex items-center gap-2 mb-0.5 min-w-0">
+                              <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[var(--psd-primary-light)] text-[var(--psd-primary)] border border-[var(--psd-primary)]/35 flex-shrink-0 whitespace-nowrap">
+                                {task.doctype}
+                              </span>
+                              <span className="text-[13px] font-semibold text-[var(--psd-heading)] truncate min-w-0" title={task.title}>{task.title}</span>
+                              <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded flex-shrink-0 ml-auto", priority.badge)}>
                                 {priority.label}
                               </span>
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-[#A1A1AA] dark:text-[#71717A] flex-wrap">
-                              <span className="font-medium px-1.5 py-0.5 bg-[#F4F4F5] dark:bg-[#3F3F46] rounded text-[10px]">
-                                {task.doctype}
-                              </span>
-                              <span>·</span>
-                              <span>{task.owner}</span>
+                            <div className="flex items-center gap-2 text-[11px] text-[var(--psd-muted)] whitespace-nowrap overflow-hidden">
+                              <span className="font-bold text-[var(--psd-heading)]">{task.owner}</span>
                               <span>·</span>
                               <span className="font-mono">{fmtTime(task.modified)}</span>
                             </div>
                           </div>
 
                           {/* Status badge */}
-                          <span className={cn("hidden sm:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold flex-shrink-0 whitespace-nowrap", getStatusStyle(task.status))}>
+                          <span className={cn("hidden 2xl:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold flex-shrink-0 whitespace-nowrap", getStatusStyle(task.status))}>
                             {task.status}
                           </span>
 
                           {/* CTA */}
                           <button
                             onClick={() => navigate(getPendingTaskRoute(task.doctype, task.name))}
-                            className="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 bg-[#D97757]/10 text-[#D97757] hover:bg-[#D97757] hover:text-white rounded-lg transition-all flex-shrink-0"
+                            className="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 bg-[var(--psd-primary)] text-white hover:bg-[var(--psd-primary-hover)] rounded-lg transition-all flex-shrink-0"
                           >
                             Review <ArrowRight className="h-3 w-3" />
                           </button>
@@ -487,8 +535,8 @@ export function RndStaffDashboard() {
                     })}
                   </div>
                   {filteredTasks.length > 6 && (
-                    <div className="px-4 py-2 border-t border-[#F4F4F5] dark:border-[#3F3F46]/60 bg-[#FAFAF9]/70 dark:bg-[#27272A]/70">
-                      <button onClick={() => navigate("/pending-task")} className="text-[11px] font-bold text-[#4A6CF7] hover:text-[#3b5cf6] transition-colors">
+                    <div className="px-4 py-2 border-t border-[var(--psd-border)] bg-[var(--psd-bg)]">
+                      <button onClick={() => navigate("/pending-task")} className="text-[11px] font-bold text-[var(--psd-primary)] hover:text-[var(--psd-primary-hover)] transition-colors">
                         + {filteredTasks.length - 6} more tasks →
                       </button>
                     </div>
@@ -498,25 +546,25 @@ export function RndStaffDashboard() {
             </div>
 
             {/* Recent Activity */}
-            <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
+            <div className="psd-card !rounded-xl overflow-hidden flex h-full flex-col">
+              <div className="flex items-center justify-between px-3.5 py-2 border-b border-x-[3px] border-b-[var(--psd-border)] border-x-[var(--psd-accent)] bg-[var(--psd-bg)]">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-6 h-6 bg-blue-50 dark:bg-blue-950/20 rounded-lg flex items-center justify-center">
-                    <FolderKanban className="h-3.5 w-3.5 text-[#4A6CF7]" />
+                  <div className="w-6 h-6 bg-[var(--psd-info-bg)] rounded-lg flex items-center justify-center">
+                    <FolderKanban className="h-3.5 w-3.5 text-[var(--psd-info)]" />
                   </div>
-                  <span className="text-[13px] font-bold text-[#27272A] dark:text-[#F4F4F5]">Recent Activity</span>
+                  <span className="text-[13px] font-bold text-[var(--psd-heading)]">Recent Activity</span>
                   {!isLoading && totalProcessed > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-[#4A6CF7]/10 text-[#4A6CF7] text-[10px] font-extrabold">{totalProcessed}</span>
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--psd-primary-light)] text-[var(--psd-primary)] text-[10px] font-bold">{totalProcessed}</span>
                   )}
                 </div>
-                <button onClick={() => navigate("/task-registry")} className="flex items-center gap-1 text-[11px] font-bold text-[#4A6CF7] hover:text-[#3b5cf6] transition-colors">
+                <button onClick={() => navigate("/task-registry")} className="flex items-center gap-1 text-[11px] font-bold text-[var(--psd-primary)] hover:text-[var(--psd-primary-hover)] transition-colors">
                   View all <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
               {isLoading ? <Spinner /> : registryTasks.length === 0 ? (
                 <EmptyState icon={FolderKanban} message="No processed documents yet" />
               ) : (
-                <div className="divide-y divide-[#F4F4F5] dark:divide-[#3F3F46]/50">
+                <div className="divide-y divide-[var(--psd-border)]">
                   {registryTasks.slice(0, 6).map(task => (
                     <button
                       key={task.name}
@@ -525,20 +573,56 @@ export function RndStaffDashboard() {
                         else if (task.doctype === "Reimbursement") navigate(`/reimbursement/${task.name}`);
                         else navigate(`/task-registry/${task.doctype}/${task.name}`);
                       }}
-                      className="w-full flex items-center gap-3 px-4 py-2 hover:bg-[#FAFAF9] dark:hover:bg-[#3F3F46]/20 transition-colors group text-left"
+                      className="w-full flex items-center gap-3 px-4 py-2 hover:bg-[var(--psd-primary-light)]/40 transition-colors group text-left"
                     >
-                      <div className="w-7 h-7 rounded-lg bg-[#F4F4F5] dark:bg-[#3F3F46] flex items-center justify-center flex-shrink-0">
-                        <FileText className="h-3.5 w-3.5 text-[#A1A1AA] dark:text-[#71717A]" />
+                      <div className="w-7 h-7 rounded-lg bg-[var(--psd-bg)] flex items-center justify-center flex-shrink-0">
+                        <FileText className="h-3.5 w-3.5 text-[var(--psd-muted)]" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[12px] font-semibold text-[#27272A] dark:text-[#F4F4F5] truncate">{task.title}</p>
-                        <p className="text-[11px] text-[#A1A1AA] dark:text-[#71717A] truncate mt-0.5">{task.doctype} · {task.owner}</p>
+                        <p className="text-[12px] font-semibold text-[var(--psd-heading)] truncate">{task.title}</p>
+                        <p className="text-[11px] text-[var(--psd-muted)] truncate mt-0.5">{task.doctype} · {task.owner}</p>
                       </div>
-                      <span className={cn("hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] font-bold flex-shrink-0 whitespace-nowrap", getStatusStyle(task.status))}>
+                      <span className={cn("hidden 2xl:inline-flex px-2 py-0.5 rounded text-[10px] font-bold flex-shrink-0 whitespace-nowrap", getStatusStyle(task.status))}>
                         {task.status}
                       </span>
-                      <span className="text-[11px] text-[#A1A1AA] dark:text-[#71717A] flex-shrink-0 font-mono">{fmtTime(task.modified)}</span>
-                      <Eye className="h-3.5 w-3.5 text-[#D4D4D8] group-hover:text-[#4A6CF7] flex-shrink-0 transition-colors" />
+                      <span className="text-[11px] text-[var(--psd-muted)] flex-shrink-0 font-mono">{fmtTime(task.modified)}</span>
+                      <Eye className="h-3.5 w-3.5 text-[#D4D4D8] group-hover:text-[var(--psd-info)] flex-shrink-0 transition-colors" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Pending by Module */}
+            <div className="psd-card !rounded-xl overflow-hidden lg:col-span-2">
+              <div className="flex items-center justify-between px-3.5 py-2 border-b border-x-[3px] border-b-[var(--psd-border)] border-x-[var(--psd-accent)] bg-[var(--psd-bg)]">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-6 h-6 bg-[var(--psd-primary-light)] rounded-lg flex items-center justify-center">
+                    <Layers className="h-3.5 w-3.5 text-[var(--psd-primary)]" />
+                  </div>
+                  <span className="text-[13px] font-bold text-[var(--psd-heading)]">My Pending by Module</span>
+                  {!isLoading && moduleBreakdown.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--psd-primary-light)] text-[var(--psd-primary)] text-[10px] font-bold">{moduleBreakdown.length}</span>
+                  )}
+                </div>
+              </div>
+              {isLoading ? <Spinner /> : moduleBreakdown.length === 0 ? (
+                <EmptyState icon={Layers} message="No pending tasks in any module" />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 p-4">
+                  {moduleBreakdown.map(m => (
+                    <button
+                      key={m.doctype}
+                      onClick={() => { setModuleFilter(m.doctype); }}
+                      className="text-left group"
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[12px] font-semibold text-[var(--psd-heading)] truncate">{m.doctype}</span>
+                        <span className="text-[12px] font-bold tabular-nums text-[var(--psd-primary)]">{m.count}</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[var(--psd-bg)] overflow-hidden">
+                        <div className="h-full rounded-full bg-[var(--psd-primary)] transition-all" style={{ width: `${(m.count / maxCount) * 100}%` }} />
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -547,47 +631,47 @@ export function RndStaffDashboard() {
           </div>
 
           {/* ─── Right Sidebar ─── */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
 
             {/* Vendor Payment — commit window */}
-            <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
+            <div className="psd-card !rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-x-[3px] border-b-[var(--psd-border)] border-x-[var(--psd-accent)] bg-[var(--psd-bg)]">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-6 h-6 bg-orange-50 dark:bg-orange-950/20 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <IndianRupee className="h-3.5 w-3.5 text-[#D97757]" />
+                  <div className="w-6 h-6 bg-[var(--psd-primary-light)] rounded-lg flex items-center justify-center flex-shrink-0">
+                    <IndianRupee className="h-3.5 w-3.5 text-[var(--psd-primary)]" />
                   </div>
-                  <span className="text-[13px] font-bold text-[#27272A] dark:text-[#F4F4F5] truncate">Vendor Payments to Commit</span>
+                  <span className="text-[13px] font-bold text-[var(--psd-heading)] truncate">Vendor Payments to Commit</span>
                 </div>
-                <button onClick={() => navigate("/vendor-payment")} className="text-[11px] font-semibold text-[#D97757] hover:underline flex-shrink-0">
+                <button onClick={() => navigate("/vendor-payment")} className="text-[11px] font-semibold text-[var(--psd-primary)] hover:underline flex-shrink-0">
                   View all
                 </button>
               </div>
-              {vendorPaymentLoading ? <Spinner /> : vendorPayments.length === 0 ? (
+              {vendorPaymentLoading && !vendorPaymentData ? <Spinner /> : vendorPayments.length === 0 ? (
                 <EmptyState icon={IndianRupee} message="Nothing to commit" />
               ) : (
-                <div className="divide-y divide-[#F4F4F5] dark:divide-[#3F3F46]">
+                <div className="divide-y divide-[var(--psd-border)]">
                   {vendorPayments.slice(0, 5).map(vp => (
                     <button
                       key={vp.name}
                       onClick={() => navigate(`/vendor-payment/${encodeURIComponent(vp.name)}`)}
-                      className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[#FAFAF9] dark:hover:bg-[#1C1C1F] transition-colors"
+                      className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[var(--psd-primary-light)]/40 transition-colors"
                     >
                       <div className="min-w-0">
-                        <p className="text-[12px] font-semibold text-[#27272A] dark:text-[#F4F4F5] truncate">{vp.name_of_vendor || vp.name}</p>
-                        <p className="text-[11px] text-[#A1A1AA] dark:text-[#71717A] truncate mt-0.5">
+                        <p className="text-[12px] font-semibold text-[var(--psd-heading)] truncate">{vp.name_of_vendor || vp.name}</p>
+                        <p className="text-[11px] text-[var(--psd-muted)] truncate mt-0.5">
                           {vp.project_number || "—"} · {vp.workflow_state}
                         </p>
                       </div>
                       <div className="text-right flex-shrink-0">
-                        <p className="text-[12px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] tabular-nums">
+                        <p className="text-[12px] font-extrabold text-[var(--psd-heading)] tabular-nums">
                           ₹{(Number(vp.total_amount) || 0).toLocaleString("en-IN")}
                         </p>
-                        <p className="text-[10px] text-[#A1A1AA] dark:text-[#71717A] font-mono">{fmtTime(vp.modified)}</p>
+                        <p className="text-[10px] text-[var(--psd-muted)] font-mono">{fmtTime(vp.modified)}</p>
                       </div>
                     </button>
                   ))}
                   {vendorPayments.length > 5 && (
-                    <button onClick={() => navigate("/vendor-payment")} className="w-full px-4 py-2 text-[11px] font-semibold text-[#71717A] hover:text-[#D97757] text-center">
+                    <button onClick={() => navigate("/vendor-payment")} className="w-full px-4 py-2 text-[11px] font-semibold text-[#71717A] hover:text-[var(--psd-primary)] text-center">
                       +{vendorPayments.length - 5} more
                     </button>
                   )}
@@ -595,88 +679,14 @@ export function RndStaffDashboard() {
               )}
             </div>
 
-            {/* Quick Actions */}
-            <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
-              <div className="flex items-center gap-2.5 px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                <div className="w-6 h-6 bg-zinc-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center">
-                  <Zap className="h-3.5 w-3.5 text-[#71717A] dark:text-[#A1A1AA]" />
-                </div>
-                <span className="text-[13px] font-bold text-[#27272A] dark:text-[#F4F4F5]">Quick Actions</span>
-              </div>
-              <div className="p-3 grid grid-cols-2 gap-2">
-                {quickActions.map(({ label, icon: Icon, route, color }) => (
-                  <button
-                    key={label}
-                    onClick={() => navigate(route)}
-                    className="flex flex-col items-center gap-2 p-3 rounded-xl border border-[#E4E4E7] dark:border-[#3F3F46] hover:border-transparent hover:shadow-md transition-all group"
-                  >
-                    <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center"
-                      style={{ backgroundColor: `${color}18`, color }}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <span className="text-[10px] font-bold text-[#71717A] dark:text-[#A1A1AA] group-hover:text-[#3F3F46] dark:group-hover:text-[#E4E4E7] text-center leading-tight transition-colors">
-                      {label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Pending by Module */}
-            <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm overflow-hidden">
-              <div className="flex items-center gap-2.5 px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                <div className="w-6 h-6 bg-violet-50 dark:bg-violet-950/20 rounded-lg flex items-center justify-center">
-                  <BarChart3 className="h-3.5 w-3.5 text-[#8B5CF6]" />
-                </div>
-                <span className="text-[13px] font-bold text-[#27272A] dark:text-[#F4F4F5]">Pending by Module</span>
-              </div>
-              <div className="p-4">
-                {isLoading ? <Spinner /> : moduleBreakdown.length === 0 ? (
-                  <EmptyState icon={BarChart3} message="Nothing pending" />
-                ) : (
-                  <>
-                    <div className="space-y-3">
-                      {moduleBreakdown.map(({ doctype, count }) => (
-                        <div key={doctype}>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-[12px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] truncate mr-2">{doctype}</span>
-                            <span className="text-[11px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7] tabular-nums flex-shrink-0">{count}</span>
-                          </div>
-                          <div className="h-1.5 w-full bg-[#F4F4F5] dark:bg-[#3F3F46] rounded-full overflow-hidden">
-                            <div
-                              className="h-full rounded-full transition-all duration-700"
-                              style={{ width: `${(count / maxCount) * 100}%`, backgroundColor: "#8B5CF6" }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mt-4 pt-4 border-t border-[#F4F4F5] dark:border-[#3F3F46] grid grid-cols-2 gap-2">
-                      <div className="bg-[#FAFAF9] dark:bg-[#1C1C1F] rounded-xl p-3">
-                        <p className="text-[9px] text-[#A1A1AA] font-bold uppercase tracking-widest mb-1">Avg Age</p>
-                        <p className={cn("text-[14px] font-extrabold", avgAge > 3 ? "text-red-500" : avgAge > 1 ? "text-amber-500" : "text-emerald-500")}>
-                          {avgAge > 0 ? `${avgAge.toFixed(1)}d` : "—"}
-                        </p>
-                      </div>
-                      <div className="bg-[#FAFAF9] dark:bg-[#1C1C1F] rounded-xl p-3">
-                        <p className="text-[9px] text-[#A1A1AA] font-bold uppercase tracking-widest mb-1">Oldest</p>
-                        <p className="text-[13px] font-extrabold text-[#3F3F46] dark:text-[#E4E4E7]">
-                          {pendingTasks.length > 0 ? fmtTime(pendingTasks[pendingTasks.length - 1].modified) : "—"}
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+            {/* Announcements (same ones as the bell; opening one marks it read) */}
+            {currentUser && <AnnouncementsPanel user={currentUser} />}
 
             {/* Workload Summary */}
-            <div className="bg-white dark:bg-[#27272A] rounded-2xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm p-4">
+            <div className="psd-card !rounded-xl p-4">
               <div className="flex items-center gap-2 mb-4">
-                <TrendingUp className="h-4 w-4 text-[#71717A] dark:text-[#A1A1AA]" />
-                <span className="text-[12px] font-bold text-[#71717A] dark:text-[#A1A1AA] uppercase tracking-widest">Workload Summary</span>
+                <TrendingUp className="h-4 w-4 text-[var(--psd-body)]" />
+                <span className="text-[12px] font-bold text-[var(--psd-body)] uppercase tracking-widest">Workload Summary</span>
               </div>
               <div className="space-y-3">
                 {[
@@ -687,15 +697,15 @@ export function RndStaffDashboard() {
                   <div key={label} className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className={cn("w-2 h-2 rounded-full flex-shrink-0", dot)} />
-                      <span className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">{label}</span>
+                      <span className="text-[12px] text-[var(--psd-body)]">{label}</span>
                     </div>
-                    <span className="text-[12px] font-bold text-[#3F3F46] dark:text-[#E4E4E7] tabular-nums">
+                    <span className="text-[12px] font-bold text-[var(--psd-heading)] tabular-nums">
                       {isLoading ? "—" : value}
                     </span>
                   </div>
                 ))}
                 {!isLoading && totalPending > 0 && (
-                  <div className="mt-3 pt-3 border-t border-[#F4F4F5] dark:border-[#3F3F46]">
+                  <div className="mt-3 pt-3 border-t border-[var(--psd-border)]">
                     <div className="flex h-2 w-full rounded-full overflow-hidden gap-0.5">
                       {freshCount > 0 && (
                         <div className="h-full bg-emerald-400 rounded-full" style={{ width: `${(freshCount / totalPending) * 100}%` }} />

@@ -6,13 +6,13 @@ import {
     FileTextIcon, ClipboardListIcon, ShoppingCartIcon,
     LayoutGridIcon, PaperclipIcon, Printer, FolderOpenIcon, XIcon,
     ExternalLinkIcon, CreditCardIcon, CheckCircle2Icon,
-    UserIcon as UserRoundIcon, BriefcaseIcon, PackageIcon, ScrollTextIcon, WalletIcon, HashIcon,
+    UserIcon as UserRoundIcon, BriefcaseIcon, PackageIcon, ScrollTextIcon, WalletIcon, HashIcon, ArrowLeftIcon,
 } from "lucide-react";
+import '@/pages/dashboards/projectStaffDashboard.css';
 import { ICSS_LAYOUT_TYPES, ICSS_HIDDEN_KEYS, IcssField, IcssSection, RegistryHtml, RegistryTable, RegistryFormView } from '@/components/RegistryFormView';
 import { cn } from '@/lib/utils';
 
 
-import { PageHeader } from '@/components/common/PageHeader';
 import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButton';
 import { ActivityLog } from '@/components/ActivityLog';
 import { P11PrintModal } from '@/components/P11PrintModal';
@@ -38,6 +38,7 @@ import { generateIcssHtml } from '@/utils/icssPrint';
 import { resolveDepartmentLabel } from '@/utils/resolveDepartmentLabel';
 import { resolveBudgetHeadLabel } from '@/utils/resolveBudgetHeadLabel';
 import { DOCTYPE_PR_LINKS, type PRLinkStrategy } from '@/utils/projectTypeMapping';
+import { useIsProjectStaffViewer } from '@/hooks/useProjectStaffApplicant';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 const MINIO_HOST = import.meta.env.VITE_MINIO_HOST || '172.16.134.179';
@@ -101,14 +102,14 @@ const Spinner = () => (
 
 // ── Section heading ───────────────────────────────────────────────────────────
 const SectionHeading = ({ icon, title }: { icon: React.ReactNode; title: string }) => (
-    <div className="mb-3 flex items-center gap-2.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-50 text-[#2563EB] dark:bg-blue-950/30 dark:text-blue-300">
+    <div className="mb-2 flex items-center gap-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--psd-primary-light)] text-[var(--psd-primary)]">
             <span className="[&_svg]:h-3.5 [&_svg]:w-3.5">{icon}</span>
         </span>
-        <span className="text-[12px] font-extrabold uppercase tracking-[0.1em] text-[#71717A] dark:text-[#A1A1AA]">
+        <span className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[var(--psd-heading)]">
             {title}
         </span>
-        <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#3F3F46]" />
+        <span className="h-px flex-1 bg-gradient-to-r from-[var(--psd-border)] to-transparent" />
     </div>
 );
 
@@ -514,7 +515,7 @@ const DPDocumentViewer = ({ data, doctype: viewerDoctype }: { data: Record<strin
                         <div className="overflow-hidden rounded-xl border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm">
                             <table className="w-full table-fixed text-[11px]">
                                 <thead>
-                                    <tr className="border-b border-[#E4E4E7] bg-[#EEF2FF] dark:border-[#3F3F46] dark:bg-[#1E3A8A]/20">
+                                    <tr className="border-b border-[#9DAE85]/50 bg-[#DCE6CD] dark:border-[#5C6D4D] dark:bg-[#34402B]">
                                         <th className="px-2.5 py-2 text-left text-[10px] font-extrabold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA] w-9">#</th>
                                         {cols.map(c => (
                                             <th key={c} className="px-2.5 py-2 text-left text-[10px] font-extrabold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA] break-words">{dpFmt(c)}</th>
@@ -529,7 +530,7 @@ const DPDocumentViewer = ({ data, doctype: viewerDoctype }: { data: Record<strin
                                         )}>
                                             <td className="px-2.5 py-2 align-top text-[10px] text-[#71717A] dark:text-[#A1A1AA] font-mono">{i + 1}</td>
                                             {cols.map(c => (
-                                                <td key={c} className="px-2.5 py-2 align-top text-[#3F3F46] dark:text-[#E4E4E7] break-words whitespace-normal">
+                                                <td key={c} className="px-2.5 py-1.5 align-top text-[var(--psd-heading)] break-words whitespace-normal">
                                                     {dpIsAmt(c) && !isNaN(Number(row[c]))
                                                         ? <span className="font-medium">{dpINR(row[c])}</span>
                                                         : String(row[c] ?? '—')}
@@ -538,7 +539,7 @@ const DPDocumentViewer = ({ data, doctype: viewerDoctype }: { data: Record<strin
                                         </tr>
                                     ))}
                                     {hasAmtCols && (
-                                        <tr className="border-t-2 border-[#E4E4E7] dark:border-[#3F3F46] bg-zinc-50 dark:bg-zinc-800/60 font-semibold">
+                                        <tr className="border-t-2 border-[var(--psd-border)] bg-[var(--psd-bg)] font-semibold">
                                             <td className="px-2.5 py-2 text-[10px] text-[#71717A] dark:text-[#A1A1AA]" />
                                             {cols.map(c => (
                                                 <td key={c} className="px-2.5 py-2 text-[#3F3F46] dark:text-[#E4E4E7] break-words">
@@ -1319,13 +1320,13 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
                     <SectionHeading icon={<LayoutGridIcon />} title="Information" />
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                         {simpleFields.map(([key, value]) => (
-                            <div key={key} className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAF9] px-3 py-2 dark:border-[#3F3F46] dark:bg-[#18181B]">
-                                <div className="inline-flex w-fit max-w-full items-center text-[11px] font-bold uppercase tracking-wide text-[#52525B] dark:text-[#A1A1AA]">
+                            <div key={key} className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] px-3 py-1.5">
+                                <div className="inline-flex w-fit max-w-full items-center text-[10.5px] font-bold uppercase tracking-wide text-[var(--psd-muted)]">
                                     <span className="truncate">{fmt(key)}</span>
                                 </div>
                                 {isFilePath(String(value)) ? (
                                     <a href={getFileUrl(String(value))} target="_blank" rel="noreferrer"
-                                        className="text-[13px] font-semibold text-[#D97757] underline break-words">{getFileName(String(value))}</a>
+                                        className="text-[13px] font-semibold text-[var(--psd-primary)] underline break-words">{getFileName(String(value))}</a>
                                 ) : doctype === "Cancellation Request" && key === "reference_name" && data?.reference_doctype ? (
                                     <button
                                         onClick={() => {
@@ -1335,13 +1336,13 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
                                             );
                                             if (route) navigate(route);
                                         }}
-                                        className="text-left text-[13px] font-semibold text-[#D97757] hover:underline hover:text-[#c66a4e] transition-colors inline-flex items-center gap-1 break-words"
+                                        className="text-left text-[13px] font-semibold text-[var(--psd-primary)] hover:underline transition-colors inline-flex items-center gap-1 break-words"
                                     >
                                         {String(value)}
                                         <ExternalLinkIcon className="h-3.5 w-3.5 flex-shrink-0" />
                                     </button>
                                 ) : (
-                                    <p className="text-[13px] font-semibold text-[#3F3F46] dark:text-[#E4E4E7] break-words leading-relaxed">
+                                    <p className="text-[13px] font-semibold text-[var(--psd-heading)] break-words leading-snug">
                                         {(doctype === "Cancellation Request" && key === "status" && value === "Approved") ? "Cancelled" : String(value)}
                                     </p>
                                 )}
@@ -1363,14 +1364,14 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
                 return (
                     <div key={key}>
                         <SectionHeading icon={<FileTextIcon />} title={fmt(key)} />
-                        <div className="overflow-hidden rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] shadow-sm">
+                        <div className="overflow-hidden rounded-xl border border-[var(--psd-border)]">
                             <table className="w-full table-fixed text-[12px]">
                                 <thead>
                                     <tr className="border-b border-[#E4E4E7] bg-[#EEF2FF] dark:border-[#3F3F46] dark:bg-[#1E3A8A]/20">
                                         {headers.map(h => (
-                                            <th key={h} className="px-2.5 py-2 text-left text-[11px] font-extrabold uppercase tracking-wider text-[#1E3A8A] dark:text-[#C7D2FE] break-words">{fmt(h)}</th>
+                                            <th key={h} className="px-2.5 py-1.5 text-left text-[10.5px] font-bold uppercase tracking-wider text-[#33441F] dark:text-[#D5E2C2] break-words">{fmt(h)}</th>
                                         ))}
-                                        {isBudget && <th className="px-2.5 py-2 text-left text-[10px] font-extrabold uppercase tracking-wider text-[#D97757]">Row Total</th>}
+                                        {isBudget && <th className="px-2.5 py-1.5 text-left text-[10.5px] font-bold uppercase tracking-wider text-[var(--psd-accent)]">Row Total</th>}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -1378,8 +1379,8 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
                                         const rowTotal = isBudget ? budgetYearCols.reduce((s, c) => s + (parseFloat(row[c]) || 0), 0) : 0;
                                         return (
                                             <tr key={i} className={cn(
-                                                "border-b border-[#E4E4E7] dark:border-[#3F3F46] last:border-0 hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors",
-                                                i % 2 === 1 && "bg-[#FAFAF9]/60 dark:bg-zinc-800/20",
+                                                "border-b border-[var(--psd-border)] last:border-0 hover:bg-[var(--psd-primary-light)]/40 transition-colors",
+                                                i % 2 === 1 && "bg-[var(--psd-bg)]",
                                             )}>
                                                 {headers.map(h => (
                                                     <td key={h} className="px-2.5 py-2 align-top text-[#3F3F46] dark:text-[#E4E4E7] break-words whitespace-normal">
@@ -1389,7 +1390,7 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
                                                     </td>
                                                 ))}
                                                 {isBudget && (
-                                                    <td className="px-2.5 py-2 font-semibold text-[#D97757]">
+                                                    <td className="px-2.5 py-1.5 font-semibold text-[var(--psd-accent)]">
                                                         {rowTotal.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}
                                                     </td>
                                                 )}
@@ -1405,7 +1406,7 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
                                                         : ''}
                                                 </td>
                                             ))}
-                                            <td className="px-2.5 py-2 font-bold text-white bg-[#D97757]">
+                                            <td className="px-2.5 py-1.5 font-bold text-white bg-[var(--psd-primary)]">
                                                 {grandTotal.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}
                                             </td>
                                         </tr>
@@ -1422,9 +1423,9 @@ const GenericDocViewer = ({ data, doctype }: { data: Record<string, any>; doctyp
 
 // ── RegistryPanel ─────────────────────────────────────────────────────────────
 const RegistryPanel = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <div className="overflow-hidden rounded-lg border border-[#E4E4E7] bg-white shadow-sm dark:border-[#3F3F46] dark:bg-[#27272A]">
-        <div className="px-4 py-2 border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#18181B]">
-            <h3 className="text-[13px] font-extrabold tracking-wide text-[#3F3F46] dark:text-[#E4E4E7] uppercase">{title}</h3>
+    <div className="psd-card overflow-hidden !rounded-xl">
+        <div className="border-b border-l-[3px] border-b-[var(--psd-border)] border-l-[var(--psd-accent)] bg-[var(--psd-bg)] px-4 py-2">
+            <h3 className="text-[12px] font-bold tracking-wide text-[var(--psd-heading)] uppercase">{title}</h3>
         </div>
         <div className="p-3">{children}</div>
     </div>
@@ -1993,6 +1994,8 @@ const TaskRegistryDetails: React.FC = () => {
     const [resolvedApplicantName, setResolvedApplicantName] = useState<string>("");
 
     const [prPreviewName, setPrPreviewName] = useState<string | null>(null);
+    // Project staff may not view project details.
+    const isProjectStaffViewer = useIsProjectStaffViewer();
     const [prPreviewLoading, setPrPreviewLoading] = useState(false);
 
     const [displayData, setDisplayData] = useState<Record<string, any>>({});
@@ -2377,10 +2380,10 @@ const TaskRegistryDetails: React.FC = () => {
     }, [doctype, name]);
 
     if (isLoading) return (
-        <div className="flex items-center justify-center min-h-screen bg-[#FAFAF9] dark:bg-[#18181B]">
-            <div className="flex items-center gap-3 rounded-2xl border border-[#E4E4E7] bg-white px-5 py-4 shadow-sm dark:border-[#3F3F46] dark:bg-[#27272A]">
-                <div className="animate-spin rounded-full h-5 w-5 border-2 border-[#D97757] border-t-transparent" />
-                <span className="text-sm font-semibold text-[#71717A] dark:text-[#A1A1AA]">Loading…</span>
+        <div className="psd-root flex items-center justify-center min-h-screen">
+            <div className="psd-card flex flex-col items-center gap-3 !rounded-xl px-6 py-4">
+                <div className="psd-loadbar w-40" />
+                <span className="text-sm font-semibold text-[var(--psd-body)]">Loading…</span>
             </div>
         </div>
     );
@@ -2497,9 +2500,9 @@ const TaskRegistryDetails: React.FC = () => {
         if (doctype === 'Indent Cum Sanction Sheet') return <IcssRegistryView data={displayData} />;
 
         return (
-            <div className="rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#27272A] shadow-sm overflow-hidden">
-                <div className="px-4 py-2 border-b border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#18181B]">
-                    <h3 className="text-[13px] font-extrabold tracking-wide text-[#3F3F46] dark:text-[#E4E4E7] uppercase">{doctype}</h3>
+            <div className="psd-card overflow-hidden !rounded-xl">
+                <div className="border-b border-l-[3px] border-b-[var(--psd-border)] border-l-[var(--psd-accent)] bg-[var(--psd-bg)] px-4 py-2">
+                    <h3 className="text-[12px] font-bold tracking-wide text-[var(--psd-heading)] uppercase">{doctype}</h3>
                 </div>
                 <div className="p-3">
                     <GenericDocViewer data={displayData} doctype={doctype} />
@@ -2509,17 +2512,47 @@ const TaskRegistryDetails: React.FC = () => {
     };
 
     return (
-        <div className="bg-[#FAFAF9] dark:bg-[#18181B] min-h-screen font-sans overflow-x-hidden">
+        <div className="psd-root min-h-screen font-sans overflow-x-hidden">
 
-            <main className="transition-all duration-300 ease-in-out px-0 py-0 overflow-x-hidden">
-                <PageHeader
-                    title={name || ''}
-                    status={data?.workflow_state}
-                    projectName={data?.project_name || data?.project_no}
-                >
+            <main className="transition-all duration-300 ease-in-out px-0 py-0 overflow-x-hidden space-y-2.5">
+                <header className="psd-hero relative flex flex-col gap-2 overflow-hidden rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] px-3 py-2">
+                    <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+                                    else navigate('/task-registry');
+                                }}
+                                title="Go Back"
+                                aria-label="Go Back"
+                                className="psd-focus grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-body)] transition-colors hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)]"
+                            >
+                                <ArrowLeftIcon className="h-4 w-4" />
+                            </button>
+                            <div className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white shadow-sm">
+                                <FileTextIcon className="size-4" strokeWidth={1.8} />
+                            </div>
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-[var(--psd-body)]">Task Registry</span>
+                                    {data?.workflow_state && (
+                                        <span className="inline-flex items-center rounded-full border border-[var(--psd-border)] bg-[var(--psd-bg)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--psd-heading)]">{data.workflow_state}</span>
+                                    )}
+                                </div>
+                                <h1 className="mt-0.5 break-all font-mono text-[16px] font-bold leading-tight tracking-[-0.01em] text-[var(--psd-heading)]">{name || ''}</h1>
+                            </div>
+                        </div>
+                        {(data?.project_name || data?.project_no) && (
+                            <span className="hidden max-w-md truncate text-xs text-[var(--psd-body)] md:block" title={String(data?.project_name || data?.project_no)}>
+                                {data?.project_name || data?.project_no}
+                            </span>
+                        )}
+                    </div>
+                    <div className="relative z-10">
                     <div className="flex flex-col md:flex-row md:items-center justify-between w-full gap-4">
                         {/* Meta strip */}
-                        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-[var(--psd-body)]">
                             <span><span className="font-extrabold uppercase tracking-wider">Type</span> &nbsp;{doctype}</span>
                             <span><span className="font-extrabold uppercase tracking-wider">Owner</span> &nbsp;{data?.owner || '—'}</span>
                             {data?.modified && (
@@ -2530,7 +2563,7 @@ const TaskRegistryDetails: React.FC = () => {
                             )}
                         </div>
                         <div className="flex items-center gap-3 flex-wrap">
-                            {doctype !== 'Project Registration' && data && (
+                            {doctype !== 'Project Registration' && data && !isProjectStaffViewer && (
                                 <button
                                     onClick={async () => {
                                         const mapping = DOCTYPE_PR_LINKS[doctype];
@@ -2624,7 +2657,8 @@ const TaskRegistryDetails: React.FC = () => {
                             )}
                         </div>
                     </div>
-                </PageHeader>
+                    </div>
+                </header>
 
                 {doctype === "Cancellation Request" ? (
                     <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">

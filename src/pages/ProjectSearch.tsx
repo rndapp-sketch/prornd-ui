@@ -211,11 +211,12 @@ function ProjectLedgerPanel({ projectNo }: { projectNo: string }) {
       const sorted = [...(Array.isArray(raw) ? raw : [])].sort((a, b) =>
         new Date(a.recordTime || a.transactionDate).getTime() - new Date(b.recordTime || b.transactionDate).getTime()
       );
-      let running = 0;
-      const calculated = sorted.map(t => {
-        running += (t.fundReceivedAmount || 0) - (t.paymentAmount || 0);
-        return { ...t, paymentBalance: running };
-      });
+      // The backend already computes the running payment balance per transaction
+      // (correctly excluding rejected/cancelled payments) — trust t.paymentBalance
+      // as-is instead of re-deriving it here. `balance` is overloaded (=
+      // commitableBalance on commit rows, = paymentBalance on payment/fund rows),
+      // so don't fall back to it either.
+      const calculated = sorted.map(t => ({ ...t, paymentBalance: t.paymentBalance ?? 0 }));
       setTransactions(calculated);
     } catch (e: unknown) {
       setTxnError(e instanceof Error ? e.message : "Failed to load ledger");
