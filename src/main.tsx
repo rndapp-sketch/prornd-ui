@@ -12,19 +12,6 @@ import { ErrorBoundary, RouteErrorFallback } from '@/components/ErrorBoundary';
 
 import './index.css';
 
-if (typeof window !== 'undefined') {
-    const board = getGitLeaderboard();
-    const contributorsLine = board.contributors.length
-        ? '\n' + board.contributors.map((c) => `${c.name} (${c.percentage}%)`).join(', ')
-        : '';
-    // eslint-disable-next-line no-console
-    console.log(
-        '%cProRnD',
-        'font-size:18px;font-weight:bold;color:#D97757;',
-        `\nDeveloped by ${decodeCredit()}${contributorsLine}`,
-    );
-}
-
 // Import Components and Pages
 import App from './App.tsx';
 import Login from './pages/Login.tsx';
