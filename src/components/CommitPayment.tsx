@@ -26,6 +26,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import "@/pages/dashboards/projectStaffDashboard.css";
 import { fetchOverheadLedger, isOverheadProjectNo } from "@/services/overheadLedger";
 import { createPortal } from "react-dom";
 import { useFrappeGetCall, useFrappePostCall } from "frappe-react-sdk";
@@ -634,11 +635,11 @@ const CommittedDataCard: React.FC<CommittedDataCardProps> = ({ stagingRecord, bu
             : isDecommit ? "Decommitment Details" : "Commitment Details";
 
     return (
-        <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
+        <div className="psd-root psd-card !rounded-xl p-4">
             {/* Header */}
             <div className="flex items-center gap-2 mb-4">
-                <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" />
-                <h3 className="text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                <CheckCircle2 className="w-5 h-5 text-[var(--psd-approved)] flex-shrink-0" />
+                <h3 className="text-[12px] font-bold text-[var(--psd-heading)] uppercase tracking-wide">
                     {cardTitle}
                 </h3>
             </div>
@@ -717,16 +718,16 @@ export const ProjectBalanceList: React.FC<{
     if (rows.length === 0) return null;
     const total = rows.reduce((sum, [, b]) => sum + b.commitable, 0);
     return (
-        <div className={cn("bg-white dark:bg-zinc-900 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm", className)}>
+        <div className={cn("psd-root psd-card !rounded-xl border-l-[3px] border-l-[var(--psd-accent)] px-3.5 py-3", className)}>
             <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                <span className="text-[10px] font-bold text-[var(--psd-body)] uppercase tracking-wider">
                     Commitable Balance
                 </span>
-                <span className={cn("text-sm font-bold", total < 0 ? "text-red-500" : "text-[#D97757]")}>
+                <span className={cn("text-sm font-bold", total < 0 ? "text-[var(--psd-returned)]" : "text-[var(--psd-heading)]")}>
                     {inr(total)}
                 </span>
             </div>
-            <div className="mb-2 divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-100 dark:border-zinc-800 rounded-lg overflow-hidden">
+            <div className="mb-2 divide-y divide-[var(--psd-border)] border border-[var(--psd-border)] rounded-lg overflow-hidden">
                 {rows.map(([head, b]) => {
                     const isSelected = head === selectedHead;
                     return (
@@ -735,28 +736,28 @@ export const ProjectBalanceList: React.FC<{
                             className={cn(
                                 "flex items-center justify-between px-3 py-1.5",
                                 isSelected
-                                    ? "bg-[#D97757]/10 dark:bg-[#D97757]/15 ring-inset ring-1 ring-[#D97757]/30"
-                                    : "bg-zinc-50 dark:bg-zinc-900/50",
+                                    ? "bg-[var(--psd-primary-light)] ring-inset ring-1 ring-[var(--psd-primary)]/30"
+                                    : "bg-[var(--psd-bg)]",
                             )}
                         >
                             <span
                                 title={head}
                                 className={cn(
                                     "text-[11px] truncate max-w-[130px]",
-                                    isSelected ? "font-semibold text-zinc-700 dark:text-zinc-200" : "text-zinc-500 dark:text-zinc-400",
+                                    isSelected ? "font-semibold text-[var(--psd-heading)]" : "text-[var(--psd-body)]",
                                 )}
                             >
                                 {head}
                             </span>
-                            <span className={cn("text-[11px] font-bold tabular-nums", b.commitable < 0 ? "text-red-500" : "text-emerald-600 dark:text-emerald-400")}>
+                            <span className={cn("text-[11px] font-bold tabular-nums", b.commitable < 0 ? "text-[var(--psd-returned)]" : "text-[var(--psd-approved)]")}>
                                 {inr(b.commitable)}
                             </span>
                         </div>
                     );
                 })}
-                <div className="flex items-center justify-between px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 border-t border-zinc-200 dark:border-zinc-700">
-                    <span className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 uppercase tracking-wide">Total</span>
-                    <span className={cn("text-[11px] font-bold tabular-nums", total < 0 ? "text-red-500" : "text-[#D97757]")}>
+                <div className="flex items-center justify-between px-3 py-1.5 bg-[var(--psd-bg)] border-t border-[var(--psd-border)]">
+                    <span className="text-[11px] font-semibold text-[var(--psd-body)] uppercase tracking-wide">Total</span>
+                    <span className={cn("text-[11px] font-bold tabular-nums", total < 0 ? "text-[var(--psd-returned)]" : "text-[var(--psd-heading)]")}>
                         {inr(total)}
                     </span>
                 </div>
@@ -764,7 +765,7 @@ export const ProjectBalanceList: React.FC<{
             {onViewLedger && (
                 <button
                     onClick={onViewLedger}
-                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-[#D97757] font-semibold text-xs hover:bg-orange-50 dark:hover:bg-orange-950/20 transition-colors"
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-bg)] text-[var(--psd-primary)] font-semibold text-xs hover:border-[var(--psd-primary)] transition-colors"
                 >
                     <BookOpen className="w-3 h-3" />
                     View Project Ledger
@@ -786,31 +787,31 @@ const SelectedHeadBalance: React.FC<{ head: string; balance?: HeadBalanceLike; f
         ]
         : [];
     return (
-        <div className="mt-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/50 px-3 py-2.5">
+        <div className="mt-2 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-bg)] px-3 py-2.5">
             <div className="flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">Available to commit</span>
-                <span className={cn("text-base font-bold tabular-nums", available <= 0 ? "text-red-500" : "text-[#D97757]")}>
+                <span className="text-xs font-semibold text-[var(--psd-body)]">Available to commit</span>
+                <span className={cn("text-base font-bold tabular-nums", available <= 0 ? "text-[var(--psd-returned)]" : "text-[var(--psd-heading)]")}>
                     {inr(available)}
                 </span>
             </div>
             {hasBreakup && (
-                <div className="mt-2 space-y-1 border-t border-dashed border-zinc-200 dark:border-zinc-700 pt-2">
+                <div className="mt-2 space-y-1 border-t border-dashed border-[var(--psd-border)] pt-2">
                     {rows.map((r) => (
                         <div key={r.label} className="flex items-start justify-between gap-2 text-xs">
                             <div className="min-w-0">
-                                <div className="text-zinc-600 dark:text-zinc-300">{r.label}</div>
-                                <div className="text-[10px] text-zinc-400 dark:text-zinc-500">{r.hint}</div>
+                                <div className="text-[var(--psd-body)]">{r.label}</div>
+                                <div className="text-[10px] text-[var(--psd-muted)]">{r.hint}</div>
                             </div>
-                            <span className="font-medium tabular-nums text-zinc-800 dark:text-zinc-200">{r.sign}{inr(r.value)}</span>
+                            <span className="font-semibold tabular-nums text-[var(--psd-heading)]">{r.sign}{inr(r.value)}</span>
                         </div>
                     ))}
-                    <div className="flex items-center justify-between border-t border-zinc-200 dark:border-zinc-700 pt-1 text-[10px] text-zinc-400 dark:text-zinc-500">
+                    <div className="flex items-center justify-between border-t border-[var(--psd-border)] pt-1 text-[10px] text-[var(--psd-muted)]">
                         <span>Available = Received − Committed (per ledger)</span>
                     </div>
                 </div>
             )}
             {available < 0 && (
-                <p className="mt-2 flex items-start gap-1.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                <p className="mt-2 flex items-start gap-1.5 text-[11px] font-medium text-[var(--psd-returned)]">
                     <AlertCircle className="w-3 h-3 flex-shrink-0 mt-0.5" />
                     {head} is over-committed by {inr(Math.abs(available))}. Commitments already exceed the funds received for this head.
                 </p>
@@ -1366,9 +1367,9 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
     // ── Render: Loading ──────────────────────────────────────────────────────
     if (stagingStatus === "loading") {
         return (
-            <div className={cn("bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center gap-3", className)}>
-                <Loader2 className="w-4 h-4 animate-spin text-[#D97757]" />
-                <span className="text-sm text-zinc-500 dark:text-zinc-400">Checking commitment status…</span>
+            <div className={cn("psd-root psd-card !rounded-xl p-4 flex items-center gap-3", className)}>
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--psd-primary)]" />
+                <span className="text-sm text-[var(--psd-body)]">Checking commitment status…</span>
             </div>
         );
     }
@@ -1386,8 +1387,8 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
 
     if (effectiveBlockedReason) {
         return (
-            <div className={cn("bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm", className)}>
-                <h3 className="frappe-widget-title mb-2 font-semibold text-zinc-900 dark:text-zinc-100">Make a Commitment</h3>
+            <div className={cn("psd-root psd-card !rounded-xl p-4", className)}>
+                <h3 className="mb-2 text-[12px] font-bold uppercase tracking-wide text-[var(--psd-heading)]">Make a Commitment</h3>
                 <div className="flex items-start gap-2 text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/40 rounded-lg p-3">
                     <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{effectiveBlockedReason}</span>
@@ -1399,7 +1400,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
     // ── Render: Success state (just submitted) ───────────────────────────────
     if (submitSuccess) {
         return (
-            <div className={cn("bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm", className)}>
+            <div className={cn("psd-root psd-card !rounded-xl p-4", className)}>
                 <div className="flex items-start gap-3 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg p-4">
                     <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
                     <div>
@@ -1418,10 +1419,10 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
     // ── Render: Custom form (e.g. decommitment wizard) ───────────────────────
     if (customForm) {
         return (
-            <div className={cn("bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm", className)}>
+            <div className={cn("psd-root psd-card !rounded-xl p-4", className)}>
                 <div className="flex items-center gap-2 mb-3">
-                    <CreditCard className="w-4 h-4 text-[#D97757]" />
-                    <h3 className="text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{title}</h3>
+                    <CreditCard className="w-4 h-4 text-[var(--psd-primary)]" />
+                    <h3 className="text-[12px] font-bold text-[var(--psd-heading)] uppercase tracking-wide">{title}</h3>
                 </div>
                 {description && (
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4 leading-relaxed">{description}</p>
@@ -1443,11 +1444,11 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
 
     return (
         <>
-        <div className={cn("bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm", className)}>
+        <div className={cn("psd-root psd-card !rounded-xl p-4", className)}>
             {/* Title */}
             <div className="flex items-center gap-2 mb-4">
-                <CreditCard className="w-4 h-4 text-[#D97757]" />
-                <h3 className="text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                <CreditCard className="w-4 h-4 text-[var(--psd-primary)]" />
+                <h3 className="text-[12px] font-bold text-[var(--psd-heading)] uppercase tracking-wide">
                     {title}
                 </h3>
             </div>
@@ -1474,14 +1475,14 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
             <div className="space-y-4">
                 {/* Budget Head */}
                 <div>
-                    <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mb-1">
+                    <label className="block text-[10.5px] font-bold text-[var(--psd-body)] uppercase tracking-wide mb-1">
                         Budget Head
                     </label>
                     <select
                         value={commitHead}
                         onChange={(e) => setCommitHead(e.target.value)}
                         disabled={disabled || lockBudgetHead || budgetHeads.length === 0}
-                        className="w-full px-3 py-2 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#D97757]/25 focus:border-[#D97757]"
+                        className="w-full h-9 px-3 border border-[var(--psd-border)] rounded-lg text-[13px] font-semibold bg-[var(--psd-surface)] text-[var(--psd-heading)] focus:outline-none focus:ring-2 focus:ring-[var(--psd-primary)]/20 focus:border-[var(--psd-primary)] disabled:bg-[var(--psd-bg)]"
                     >
                         {budgetHeads.length === 0 ? (
                             <option value="">Loading budget heads…</option>
@@ -1507,7 +1508,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
 
                 {/* Amount */}
                 <div>
-                    <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mb-1">
+                    <label className="block text-[10.5px] font-bold text-[var(--psd-body)] uppercase tracking-wide mb-1">
                         Amount (₹)
                     </label>
                     <input
@@ -1525,10 +1526,10 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                         }}
                         placeholder="e.g. 5000"
                         className={cn(
-                            "w-full px-3 py-2 border rounded-lg text-sm bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2",
+                            "w-full h-9 px-3 border rounded-lg text-[13px] font-semibold bg-[var(--psd-surface)] text-[var(--psd-heading)] focus:outline-none focus:ring-2 disabled:bg-[var(--psd-bg)]",
                             amountExceedsSubmit
                                 ? "border-red-400 dark:border-red-500 focus:ring-red-300/30 focus:border-red-500"
-                                : "border-zinc-300 dark:border-zinc-700 focus:ring-[#D97757]/25 focus:border-[#D97757]",
+                                : "border-[var(--psd-border)] focus:ring-[var(--psd-primary)]/20 focus:border-[var(--psd-primary)]",
                         )}
                     />
                     {amountExceedsSubmit && (
@@ -1545,7 +1546,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                         <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">
                             Particulars / Comment
                         </label>
-                        <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                        <span className="text-[11px] text-[var(--psd-muted)]">
                             {commitParticular.length}/200
                         </span>
                     </div>
@@ -1556,7 +1557,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                         onChange={(e) => { particularTouchedRef.current = true; setCommitParticular(e.target.value); }}
                         disabled={disabled}
                         placeholder="Optional note about this commitment…"
-                        className="w-full px-3 py-2 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#D97757]/25 focus:border-[#D97757] resize-none"
+                        className="w-full px-3 py-2 border border-[var(--psd-border)] rounded-lg text-[13px] font-semibold bg-[var(--psd-surface)] text-[var(--psd-heading)] focus:outline-none focus:ring-2 focus:ring-[var(--psd-primary)]/20 focus:border-[var(--psd-primary)] resize-none disabled:bg-[var(--psd-bg)]"
                     />
                 </div>
 
@@ -1584,7 +1585,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                 <button
                     onClick={handleSubmitClick}
                     disabled={disabled || isSubmitting || !commitHead || !commitAmount || amountExceedsSubmit}
-                    className="w-full flex items-center justify-center gap-2 bg-[#D97757] hover:bg-[#c66a4e] text-white px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="psd-focus w-full flex items-center justify-center gap-2 bg-[var(--psd-primary)] hover:opacity-90 text-white px-4 h-9 rounded-lg text-[13px] font-semibold transition-opacity shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     {isSubmitting ? (
                         <>

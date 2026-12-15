@@ -12,6 +12,7 @@ import {
     validateDecommitAmount,
     type LedgerRow,
 } from "@/utils/decommitCalc";
+import PaymentBreakdown from "@/components/PaymentBreakdown";
 import type { CommitPaymentCustomSubmit } from "@/components/CommitPayment";
 
 const inr = (n: number) =>
@@ -31,6 +32,8 @@ interface DecommitWizardProps {
     defaultParticular?: string;
     /** Optional hint shown on the calculate step (e.g. the employee's own unraised share) */
     suggestedAmount?: number;
+    /** Employee code (e.g. 2026TS0017) that `suggestedAmount` belongs to */
+    suggestedEmployeeCode?: string;
     isSubmitting: boolean;
     submit: (args: CommitPaymentCustomSubmit) => Promise<void>;
 }
@@ -43,6 +46,7 @@ export const DecommitWizard: React.FC<DecommitWizardProps> = ({
     preferredTid,
     defaultParticular = "",
     suggestedAmount,
+    suggestedEmployeeCode,
     isSubmitting,
     submit,
 }) => {
@@ -374,6 +378,7 @@ export const DecommitWizard: React.FC<DecommitWizardProps> = ({
                             </table>
                         </div>
                     )}
+                    <PaymentBreakdown payments={summary.payments} heading="Payments" />
                     {summary.adjustments.length > 0 && (
                         <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-3 text-xs text-amber-800 dark:text-amber-200">
                             <p className="font-bold mb-1">Earlier adjustments on this commitment</p>
@@ -397,6 +402,15 @@ export const DecommitWizard: React.FC<DecommitWizardProps> = ({
                         {summary.priorAdjustments !== 0 && <Stat label="Earlier adjustments" value={inr(summary.priorAdjustments)} />}
                         <Stat label="Eligible balance (max)" value={inr(summary.maxDecommit)} tone="green" />
                     </div>
+                    <PaymentBreakdown
+                        payments={summary.payments}
+                        heading="Payments Against This Commitment"
+                        decommitByEmployee={
+                            suggestedEmployeeCode && suggestedAmount !== undefined && suggestedAmount > 0
+                                ? { [suggestedEmployeeCode.trim().toUpperCase()]: Math.min(suggestedAmount, summary.maxDecommit) }
+                                : undefined
+                        }
+                    />
                     <p className="text-[11px] text-zinc-500">
                         Maximum decommitment = original committed − total paid{summary.priorAdjustments !== 0 ? " ± earlier adjustments" : ""}, in whole rupees.
                     </p>
