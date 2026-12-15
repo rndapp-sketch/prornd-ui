@@ -310,13 +310,9 @@ const TADASettlementForm: React.FC = () => {
   // reliable "has this been submitted" signal.
   const isSubmitted = !!formData.workflow_state && formData.workflow_state !== "Draft";
 
-  // Only the applicant who initiated this settlement should see "Print" —
-  // and only once it has actually been submitted (not while still a Draft).
-  const isApplicant =
-    !!currentUser &&
-    !!formData.webmail_id &&
-    currentUser.toLowerCase() === String(formData.webmail_id).toLowerCase();
-  const showPrintButton = isApplicant && isSubmitted;
+  // Anyone who can open the settlement (the applicant, the PI, the approvers) may print it,
+  // once it has been submitted (not while still a Draft).
+  const showPrintButton = isSubmitted;
   const handlePrintTada = async () => {
     if (!formData) return;
     const linkedAccountHeadLabel = linkOptions.ta_da_account_head?.find(
