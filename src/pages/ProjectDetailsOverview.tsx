@@ -4917,7 +4917,7 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                     <div
                         className={cn(
                             "bg-white dark:bg-[#27272A] rounded-xl border border-[#D4D4D8] dark:border-[#52525B] shadow-sm overflow-hidden",
-                            activeTab === "ledger" ? "lg:col-span-4" : "lg:col-span-3",
+                            (activeTab === "ledger" || activeTab === "legacy-records") ? "lg:col-span-4" : "lg:col-span-3",
                         )}
                     >
                         <div className="border-b border-[#D4D4D8] dark:border-[#52525B] bg-[#FAFAF9] dark:bg-[#27272A]">
@@ -7849,7 +7849,7 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                     <aside
                         className={cn(
                             "lg:col-span-1 space-y-4 lg:sticky lg:top-28 lg:self-start",
-                            activeTab === "ledger" && "hidden",
+                            (activeTab === "ledger" || activeTab === "legacy-records") && "hidden",
                         )}
                     >
                         {/* Latest activity: not shown once the project is approved (Sanction/Fund activity on the sanction tab stays) */}

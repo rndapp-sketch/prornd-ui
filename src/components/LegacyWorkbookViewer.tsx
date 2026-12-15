@@ -232,7 +232,7 @@ const LegacyWorkbookViewer: React.FC<{ files: LegacyFile[]; source: LegacySource
 
             {sheet && !isSheetLoading && !sheetError && (
                 <>
-                    <div className="max-h-[60vh] overflow-auto">
+                    <div className="max-h-[75vh] overflow-auto">
                         <table className="w-full border-collapse text-xs">
                             <tbody>
                                 {sheet.rows.map((row, rowIndex) => (
