@@ -116,10 +116,10 @@ export function projectLedgerFor(heads: LedgerHead[], financialYear: string): { 
 // ---------------------------------------------------------------- loans
 
 export interface LoanRow extends LedgerRow {
-    /** Received from the loan less committed, after this row. */
-    commitable: number;
     /** Received from the loan less paid, after this row. */
     loanLeft: number;
+    /** This loan's own settlement (another loan can share the head) */
+    isSettlement: boolean;
     /** A payment against a commitment made before the loan: that commitment's date. */
     earlierCommitDate?: string;
 }
@@ -128,19 +128,19 @@ export interface LoanHead {
     id: number;
     name: string;
     rows: LoanRow[];
+    /** The head's commitable balance when the loan came in; null when it had no entries before. */
+    opening: number | null;
+    /** Received from the loan */
     received: number;
+    /** The project's other funds that came into the head while the loan was open */
+    otherFunds: number;
     committed: number;
     paid: number;
     settled: number;
-    /**
-     * Received less committed. A reduction of a commitment made before the loan is in
-     * `committed` but frees no loan money, so it does not raise this.
-     */
+    /** The head's commitable balance after the last row, as Accounts gives it. */
     commitable: number;
     /** Paid against commitments made before the loan (part of `paid`). */
     paidEarlierCommit: number;
-    /** The project's own funds that came in while the loan was open and before its last expense. */
-    ownFunds: number;
 }
 
 export interface LoanLedger {
@@ -169,9 +169,10 @@ export interface LoanLedger {
 }
 
 /**
- * Each loan with the commitments and payments made in its heads from the time it was
- * received until it was fully settled (or until now). Accounts does not record which money
- * an entry used, so this is everything spent in those heads while the loan was open.
+ * Each loan with every entry in its heads from the time it was received until it was fully
+ * settled (or until now). Accounts does not record which money an entry used, so this is
+ * everything in those heads while the loan was open. Rows keep Accounts' own commitable
+ * balance, so they read the same as in the project ledger.
  */
 export function loanLedgers(heads: LedgerHead[]): LoanLedger[] {
     const loans = new Map<number, LedgerRow[]>();
@@ -201,24 +202,19 @@ export function loanLedgers(heads: LedgerHead[]): LoanLedger[] {
         const loanHeads = heads.filter((h) => h.rows.some((r) => isOwn(r, 'LOAN'))).map((h): LoanHead => {
             const open = h.rows.filter((r) => at(r) >= from && (!to || at(r) <= to));
             const commits = new Map(h.rows.filter((r) => r.transactionType === 'COMMIT').map((r) => [String(r.transactionId), r]));
-            const head: LoanHead = { id: h.id, name: h.name, rows: [], received: 0, committed: 0, paid: 0, settled: 0, commitable: 0, paidEarlierCommit: 0, ownFunds: 0 };
-            let lastExpense = '';
-            let loanCommitted = 0;
+            const before = h.rows.filter((r) => at(r) < from);
+            const head: LoanHead = {
+                id: h.id, name: h.name, rows: [], received: 0, otherFunds: 0, committed: 0, paid: 0, settled: 0, paidEarlierCommit: 0,
+                opening: before.length ? n(before[before.length - 1].commitableBalance) : null,
+                commitable: n(open[open.length - 1]?.commitableBalance),
+            };
             for (const r of open) {
-                const expense = r.transactionType === 'COMMIT' || r.transactionType === 'PAYMENT';
-                if (!expense && !isOwn(r, 'LOAN') && !isOwn(r, 'LOAN_SETTLEMENT')) continue;
-                const row: LoanRow = { ...r, commitable: 0, loanLeft: 0 };
+                const row: LoanRow = { ...r, loanLeft: 0, isSettlement: isOwn(r, 'LOAN_SETTLEMENT') };
                 if (!isVoidRow(r)) {
-                    if (expense) lastExpense = at(r);
-                    if (r.transactionType === 'LOAN') head.received += n(r.fundReceivedAmount);
-                    if (r.transactionType === 'LOAN_SETTLEMENT') head.settled -= n(r.fundReceivedAmount);
+                    if (isOwn(r, 'LOAN')) head.received += n(r.fundReceivedAmount);
+                    else if (isOwn(r, 'LOAN_SETTLEMENT')) head.settled -= n(r.fundReceivedAmount);
+                    else head.otherFunds += n(r.fundReceivedAmount);
                     head.committed += n(r.commitAmount);
-                    if (r.transactionType === 'COMMIT') {
-                        const reduced = n(r.commitAmount) < 0 ? commits.get(String(r.refDetails || '').trim()) : undefined;
-                        // Accounts does not always name the commitment reduced; taking off more than
-                        // was committed during the loan can only be from an earlier one
-                        if (!(reduced && at(reduced) < from)) loanCommitted = Math.max(0, loanCommitted + n(r.commitAmount));
-                    }
                     head.paid += n(r.paymentAmount);
                     const commit = r.transactionType === 'PAYMENT' ? commits.get(String(r.refDetails || '').trim()) : undefined;
                     if (commit && at(commit) < from) {
@@ -226,14 +222,9 @@ export function loanLedgers(heads: LedgerHead[]): LoanLedger[] {
                         row.earlierCommitDate = commit.transactionDate || undefined;
                     }
                 }
-                row.commitable = head.received - loanCommitted;
                 row.loanLeft = head.received - head.paid;
                 head.rows.push(row);
             }
-            head.commitable = head.received - loanCommitted;
-            head.ownFunds = open
-                .filter((r) => r.transactionType === 'FUND_RECEIVED' && !isVoidRow(r) && at(r) < lastExpense)
-                .reduce((s, r) => s + n(r.fundReceivedAmount), 0);
             return head;
         });
         const sum = (k: 'committed' | 'paid' | 'commitable') => loanHeads.reduce((s, h) => s + h[k], 0);

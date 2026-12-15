@@ -81,8 +81,8 @@ function headTable(head: UCLedgerHead): string {
             <td>${esc(r.refDetails || "")}${r.bmr ? `<div class="sub">BMR: ${esc(r.bmr)}</div>` : ""}</td>
             <td class="num">${isOpening ? "-" : amountCell(r.fundReceivedAmount)}</td>
             <td class="num">${amountCell(r.commitAmount)}</td>
-            <td class="num">${amountCell(r.paymentAmount)}</td>
             <td class="num">${r.commitableBalance == null ? "-" : inr(r.commitableBalance)}</td>
+            <td class="num">${amountCell(r.paymentAmount)}</td>
             <td class="num strong">${inr(r.paymentBalance ?? r.balance)}</td>
             <td class="status">${esc(r.status || "")}</td>
         </tr>`;
@@ -98,8 +98,8 @@ function headTable(head: UCLedgerHead): string {
                 <th style="width:12.5%">Ref. / BMR</th>
                 <th class="num" style="width:8%">Received</th>
                 <th class="num" style="width:8%">Committed</th>
-                <th class="num" style="width:8%">Paid</th>
                 <th class="num" style="width:8%">Commitable Balance</th>
+                <th class="num" style="width:8%">Paid</th>
                 <th class="num" style="width:8%">Payment Balance</th>
                 <th style="width:7%">Status</th>
             </tr>
@@ -112,8 +112,8 @@ function headTable(head: UCLedgerHead): string {
                 <td colspan="4" class="num">Total — ${esc(head.name)}</td>
                 <td class="num">${inr(s.received)}</td>
                 <td class="num">${inr(s.committed)}</td>
-                <td class="num">${inr(s.paid)}</td>
                 <td class="num">${s.closingCommit == null ? "-" : inr(s.closingCommit)}</td>
+                <td class="num">${inr(s.paid)}</td>
                 <td class="num">${inr(s.closing)}</td>
                 <td></td>
             </tr>
@@ -231,7 +231,8 @@ export function ledgerPage({ doc, deptName, title, period, body, source }: {
 
 export const toCsv = (lines: unknown[][]) => {
     const cell = (v: unknown) => {
-        const s = String(v ?? "");
+        // Accounts' sums carry float noise (-1473867.5999999996)
+        const s = String(typeof v === "number" ? Math.round(v * 100) / 100 : v ?? "");
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     return lines.map((l) => l.map(cell).join(",")).join("\n");
@@ -276,14 +277,14 @@ export function generateUCLedgerCsv(report: UCLedgerReport): string {
         ["UC Ledger", report.doc.project_no, report.doc.project_title],
         ["Period", report.periodLabel || ucLedgerYearLabel(report.financialYear)],
         [],
-        ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Paid", "Commitable Balance", "Payment Balance", "Status"],
+        ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Commitable Balance", "Paid", "Payment Balance", "Status"],
     ];
     for (const head of report.heads) {
         for (const r of head.rows) {
             lines.push([
                 head.name, r.transactionDate, txnLabel(r), r.particulars, r.refDetails, r.bmr, r.frapAppId,
-                r.transactionType === "OPENING_BALANCE" ? "" : r.fundReceivedAmount, r.commitAmount, r.paymentAmount,
-                r.commitableBalance, r.paymentBalance ?? r.balance, r.status,
+                r.transactionType === "OPENING_BALANCE" ? "" : r.fundReceivedAmount, r.commitAmount, r.commitableBalance, r.paymentAmount,
+                r.paymentBalance ?? r.balance, r.status,
             ]);
         }
     }
