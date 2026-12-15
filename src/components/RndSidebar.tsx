@@ -319,6 +319,11 @@ export function AppSidebar() {
     const toolsGroupSubMenu: SubMenuItem[] = [
         { label: "Research Highlights", path: "/tools/research-highlights", visible: isRndStaffRole },
         { label: "Message Log", path: "/tools/kafka-messages", visible: isRndStaffRole },
+        {
+            label: "Legacy Excel Upload",
+            path: "/tools/legacy-excel-upload",
+            visible: hasAnyRole(["staff, RnD", "System Manager"]),
+        },
     ].filter((sub) => sub.visible);
 
     const menuItems: MenuItem[] = [

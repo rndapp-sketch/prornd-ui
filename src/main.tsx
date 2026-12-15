@@ -134,6 +134,7 @@ import TopUpFellowshipFacultyAdmission from './pages/application/TopUpFellowship
 import SalaryModule from './pages/application/SalaryModule';
 import ResearchHighlights from './pages/ResearchHighlights';
 import KafkaMessages from './pages/KafkaMessages';
+import LegacyExcelUpload from './pages/LegacyExcelUpload';
 import ProjectStaffAttendance from './pages/ProjectStaffAttendance';
 import ProjectStaffDetailsList from './pages/ProjectStaffDetailsList';
 import ProjectStaffCreate from './pages/ProjectStaffCreate';
@@ -1295,6 +1296,14 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="staff, RnD">
                             <KafkaMessages />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
+                    path: "tools/legacy-excel-upload",
+                    element: (
+                        <AuthRouteWrapper allowedRole={["staff, RnD", "System Manager"]}>
+                            <LegacyExcelUpload />
                         </AuthRouteWrapper>
                     ),
                 },
