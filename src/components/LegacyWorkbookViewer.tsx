@@ -13,7 +13,19 @@ export interface LegacyFile {
     file_name: string;
     rel_path: string;
     file_ext: string;
+    source_system?: string;
 }
+
+/**
+ * Dropdown label for a file. The same workbook name sometimes sits in two folders (a PI's
+ * PDF sheet filed twice), so a duplicated name gets its parent folder appended.
+ */
+const fileLabel = (file: LegacyFile, files: LegacyFile[]) => {
+    const duplicated = files.filter((other) => other.file_name === file.file_name).length > 1;
+    if (!duplicated) return file.file_name;
+    const parts = file.rel_path.split("/");
+    return `${file.file_name} — ${parts.slice(0, -1).join(" / ")}`;
+};
 
 interface LegacySheet {
     name: string;
@@ -152,7 +164,7 @@ const LegacyWorkbookViewer: React.FC<{ files: LegacyFile[]; source: LegacySource
                     >
                         {files.map((file) => (
                             <option key={file.rel_path} value={file.rel_path}>
-                                {file.file_name}
+                                {fileLabel(file, files)}
                             </option>
                         ))}
                     </select>

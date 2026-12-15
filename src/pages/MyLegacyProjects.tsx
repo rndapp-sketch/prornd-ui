@@ -9,6 +9,8 @@ import {
     FolderKanban,
     IndianRupee,
     Loader2,
+    SearchIcon,
+    XIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import LegacyWorkbookViewer from "@/components/LegacyWorkbookViewer";
@@ -147,6 +149,100 @@ const approvedTotal = (system: LegacySystem) => {
     return { total, count: approved.length };
 };
 
+/**
+ * The buckets legacy projects are grouped into, in display order.
+ *
+ * Both legacy systems store the category as loosely-typed text in `projectCategory`:
+ * the dropdown values ("Consultancy_D", "Consultancy_E", "Consultancy_T",
+ * "Consultancy", "Research projects", "Start-UpGrant", "Training", "Shorttermcourse")
+ * plus a long tail of free text ("Workshop", "Meeting", "CSR", ...) that goes to Others.
+ */
+const CATEGORIES = [
+    { key: "consultancy_d", label: "Consultancy – Type D" },
+    { key: "consultancy_e", label: "Consultancy – Type E" },
+    { key: "consultancy_t", label: "Consultancy – Type T" },
+    { key: "consultancy", label: "Consultancy (General)" },
+    { key: "research", label: "Research Projects" },
+    { key: "startup", label: "Start-up Grant" },
+    { key: "training", label: "Training & Short-term Courses" },
+    { key: "pdf", label: "Professional Development Fund" },
+    { key: "others", label: "Others" },
+] as const;
+
+type CategoryKey = (typeof CATEGORIES)[number]["key"];
+
+const CATEGORY_LABEL = Object.fromEntries(
+    CATEGORIES.map((category) => [category.key, category.label]),
+) as Record<CategoryKey, string>;
+
+// projectCategory, lowercased with spaces, hyphens and underscores removed.
+const CATEGORY_BY_VALUE: Record<string, CategoryKey> = {
+    consultancyd: "consultancy_d",
+    consultancye: "consultancy_e",
+    consultancyt: "consultancy_t",
+    consultancy: "consultancy",
+    researchprojects: "research",
+    researchproject: "research",
+    startupgrant: "startup",
+    training: "training",
+    shorttermcourse: "training",
+    professionaldevelopmentfund: "pdf",
+};
+
+// File-only projects have no database row, so no projectCategory. The project number
+// still carries a 3-letter type code at offset 4; use it where it maps to exactly one
+// bucket. ICN is deliberately absent: it covers Consultancy D, E and T alike.
+const CATEGORY_BY_TYPE_CODE: Record<string, CategoryKey> = {
+    CNL: "consultancy",
+    SPN: "research",
+    SUG: "startup",
+    STC: "training",
+};
+
+const categoryOf = (project: LegacyProject): CategoryKey => {
+    // A PI's legacy PDF workbooks are indexed under the synthetic number PDF<empId>.
+    if (/^PDF\d+$/i.test(project.projectNumber || "")) return "pdf";
+
+    const value = (project.projectCategory || "").toLowerCase().replace(/[\s_-]+/g, "");
+    if (value && value !== "select") return CATEGORY_BY_VALUE[value] ?? "others";
+
+    const typeCode = (project.projectNumber || "").toUpperCase().slice(4, 7);
+    return CATEGORY_BY_TYPE_CODE[typeCode] ?? "others";
+};
+
+/** Every field a user might remember a project by, flattened into one lowercase string. */
+const searchableText = (project: LegacyProject) =>
+    [
+        CATEGORY_LABEL[categoryOf(project)],
+        project.projectTitle,
+        project.projectNumber,
+        project.refNum,
+        project.piName,
+        project.piEmail,
+        project.coPIName,
+        project.coPIEmailId,
+        project.department,
+        project.departmentInitials,
+        project.fundingAgency,
+        project.projectType,
+        project.projectCategory,
+        project.otherProjectCategory,
+        project.projectScheme,
+        project.sanctionLetterNo,
+        project.projectStatus,
+        ...project.files.map((file) => file.file_name),
+    ]
+        .filter((value) => value !== null && value !== undefined && value !== "")
+        .join(" ")
+        .toLowerCase();
+
+/** Every search term must appear somewhere, in any order ("dst 2015" finds both). */
+const matchesSearch = (project: LegacyProject, terms: string[]) => {
+    if (terms.length === 0) return true;
+    const text = searchableText(project);
+    return terms.every((term) => text.includes(term));
+};
+
 const EmptyState = ({ label }: { label: string }) => (
     <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-[#D4D4D8] bg-[#FAFAF9] p-4 text-center dark:border-[#52525B] dark:bg-[#18181B]">
         <ArchiveIcon className="mb-2 h-5 w-5 text-[#A1A1AA]" />
@@ -268,6 +364,12 @@ const MyLegacyProjects: React.FC = () => {
     // Most legacy projects have no scanned Excel at all. This page is about the Excels,
     // so lead with those — but keep the rest one click away rather than hiding them.
     const [onlyWithFiles, setOnlyWithFiles] = useState(true);
+    const [query, setQuery] = useState("");
+    const [activeCategory, setActiveCategory] = useState<CategoryKey | "all">("all");
+    const terms = useMemo(
+        () => query.trim().toLowerCase().split(/\s+/).filter(Boolean),
+        [query],
+    );
 
     useEffect(() => {
         if (systems.length && !systems.some((system) => system.source_system === activeSystem)) {
@@ -369,12 +471,40 @@ const MyLegacyProjects: React.FC = () => {
                 </div>
             ) : (
                 <>
+                    <div className="relative">
+                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
+                        <input
+                            type="text"
+                            value={query}
+                            onChange={(event) => setQuery(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Escape") setQuery("");
+                            }}
+                            placeholder="Search by title, project no., PI, agency, department, sanction letter, file name…"
+                            aria-label="Search legacy projects"
+                            className="h-10 w-full rounded-lg border border-[#D4D4D8] bg-white pl-9 pr-9 text-[13px] text-[#27272A] placeholder:text-[#A1A1AA] focus:border-[#4A6CF7] focus:outline-none focus:ring-2 focus:ring-[#4A6CF7]/20 dark:border-[#52525B] dark:bg-[#18181B] dark:text-[#E4E4E7]"
+                        />
+                        {query && (
+                            <button
+                                type="button"
+                                onClick={() => setQuery("")}
+                                aria-label="Clear search"
+                                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[#71717A] hover:bg-[#F4F4F5] hover:text-[#18181B] dark:hover:bg-[#27272A] dark:hover:text-[#E4E4E7]"
+                            >
+                                <XIcon className="h-3.5 w-3.5" />
+                            </button>
+                        )}
+                    </div>
+
                     <div className="flex gap-1 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
                         {systems.map((system) => (
                             <button
                                 key={system.source_system}
                                 type="button"
-                                onClick={() => setActiveSystem(system.source_system)}
+                                onClick={() => {
+                                    setActiveSystem(system.source_system);
+                                    setActiveCategory("all");
+                                }}
                                 className={cn(
                                     "px-3 py-2 text-[12px] font-bold transition-colors",
                                     system.source_system === activeSystem
@@ -382,8 +512,10 @@ const MyLegacyProjects: React.FC = () => {
                                         : "text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#E4E4E7]",
                                 )}
                             >
-                                {system.source_system} ({system.project_count} projects ·{" "}
-                                {system.file_count} files)
+                                {system.source_system}{" "}
+                                {terms.length > 0
+                                    ? `(${system.projects.filter((p) => matchesSearch(p, terms)).length} matching)`
+                                    : `(${system.project_count} projects · ${system.file_count} files)`}
                             </button>
                         ))}
                     </div>
@@ -402,13 +534,58 @@ const MyLegacyProjects: React.FC = () => {
                             )}
 
                             {(() => {
-                                const withFiles = active.projects.filter((p) => p.files.length > 0);
-                                const hiddenCount = active.projects.length - withFiles.length;
-                                const shown = onlyWithFiles ? withFiles : active.projects;
+                                const matching = active.projects.filter((p) =>
+                                    matchesSearch(p, terms),
+                                );
+                                const withFiles = matching.filter((p) => p.files.length > 0);
+                                const hiddenCount = matching.length - withFiles.length;
+                                // A search is a deliberate lookup: show every match, Excel or
+                                // not, so the checkbox can never hide what the user asked for.
+                                const isSearching = terms.length > 0;
+                                const visible = isSearching || !onlyWithFiles ? matching : withFiles;
+
+                                const categoryCounts = new Map<CategoryKey, number>();
+                                visible.forEach((project) => {
+                                    const key = categoryOf(project);
+                                    categoryCounts.set(key, (categoryCounts.get(key) ?? 0) + 1);
+                                });
+
+                                const shown =
+                                    activeCategory === "all"
+                                        ? visible
+                                        : visible.filter((p) => categoryOf(p) === activeCategory);
+
+                                const groups = CATEGORIES.map((category) => ({
+                                    ...category,
+                                    projects: shown.filter((p) => categoryOf(p) === category.key),
+                                })).filter((group) => group.projects.length > 0);
+
+                                // Only categories present in the current view get a chip, plus
+                                // the selected one so it can always be switched off again.
+                                const chips = CATEGORIES.filter(
+                                    (category) =>
+                                        categoryCounts.has(category.key) ||
+                                        category.key === activeCategory,
+                                );
+
+                                let emptyLabel = `No ${active.source_system} projects with an Excel file were found for you.`;
+                                if (activeCategory !== "all" && visible.length > 0) {
+                                    emptyLabel = `No ${CATEGORY_LABEL[activeCategory]} projects here.`;
+                                } else if (isSearching) {
+                                    emptyLabel = `No ${active.source_system} projects match "${query.trim()}".`;
+                                }
+
+                                const chipClass = (selected: boolean) =>
+                                    cn(
+                                        "flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors",
+                                        selected
+                                            ? "border-[#4A6CF7] bg-[#4A6CF7] text-white"
+                                            : "border-[#D4D4D8] bg-white text-[#52525B] hover:bg-[#F4F4F5] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]",
+                                    );
 
                                 return (
                                     <>
-                                        {hiddenCount > 0 && (
+                                        {!isSearching && hiddenCount > 0 && (
                                             <label className="flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
                                                 <input
                                                     type="checkbox"
@@ -425,19 +602,68 @@ const MyLegacyProjects: React.FC = () => {
                                             </label>
                                         )}
 
+                                        {visible.length > 0 && (
+                                            <div className="flex flex-wrap gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setActiveCategory("all")}
+                                                    className={chipClass(activeCategory === "all")}
+                                                >
+                                                    All
+                                                    <span className="opacity-70">{visible.length}</span>
+                                                </button>
+                                                {chips.map((category) => (
+                                                    <button
+                                                        key={category.key}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setActiveCategory(
+                                                                activeCategory === category.key
+                                                                    ? "all"
+                                                                    : category.key,
+                                                            )
+                                                        }
+                                                        className={chipClass(
+                                                            activeCategory === category.key,
+                                                        )}
+                                                    >
+                                                        {category.label}
+                                                        <span className="opacity-70">
+                                                            {categoryCounts.get(category.key) ?? 0}
+                                                        </span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {isSearching && shown.length > 0 && (
+                                            <p className="text-[11px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                                                {shown.length} matching{" "}
+                                                {shown.length === 1 ? "project" : "projects"}
+                                            </p>
+                                        )}
+
                                         {shown.length === 0 ? (
                                             <div className={cn(cardClasses, "p-5")}>
-                                                <EmptyState
-                                                    label={`No ${active.source_system} projects with an Excel file were found for you.`}
-                                                />
+                                                <EmptyState label={emptyLabel} />
                                             </div>
                                         ) : (
-                                            shown.map((project) => (
-                                                <ProjectRow
-                                                    key={`${active.source_system}:${project.projectNumber}:${project.refNum ?? ""}`}
-                                                    project={project}
-                                                    sourceSystem={active.source_system}
-                                                />
+                                            groups.map((group) => (
+                                                <div key={group.key} className="space-y-2">
+                                                    <h2 className="flex items-center gap-2 pt-2 text-[12px] font-extrabold uppercase tracking-wide text-[#3F3F46] dark:text-[#D4D4D8]">
+                                                        {group.label}
+                                                        <span className="rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[10px] text-[#71717A] dark:bg-[#3F3F46] dark:text-[#A1A1AA]">
+                                                            {group.projects.length}
+                                                        </span>
+                                                    </h2>
+                                                    {group.projects.map((project) => (
+                                                        <ProjectRow
+                                                            key={`${active.source_system}:${project.projectNumber}:${project.refNum ?? ""}`}
+                                                            project={project}
+                                                            sourceSystem={active.source_system}
+                                                        />
+                                                    ))}
+                                                </div>
                                             ))
                                         )}
                                     </>

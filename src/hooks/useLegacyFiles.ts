@@ -5,6 +5,9 @@ export type { LegacyFile };
 
 /** Shape of `rndopsapp.legacy.api.get_legacy_files`. */
 export interface LegacyMapping {
+    // "pdf": no migration mapping, just the PI's legacy Professional Development Fund
+    // workbooks, matched on the PDF project's employee id. Absent from older backends.
+    kind?: "project" | "pdf";
     source_system: string;
     old_project_number: string;
     old_project_title: string;

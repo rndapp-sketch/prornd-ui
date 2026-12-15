@@ -38,6 +38,34 @@ const LegacyProjectExcel: React.FC<{ docname: string }> = ({ docname }) => {
 
     const mapping = payload.mapping;
 
+    if (mapping?.kind === "pdf") {
+        return (
+            <div className="space-y-4 p-1">
+                <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/70 p-4 dark:border-[#F59E0B]/30 dark:bg-[#F59E0B]/10">
+                    <div className="mb-3 flex items-center gap-2">
+                        <ArchiveIcon className="h-4 w-4 text-[#B45309] dark:text-[#FCD34D]" />
+                        <h3 className="text-[11px] font-bold uppercase tracking-wide text-[#B45309] dark:text-[#FCD34D]">
+                            Old PDF account from {mapping.source_system}
+                        </h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <DetailItem label="Old PDF Account" value={mapping.old_project_number} />
+                        <DetailItem label="Fund" value={mapping.old_project_title} />
+                        <DetailItem
+                            label="Excel Files"
+                            value={`${files.length} ${files.length === 1 ? "workbook" : "workbooks"}`}
+                        />
+                    </div>
+                    <p className="mt-3 text-[11px] font-medium text-[#92400E] dark:text-[#FCD34D]/80">
+                        Matched by employee ID from the legacy PDF workbook name.
+                    </p>
+                </div>
+
+                <LegacyWorkbookViewer files={files} source={{ kind: "project", docname }} />
+            </div>
+        );
+    }
+
     return (
         <div className="space-y-4 p-1">
             <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/70 p-4 dark:border-[#F59E0B]/30 dark:bg-[#F59E0B]/10">
