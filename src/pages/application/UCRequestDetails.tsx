@@ -25,7 +25,7 @@ import {
 } from '@/utils/auditedUc';
 import { UCDocumentsCard } from '@/components/UCDocumentsCard';
 import { FileViewLink } from '@/components/FilePreviewModal';
-import { ucPeriodLabel } from '@/utils/ucPeriod';
+import { ucFuturePeriodNote, ucPeriodLabel } from '@/utils/ucPeriod';
 import { ActivityLog } from '@/components/ActivityLog';
 import { P11PrintModal } from '@/components/P11PrintModal';
 import { PrintBundleModal } from '@/components/PrintBundleModal';
@@ -432,6 +432,9 @@ const UCRequestDetails: React.FC = () => {
                                 <div className="md:col-span-2">
                                     <p className={labelCls}>UC Period</p>
                                     <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{ucPeriodLabel(formData) || '—'}</p>
+                                    {!['Completed', 'Rejected'].includes(workflowState) && ucFuturePeriodNote(formData) && (
+                                        <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">{ucFuturePeriodNote(formData)}</p>
+                                    )}
                                 </div>
                             </div>
                             <div className="mt-5">

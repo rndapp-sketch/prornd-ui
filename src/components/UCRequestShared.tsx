@@ -1,11 +1,11 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { PlusIcon, Trash2Icon } from 'lucide-react';
+import { CalendarClock, PlusIcon, Trash2Icon } from 'lucide-react';
 import { DepartmentName } from '@/components/DepartmentName';
 import { FileViewLink } from '@/components/FilePreviewModal';
 import { DateInputDMY } from '@/components/ui/date-input-dmy';
 import { financialYearsSince, financialYearOf } from '@/services/ucLedger';
-import { UC_PERIOD_KINDS, UC_PERIOD_KIND_LABELS, checkUcPeriod, fyOf, fyRange, type UCPeriodKind } from '@/utils/ucPeriod';
+import { UC_PERIOD_KINDS, UC_PERIOD_KIND_LABELS, checkUcPeriod, fyOf, fyRange, inceptionDate, ucFuturePeriodNote, type UCPeriodKind } from '@/utils/ucPeriod';
 
 // Agency formats come as Word / Excel files, so those are accepted alongside PDF and images.
 // "Print Form + Documents" merges only PDFs and images; other files are listed on its last page.
@@ -120,16 +120,18 @@ type UCPeriodValue = { uc_period_kind?: string | null; uc_period_from?: string |
 /**
  * The period the UC covers: a financial year, since the project started, or a custom
  * from–to range. A financial year fills both dates; "since inception" fixes the start
- * at the project start date.
+ * at the sanction letter date (the project start date if there is none).
  */
 export const UCPeriodFields = ({ data, onChange }: {
-    data: UCPeriodValue & { prj_start_date?: string | null; prj_end_date?: string | null };
+    data: UCPeriodValue & { sanctioned_letter_date?: string | null; prj_start_date?: string | null; prj_end_date?: string | null };
     onChange: (values: UCPeriodValue) => void;
 }) => {
     const kind = (data.uc_period_kind || '') as UCPeriodKind | '';
     const years = financialYearsSince(data.prj_start_date);
     const fy = fyOf(data.uc_period_from, data.uc_period_to);
     const { errors, warnings } = checkUcPeriod(data, data);
+    const futureNote = ucFuturePeriodNote(data);
+    const fixedStart = kind === 'Since inception' ? inceptionDate(data) : null;
     const shownErrors = kind ? errors.filter((e) => !e.startsWith('Select')) : [];
 
     const setKind = (next: UCPeriodKind | '') => {
@@ -137,7 +139,7 @@ export const UCPeriodFields = ({ data, onChange }: {
             const r = fyRange(fy || financialYearOf(new Date()));
             onChange({ uc_period_kind: next, uc_period_from: r.from, uc_period_to: r.to });
         } else if (next === 'Since inception') {
-            onChange({ uc_period_kind: next, uc_period_from: data.prj_start_date || data.uc_period_from || null, uc_period_to: data.uc_period_to || null });
+            onChange({ uc_period_kind: next, uc_period_from: inceptionDate(data) || data.uc_period_from || null, uc_period_to: data.uc_period_to || null });
         } else {
             onChange({ uc_period_kind: next || null, uc_period_from: data.uc_period_from || null, uc_period_to: data.uc_period_to || null });
         }
@@ -173,11 +175,13 @@ export const UCPeriodFields = ({ data, onChange }: {
                             <DateInputDMY
                                 value={data.uc_period_from || ''}
                                 onChange={(iso) => onChange({ uc_period_from: iso || null })}
-                                disabled={kind === 'Since inception' && !!data.prj_start_date}
+                                disabled={!!fixedStart}
                                 className={inputCls}
                             />
-                            {kind === 'Since inception' && data.prj_start_date && (
-                                <p className="mt-1 text-[11px] text-zinc-400">The project start date.</p>
+                            {fixedStart && fixedStart === data.uc_period_from && (
+                                <p className="mt-1 text-[11px] text-zinc-500">
+                                    {data.sanctioned_letter_date ? 'The sanctioned letter date.' : 'The project start date (no sanctioned letter date).'}
+                                </p>
                             )}
                         </div>
                         <div>
@@ -193,6 +197,11 @@ export const UCPeriodFields = ({ data, onChange }: {
             </div>
             {kind === 'Financial year' && fy && (
                 <p className="text-[11px] text-zinc-500">Covers 1 April {fy.slice(0, 4)} – 31 March {fy.slice(5)}.</p>
+            )}
+            {futureNote && (
+                <p role="status" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                    <CalendarClock className="mt-px h-4 w-4 shrink-0" /> {futureNote}
+                </p>
             )}
             {shownErrors.map((e) => <p key={e} className="text-[11px] text-red-600">{e}</p>)}
             {warnings.map((w) => <p key={w} className="text-[11px] text-amber-600 dark:text-amber-400">{w}</p>)}

@@ -45,6 +45,8 @@ interface CategorizedTaskRow {
     // filtering on it is still entirely a frontend concern (see allTasks below).
     mod_vis: number | null;
     deposit_slip?: string;
+    /** UC Request only, e.g. "Audited UC" */
+    uc_type?: string;
 }
 
 interface CategorizedPendingTaskResponse {
@@ -69,6 +71,7 @@ interface FlattenedTask {
     doctype: string;
     project_type: ProjectCategory;
     depositSlip?: string;
+    ucType?: string;
 }
 
 type ProjectTypeTab = ProjectCategory;
@@ -501,6 +504,7 @@ const PendingTask: React.FC = () => {
                 owner: record.owner,
                 doctype: record.doctype,
                 depositSlip: record.deposit_slip,
+                ucType: record.uc_type,
                 project_type,
             });
         }));
@@ -657,12 +661,16 @@ const PendingTask: React.FC = () => {
                     task.projectNo?.toLowerCase().includes(q) ||
                     task.owner?.toLowerCase().includes(q) ||
                     ownerUsername.includes(q) ||
-                    task.doctype?.toLowerCase().includes(q)
+                    task.doctype?.toLowerCase().includes(q) ||
+                    task.ucType?.toLowerCase().includes(q)
                 );
             });
         }
         return tasks;
     }, [visibleTasks, selectedProjectType, selectedModule, searchQuery, myModulesOn, myModuleNames]);
+
+    // Only UC Requests have a UC type, so the column is there when the list has one
+    const showUcTypeColumn = filteredTasks.some(t => t.doctype === "UC Request");
 
     const totalPages = Math.ceil(filteredTasks.length / itemsPerPage);
     const indexOfLastTask = currentPage * itemsPerPage;
@@ -966,6 +974,9 @@ const PendingTask: React.FC = () => {
                                 <tr>
                                     <th className="px-3 py-2 text-left text-[10.5px] font-bold text-[#33441F] dark:text-[#D5E2C2] uppercase tracking-wider border-r border-[#9DAE85]/50 dark:border-[#5C6D4D]">Status</th>
                                     <th className="px-3 py-2 text-left text-[10.5px] font-bold text-[#33441F] dark:text-[#D5E2C2] uppercase tracking-wider border-r border-[#9DAE85]/50 dark:border-[#5C6D4D]">Module</th>
+                                    {showUcTypeColumn && (
+                                        <th className="px-3 py-2 text-left text-[10.5px] font-bold text-[#33441F] dark:text-[#D5E2C2] uppercase tracking-wider border-r border-[#9DAE85]/50 dark:border-[#5C6D4D]">UC Type</th>
+                                    )}
                                     <th className="px-3 py-2 text-left text-[10.5px] font-bold text-[#33441F] dark:text-[#D5E2C2] uppercase tracking-wider border-r border-[#9DAE85]/50 dark:border-[#5C6D4D]">Title/Document ID</th>
                                     {showFundingAgencyColumn && (
                                         <th className="px-3 py-2 text-left text-[10.5px] font-bold text-[#33441F] dark:text-[#D5E2C2] uppercase tracking-wider border-r border-[#9DAE85]/50 dark:border-[#5C6D4D]">Funding Agency</th>
@@ -1018,6 +1029,11 @@ const PendingTask: React.FC = () => {
                                             <td className="px-3 py-2 align-middle text-[var(--psd-heading)] font-semibold">
                                                 {task.doctype}
                                             </td>
+                                            {showUcTypeColumn && (
+                                                <td className="whitespace-nowrap px-3 py-2 align-middle font-semibold text-[var(--psd-heading)]">
+                                                    {task.ucType || "-"}
+                                                </td>
+                                            )}
                                             <td className="px-3 py-2 align-middle font-semibold text-[var(--psd-heading)]">
                                                 <button
                                                     className="text-left hover:text-[var(--psd-primary)] transition-colors flex items-center gap-1.5 group/title"
@@ -1106,7 +1122,7 @@ const PendingTask: React.FC = () => {
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan={showFundingAgencyColumn ? 8 : 7} className="p-12 text-center text-[var(--psd-body)]">
+                                        <td colSpan={7 + Number(showFundingAgencyColumn) + Number(showUcTypeColumn)} className="p-12 text-center text-[var(--psd-body)]">
                                             No pending tasks found matching your criteria.
                                         </td>
                                     </tr>

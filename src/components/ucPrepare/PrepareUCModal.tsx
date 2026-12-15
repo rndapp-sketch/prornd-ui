@@ -899,7 +899,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                     {editable ? (
                         <div className="flex items-end gap-3 flex-wrap">
                             <div className="flex-1 min-w-[320px]">
-                                <UCPeriodFields data={{ ...period, prj_start_date: doc.prj_start_date, prj_end_date: doc.prj_end_date }} onChange={(v) => setPeriod((p) => ({ ...p, ...v }))} />
+                                <UCPeriodFields data={{ ...period, sanctioned_letter_date: doc.sanctioned_letter_date, prj_start_date: doc.prj_start_date, prj_end_date: doc.prj_end_date }} onChange={(v) => setPeriod((p) => ({ ...p, ...v }))} />
                             </div>
                             <button className={primaryBtn} onClick={applyPeriod} disabled={busy === 'period' || !period.uc_period_kind || !period.uc_period_from || !period.uc_period_to}>
                                 {busy === 'period' && <Loader2 className="w-4 h-4 animate-spin" />} Use this period

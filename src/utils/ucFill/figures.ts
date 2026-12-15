@@ -82,9 +82,11 @@ export const sumMetrics = (list: Metrics[]): Metrics => {
 };
 
 /** The financial years ("2026-2027") whose rows are needed for a period ending on `to`. */
-export const yearsUpTo = (projectStart: string | null | undefined, to: string) => {
+export const yearsUpTo = (projectStart: string | null | undefined, to: string, from?: string | null) => {
     const last = Number(financialYearOf(new Date(`${to}T00:00:00`)).slice(0, 4));
-    return financialYearsSince(projectStart).filter((y) => Number(y.slice(0, 4)) <= last).reverse();
+    // A period can start before the project start date, or before the last five years read without one
+    const years = new Set([...financialYearsSince(projectStart), ...(from ? financialYearsSince(from) : [])]);
+    return [...years].filter((y) => Number(y.slice(0, 4)) <= last).sort();
 };
 
 export async function loadUcFigures(opts: {
@@ -94,7 +96,7 @@ export async function loadUcFigures(opts: {
     from: string | null;
     to: string;
 }): Promise<UCFigures> {
-    const years = yearsUpTo(opts.projectStart, opts.to);
+    const years = yearsUpTo(opts.projectStart, opts.to, opts.from);
     const heads = await Promise.all(opts.heads.map(async (head): Promise<HeadFigures> => {
         const results = await Promise.allSettled(years.map((fy) => fetchUCLedger(opts.projectNumber, head.id, fy)));
         const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
