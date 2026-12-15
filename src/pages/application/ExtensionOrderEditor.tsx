@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useFrappeGetCall, useFrappePostCall } from "frappe-react-sdk";
+import { useSWRConfig } from "swr";
 import { format } from "date-fns";
 import { AlertCircle, CheckCircle2, Loader2, Printer, RotateCcw, Save } from "lucide-react";
 
@@ -55,6 +56,7 @@ const ExtensionOrderEditor: React.FC = () => {
   const { docname = "" } = useParams<{ docname: string }>();
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
+  const { mutate: mutateCache } = useSWRConfig();
   const { data, error, isLoading, isValidating, mutate } = useFrappeGetCall<{ message: ExtensionOrderResponse }>(
     extensionAPI.getExtensionOrder,
     { docname },
@@ -162,6 +164,9 @@ const ExtensionOrderEditor: React.FC = () => {
       const res = await persist(true);
       if (order?.workflow_state === "Approved" && res?.message?.workflow_state === "Completed") {
         showNotice("success", "Order printed — the extension is now Completed.");
+        // Completed awaits nobody: drop it from the cached pending-task lists
+        // (Pending Task page, sidebar badge, dashboards).
+        mutateCache((key) => typeof key === "string" && key.includes("get_categorized_pending_task"));
       }
       mutate();
     } catch (err) {
