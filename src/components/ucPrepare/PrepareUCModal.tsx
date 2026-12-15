@@ -52,6 +52,8 @@ const guessFormat = (original: string): UCFieldDef['format'] =>
  * the UC Format Library): no project or ledger, chips show what fills each field, typed text
  * is fixed text for every UC, and Save layout stores it on the format (it becomes Ready).
  */
+const isCaLetter = (r: UCFilledDocumentRow) => r.purpose === 'CA Request';
+
 export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editable, onClose, onSaved, template, onLayoutSaved }: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     doc: Record<string, any> & { name: string };
@@ -67,6 +69,8 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     onLayoutSaved?: () => void;
 }) => {
     const isTemplate = !!template;
+    // The letter asking the CA to audit: filled the same way, but not one of the UC's documents
+    const isLetter = isCaLetter(initialRow);
     const [row, setRow] = useState<UCFilledDocumentRow>(initialRow);
     const sourceBytes = useRef<ArrayBuffer | null>(null);
     const [model, setModel] = useState<DocxModel | null>(null);
@@ -87,7 +91,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const [figLoading, setFigLoading] = useState(false);
     const [figError, setFigError] = useState<string | null>(null);
     const [period, setPeriod] = useState<Period>({ uc_period_kind: doc.uc_period_kind, uc_period_from: doc.uc_period_from, uc_period_to: doc.uc_period_to });
-    const [editingPeriod, setEditingPeriod] = useState(editable && !template && !doc.uc_period_to);
+    const [editingPeriod, setEditingPeriod] = useState(editable && !template && !isCaLetter(initialRow) && !doc.uc_period_to);
     const [tab, setTab] = useState<'field' | 'heads'>('field');
     const [dirty, setDirty] = useState(false);
     const [busy, setBusy] = useState<'' | 'save' | 'verify' | 'layout' | 'period' | 'outputs'>('');
@@ -284,7 +288,8 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     // slow Accounts service never wipes saved values). Checked values that change lose
     // their tick and are highlighted.
     useEffect(() => {
-        if (!figures) return;
+        // The letter needs no ledger figures, so it fills even when the ledger is down
+        if (!figures && !isLetter) return;
         const prev = valuesRef.current;
         const next: FilledValues = {};
         const flipped: string[] = [];
@@ -309,7 +314,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
         const same = JSON.stringify(next) === JSON.stringify(prev);
         if (!same) setValues(next);
         if (flipped.length) setChanged((c) => new Set([...c, ...flipped]));
-    }, [results, figures, mapping.fields]);
+    }, [results, figures, mapping.fields, isLetter]);
 
     // Chips shown in the editor
     useEffect(() => {
@@ -742,7 +747,8 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             const updated = stored?.message?.row;
             if (updated) { setRow(updated); onSaved(updated); }
             // Every verified document, in the request's order (this one from the fresh bytes)
-            const sources = allRows
+            const sources = isLetter ? [] : allRows
+                .filter((r) => !isCaLetter(r))
                 .map((r) => (r.name === row.name ? out.pdf : r.fill_status === 'Verified' && r.filled_pdf ? r.filled_pdf : null))
                 .filter((x): x is Uint8Array | string => !!x);
             if (sources.length) await storeCombined({ docname: doc.name, pdf_data: bytesToBase64(await combinePdfs(sources)) });
@@ -750,7 +756,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
             setMessage({
                 tone: 'info',
                 text: `Verified — Copy ${stored?.message?.copy ?? ''} created (PDF ${out.route === 'libreoffice' ? `by LibreOffice, identical to the ${isExcel ? 'Excel' : 'Word'} file` : 'laid out in the browser'}). ` +
-                    'The combined PDF of all documents is now the "UC Prepared by R&D Office" file.',
+                    (isLetter ? 'It goes first in the packet for the CA.' : 'The combined PDF of all documents is now the "UC Prepared by R&D Office" file.'),
             });
         } catch (e) {
             setMessage({ tone: 'error', text: `The document is verified, but its files could not be created: ${parseFrappeError(e)} Use “Create files” to try again.` });
@@ -836,7 +842,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                 <FileText className="w-4 h-4 text-[#D97757]" />
                 <div className="min-w-0">
                     <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                        {isTemplate ? `Set up fields — ${template!.title}` : `${editable ? 'Prepare UC' : 'UC document'} — ${row.document_title}`}
+                        {isTemplate ? `Set up fields — ${template!.title}` : `${isLetter ? 'Letter to the CA' : editable ? 'Prepare UC' : 'UC document'} — ${row.document_title}`}
                     </p>
                     <p className="text-[11px] text-zinc-500 truncate">
                         {isTemplate
@@ -856,7 +862,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                         </button>
                     )}
                     {!isTemplate && (
-                    <button className={ghostBtn} onClick={() => setEditingPeriod((v) => !v)} disabled={!editable && !period.uc_period_to}>
+                    <button className={ghostBtn} onClick={() => setEditingPeriod((v) => !v)} disabled={isLetter || (!editable && !period.uc_period_to)}>
                         <CalendarRange className="w-4 h-4" /> {ucPeriodLabel(period) || 'Set UC period'}
                     </button>
                     )}

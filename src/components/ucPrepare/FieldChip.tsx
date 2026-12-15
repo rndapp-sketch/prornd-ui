@@ -30,7 +30,7 @@ export const FieldChip = ({ node }: NodeViewProps) => {
             )}
         >
             {chip?.checked && <span className="text-emerald-600 font-bold">✓</span>}
-            {chip?.text || <span className="italic">{state === 'error' ? 'error' : state === 'deleted' ? 'deleted' : 'value'}</span>}
+            {chip?.text ? <span className="whitespace-pre-line">{chip.text}</span> : <span className="italic">{state === 'error' ? 'error' : state === 'deleted' ? 'deleted' : 'value'}</span>}
         </NodeViewWrapper>
     );
 };

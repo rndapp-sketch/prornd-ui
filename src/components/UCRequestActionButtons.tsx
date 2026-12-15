@@ -4,14 +4,16 @@ import { withCancellationLock } from "./CancellationLock";
 import { useFrappeGetCall, useFrappePostCall } from "frappe-react-sdk";
 import { usePutBack } from "@/components/PutBack";
 import { cn } from "@/lib/utils";
-import { ucRequestAPI } from "@/services/apiService";
+import { fileToBase64, ucRequestAPI } from "@/services/apiService";
+import { DateInputDMY } from "@/components/ui/date-input-dmy";
+import { AUDITED_UC, auditedActionForm, todayIso, type ActionForm, type CaRound } from "@/utils/auditedUc";
 import { ChevronRight, ChevronDown, CheckCircle2, XCircle, Printer, Mail } from "lucide-react";
 import { ErrorModal } from "./ErrorModal";
 import { parseFrappeError } from "../utils/errorUtils";
 
 // Workflow actions that confirm and print in one step. After the action
 // succeeds the parent opens the print preview (onPrintAction).
-export const UC_PRINT_ACTIONS = ["Verify & Print", "Print & Send to Registrar", "Print & Send for CA Audit"];
+export const UC_PRINT_ACTIONS = ["Verify & Print", "Print & Send to Registrar"];
 
 const ACTION_NOTIFY_COMPLETE = "Send Notification & Complete";
 
@@ -21,35 +23,43 @@ const ACTION_NOTE: Record<string, string> = {
         "By confirming, you verify the details of this Utilization Certificate request. The print preview opens next.",
     "Print & Send to Registrar":
         "Confirm that the UC is being printed and sent to the Registrar, and then to the Dean, for signature offline. The print preview opens next.",
-    "Print & Send for CA Audit":
-        "Confirm that the Audited UC is being printed and sent for CA audit and the Registrar, HoS and Dean signatures offline. The print preview opens next.",
     [ACTION_NOTIFY_COMPLETE]:
         "The applicant is emailed that the signed UC is available, and the request is marked Completed.",
 };
 
 interface UCRequestActionButtonsProps {
     docname: string;
+    /** The request, so an Audited UC's actions can ask for their date, file or reason. */
+    doc?: { uc_type?: string; workflow_state?: string; ca_rounds?: CaRound[] };
     onActionComplete: () => void;
     onPrintAction?: (action: string) => void;
 }
 
+interface ActionInput { comment: string; date?: string; file?: File | null }
+
 const CommentModal = ({
+    form,
     isOpen,
     onClose,
     onSubmit,
     action,
     isLoading,
 }: {
+    form?: ActionForm;
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (comment: string) => void;
+    onSubmit: (input: ActionInput) => void;
     action: string;
     isLoading: boolean;
 }) => {
     const [comment, setComment] = useState("");
+    const [date, setDate] = useState(todayIso());
+    const [file, setFile] = useState<File | null>(null);
     const isPrintAction = UC_PRINT_ACTIONS.includes(action);
-    const note = ACTION_NOTE[action];
-    const commentMissing = !note && comment.trim().length === 0;
+    const note = form?.note ?? ACTION_NOTE[action];
+    const commentOptional = form ? form.reason === "optional" : !!note;
+    const commentMissing = !commentOptional && comment.trim().length === 0;
+    const incomplete = commentMissing || (!!form?.date && !date) || (!!form?.file?.required && !file);
 
     if (!isOpen) return null;
 
@@ -62,14 +72,31 @@ const CommentModal = ({
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4">
                     {note ?? "A comment is required before confirming."}
                 </p>
+                {form?.date && (
+                    <div className="mb-3">
+                        <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">{form.date}</label>
+                        <DateInputDMY value={date} onChange={setDate}
+                            className="w-full border border-zinc-300 dark:border-zinc-700 px-3 py-2 rounded-lg text-sm dark:bg-zinc-800 dark:text-zinc-100" />
+                    </div>
+                )}
+                {form?.file && (
+                    <div className="mb-3">
+                        <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                            {form.file.label}{form.file.required && <span className="text-red-500"> *</span>}
+                        </label>
+                        <input type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"
+                            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                            className="w-full text-sm border border-zinc-300 dark:border-zinc-700 rounded-lg px-2 py-1.5 dark:bg-zinc-800 dark:text-zinc-100" />
+                    </div>
+                )}
                 <textarea
                     className="w-full border border-zinc-300 dark:border-zinc-700 p-3 rounded-lg text-sm mb-1 resize-none focus:outline-none focus:ring-2 focus:ring-[rgba(217,119,87,0.25)] focus:border-[#D97757] dark:bg-zinc-800 dark:text-zinc-100"
                     rows={4}
-                    placeholder={note ? "Comment (optional)" : "Enter your comment..."}
+                    placeholder={commentOptional ? "Comment (optional)" : form ? "What needs correcting..." : "Enter your comment..."}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                 />
-                {commentMissing && <p className="text-xs text-red-500 mb-3">Comment is required.</p>}
+                {commentMissing && <p className="text-xs text-red-500 mb-3">{form ? "Say what needs correcting." : "Comment is required."}</p>}
                 <div className="flex justify-end gap-2 mt-3">
                     <button
                         onClick={onClose}
@@ -79,8 +106,8 @@ const CommentModal = ({
                         Cancel
                     </button>
                     <button
-                        onClick={() => onSubmit(comment)}
-                        disabled={isLoading || commentMissing}
+                        onClick={() => onSubmit({ comment, date: form?.date ? date : undefined, file })}
+                        disabled={isLoading || incomplete}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-[#D97757] hover:bg-[#c66a4e] text-white disabled:opacity-50"
                     >
                         {isPrintAction && <Printer className="w-4 h-4" />}
@@ -98,7 +125,9 @@ const CommentModal = ({
 const categorise = (action: string) => {
     const a = action.toLowerCase();
     if (a.includes('reject')) return 'reject';
-    if (/forward|approve|submit|verify|send|complete/.test(a)) return 'forward';
+    // Steps back (Return to CA / Staff), even though "Send" and the like move forward
+    if (a.startsWith('return')) return 'neutral';
+    if (/forward|approve|submit|verify|send|complete|received/.test(a)) return 'forward';
     return 'neutral';
 };
 
@@ -114,7 +143,8 @@ const itemStyle = (action: string) => {
     return { icon, cls: 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-700', iconCls: 'text-zinc-400 dark:text-zinc-500' };
 };
 
-const UCRequestActionButtons = ({ docname, onActionComplete, onPrintAction }: UCRequestActionButtonsProps) => {
+const UCRequestActionButtons = ({ docname, doc, onActionComplete, onPrintAction }: UCRequestActionButtonsProps) => {
+    const isAudited = doc?.uc_type === AUDITED_UC;
     const { data, isLoading: actionsLoading } = useFrappeGetCall<{ message: string[] }>(
         ucRequestAPI.getWorkflowActions,
         { docname },
@@ -155,15 +185,19 @@ const UCRequestActionButtons = ({ docname, onActionComplete, onPrintAction }: UC
         setDropdownOpen((o) => !o);
     };
 
-    const handleConfirmAction = async (comment: string) => {
+    const handleConfirmAction = async ({ comment, date, file }: ActionInput) => {
         try {
-            const res: any = await performAction({ docname, action: selectedAction });
+            // An Audited UC saves the comment with the step itself, in its CA round
+            const data = isAudited
+                ? { data: JSON.stringify({ reason: comment.trim(), date, file: file ? await fileToBase64(file) : undefined }) }
+                : {};
+            const res: any = await performAction({ docname, action: selectedAction, ...data });
             if (res?.message?.status === "error") {
                 setModalOpen(false);
                 setErrorModal({ open: true, title: "Action Failed", message: parseFrappeError(res?.message) });
                 return;
             }
-            if (comment.trim()) {
+            if (comment.trim() && !isAudited) {
                 try {
                     await addComment({ doctype: "UC Request", docname, content: `[${selectedAction}] ${comment.trim()}` });
                 } catch { /* comment is best-effort */ }
@@ -237,7 +271,8 @@ const UCRequestActionButtons = ({ docname, onActionComplete, onPrintAction }: UC
             )}
             {putBack.modal}
             <CommentModal
-                key={selectedAction}
+                key={`${doc?.workflow_state}-${doc?.ca_rounds?.length ?? 0}-${selectedAction}`}
+                form={isAudited ? auditedActionForm(selectedAction, doc?.workflow_state || '', doc?.ca_rounds?.[doc.ca_rounds.length - 1]) : undefined}
                 isOpen={modalOpen}
                 onClose={() => setModalOpen(false)}
                 onSubmit={handleConfirmAction}

@@ -19,33 +19,39 @@ import {
 import { FloatingActivityLogButton } from '@/components/FloatingActivityLogButton';
 import ViewProjectButton from '@/components/ViewProjectButton';
 import { UCLedgerCard } from '@/components/UCLedger';
+import { CaRequestCard, CaRoundsCard, FinalApprovalCard } from '@/components/UCAuditCards';
+import {
+    AUDITED_STAGES, AUDITED_UC, CA_CHECK, CA_DISPATCH, CA_ROUND_STAGES, DEAN_FINAL, HOS_FINAL, REGISTRAR_OUT,
+} from '@/utils/auditedUc';
 import { UCDocumentsCard } from '@/components/UCDocumentsCard';
 import { FileViewLink } from '@/components/FilePreviewModal';
 import { ucPeriodLabel } from '@/utils/ucPeriod';
 import { ActivityLog } from '@/components/ActivityLog';
 import { P11PrintModal } from '@/components/P11PrintModal';
 import { PrintBundleModal } from '@/components/PrintBundleModal';
-import { generateUcHtml, getUcAttachments } from '@/utils/ucPrint';
+import { generateUcHtml, getCaPacket, getUcAttachments } from '@/utils/ucPrint';
 import { ErrorModal } from '../../components/ErrorModal';
 import { parseFrappeError } from '../../utils/errorUtils';
 
 const STATE_REGISTRAR_DEAN_OFFLINE = 'Pending Registrar & Dean Signature (Offline)';
-const STATE_CA_OFFLINE = 'Pending CA Audit & Signatures (Offline)';
-const OFFLINE_STATES = [STATE_REGISTRAR_DEAN_OFFLINE, STATE_CA_OFFLINE];
 // Uploading the signed copy moves an offline request here; Staff then notifies the applicant
 const STATE_SEND_NOTIFICATION = 'Pending Send Notification';
-const UC_LEDGER_STATES = ['Pending Staff Review', 'Pending Staff Approval', 'Pending HoS Approval', 'Pending Dean Approval'];
+const UC_LEDGER_STATES = ['Pending Staff Review', 'Pending Staff Approval', 'Pending HoS Approval', 'Pending Dean Approval',
+    CA_DISPATCH, CA_CHECK, HOS_FINAL, DEAN_FINAL];
 const UC_LEDGER_ROLES = ['staff, RnD', 'Hos, RnD (Head of Section, RnD)', 'Dean, RnD', 'Ado_RnD'];
 
-const stagesFor = (ucType: string) => [
+// Audited UCs that were already on the old route when the flow changed finish these first
+const OLD_AUDITED_STAGES = ['Pending PI Verification', 'Pending Staff Approval'];
+
+const stagesFor = (ucType: string, current: string) => ucType === AUDITED_UC
+    ? AUDITED_STAGES.flatMap((s) => (s === 'Pending Staff Review' && OLD_AUDITED_STAGES.includes(current) ? [s, ...OLD_AUDITED_STAGES] : [s]))
+    : [
     'Draft',
     'Pending Staff Review',
     'Pending PI Verification',
     'Pending Staff Approval',
     'Pending HoS Approval',
-    ...(ucType === 'Audited UC'
-        ? ['Pending Dean Approval', 'Pending CA Audit Dispatch', STATE_CA_OFFLINE]
-        : [STATE_REGISTRAR_DEAN_OFFLINE]),
+    STATE_REGISTRAR_DEAN_OFFLINE,
     STATE_SEND_NOTIFICATION,
     'Completed',
 ];
@@ -53,9 +59,16 @@ const stagesFor = (ucType: string) => [
 type StageStatus = 'completed' | 'in-progress' | 'pending' | 'rejected';
 
 // --- WORKFLOW TIMELINE ---
-const WorkflowTimeline: React.FC<{ currentState: string; ucType: string }> = ({ currentState, ucType }) => {
-    const mainStages = stagesFor(ucType);
+const WorkflowTimeline: React.FC<{ currentState: string; ucType: string; round?: number }> = ({ currentState, ucType, round }) => {
+    const mainStages = stagesFor(ucType, currentState);
     const currentIdx = mainStages.indexOf(currentState);
+    // An Audited UC has more stages than fit: bring the current one into view
+    const barRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const bar = barRef.current;
+        const here = bar?.querySelector<HTMLElement>('[data-current]');
+        if (bar && here) bar.scrollLeft += here.getBoundingClientRect().left - bar.getBoundingClientRect().left - bar.clientWidth / 2 + here.clientWidth / 2;
+    }, [currentState]);
     const stages: { label: string; status: StageStatus }[] =
         currentState === 'Rejected'
             ? [...mainStages.slice(0, -1).map((label) => ({ label, status: 'completed' as StageStatus })), { label: 'Rejected', status: 'rejected' }]
@@ -81,10 +94,10 @@ const WorkflowTimeline: React.FC<{ currentState: string; ucType: string }> = ({ 
             <h3 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
                 Workflow Progress
             </h3>
-            <div className="flex items-start overflow-x-auto pb-1">
+            <div ref={barRef} className="flex items-start overflow-x-auto pb-1">
                 {stages.map((stage, idx) => (
                     <React.Fragment key={stage.label}>
-                        <div className="flex flex-col items-center min-w-[90px] max-w-[110px]">
+                        <div data-current={idx === currentIdx || undefined} className="flex flex-col items-center min-w-[90px] max-w-[110px]">
                             <div className={cn('w-8 h-8 rounded-full flex items-center justify-center shadow-sm flex-shrink-0', bgForStatus(stage.status))}>
                                 {iconForStatus(stage.status)}
                             </div>
@@ -101,6 +114,9 @@ const WorkflowTimeline: React.FC<{ currentState: string; ucType: string }> = ({ 
                                 <span className="mt-1 text-[10px] font-bold text-white bg-[#D97757] px-2 py-0.5 rounded-full">
                                     Pending Here
                                 </span>
+                            )}
+                            {!!round && round > 1 && CA_ROUND_STAGES.includes(stage.label) && (
+                                <span className="mt-1 text-[10px] font-semibold text-zinc-500">Round {round}</span>
                             )}
                         </div>
                         {idx < stages.length - 1 && (
@@ -175,6 +191,7 @@ const UCRequestDetails: React.FC = () => {
     const [printHtml, setPrintHtml] = useState('');
     const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
     const [isBundleOpen, setIsBundleOpen] = useState(false);
+    const [isPacketOpen, setIsPacketOpen] = useState(false);
     // Set by Verify & Print / Print & Send to Registrar: open the print once the
     // refreshed document (with its verification stamp) has loaded.
     const [printAfterLoad, setPrintAfterLoad] = useState(false);
@@ -236,6 +253,13 @@ const UCRequestDetails: React.FC = () => {
         setIsBundleOpen(true);
     }, [formData, deptDoc]);
 
+    /** The papers for the CA: the letter, the approved form, then the documents. */
+    const openPacket = useCallback(() => {
+        const activityEl = document.getElementById('floating-activity-log-container');
+        setPrintHtml(generateUcHtml(formData, deptDoc?.dept_name || '', activityEl));
+        setIsPacketOpen(true);
+    }, [formData, deptDoc]);
+
     useEffect(() => {
         if (printAfterLoad && !loading) {
             setPrintAfterLoad(false);
@@ -244,11 +268,12 @@ const UCRequestDetails: React.FC = () => {
     }, [printAfterLoad, loading, openPrint]);
 
     const attachments = useMemo(() => getUcAttachments(formData), [formData]);
+    const caPacket = useMemo(() => getCaPacket(formData), [formData]);
 
     const workflowState = formData.workflow_state || 'Draft';
     const isDraft = workflowState === 'Draft';
-    const isAudited = formData.uc_type === 'Audited UC';
-    const isOffline = OFFLINE_STATES.includes(workflowState);
+    const isAudited = formData.uc_type === AUDITED_UC;
+    const isOffline = workflowState === STATE_REGISTRAR_DEAN_OFFLINE;
     const isAwaitingNotification = workflowState === STATE_SEND_NOTIFICATION;
     const canUploadSigned = isRndStaff && (isOffline || isAwaitingNotification);
     // UC Ledger: for the approvers, while the request is pending with Staff, HoS or the Dean
@@ -309,6 +334,29 @@ const UCRequestDetails: React.FC = () => {
 
     if (loading) return <GlobalLoader isLoading={true} />;
 
+    const showCaRequest = isAudited && (workflowState === CA_DISPATCH || !!formData.ca_address);
+    const showFinal = isAudited && (
+        [HOS_FINAL, REGISTRAR_OUT, DEAN_FINAL, STATE_SEND_NOTIFICATION, 'Completed'].includes(workflowState) || !!formData.hos_final_on
+    );
+    const signedUpload = (label: string) => (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <FileLink label={label} url={formData.registrar_signed_uc} />
+            {canUploadSigned && (
+                <div>
+                    <input ref={registrarInputRef} type="file" accept="application/pdf,image/png,image/jpeg" className="hidden" onChange={handleRegistrarFile} />
+                    <button
+                        onClick={() => registrarInputRef.current?.click()}
+                        disabled={isUploadingRegistrar}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-[#D97757] text-white hover:bg-[#c66a4e] disabled:opacity-50"
+                    >
+                        <UploadIcon className="w-4 h-4" />
+                        {isUploadingRegistrar ? 'Uploading…' : formData.registrar_signed_uc ? 'Replace Signed Copy' : 'Upload Signed Copy'}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+
     const headerBtn = "inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 shadow-sm transition-all";
 
     return (
@@ -334,6 +382,7 @@ const UCRequestDetails: React.FC = () => {
                     {id && !isDraft && (
                         <UCRequestActionButtons
                             docname={id}
+                            doc={formData}
                             onActionComplete={handleRefresh}
                             onPrintAction={() => setPrintAfterLoad(true)}
                         />
@@ -357,7 +406,7 @@ const UCRequestDetails: React.FC = () => {
                 <CancellationLockBanner doctype="UC Request" name={id} />
 
                 <div className="mt-6">
-                    <WorkflowTimeline currentState={workflowState} ucType={formData.uc_type} />
+                    <WorkflowTimeline currentState={workflowState} ucType={formData.uc_type} round={formData.ca_rounds?.length} />
                 </div>
 
                 <div className="mt-5 grid grid-cols-1 lg:grid-cols-4 gap-5">
@@ -459,37 +508,64 @@ const UCRequestDetails: React.FC = () => {
                             </GroupCard>
                         )}
 
-                        {(isOffline || isAwaitingNotification || formData.hos_printed_on || workflowState === 'Completed') && (
+                        {showCaRequest && (
+                            <CaRequestCard
+                                key={formData.modified}
+                                doc={{ ...formData, name: formData.name || id || '' }}
+                                deptName={deptDoc?.dept_name}
+                                badge="F"
+                                editable={isRndStaff && workflowState === CA_DISPATCH}
+                                onChanged={handleRefresh}
+                                onPrintPacket={openPacket}
+                            />
+                        )}
+
+                        {isAudited && (
+                            <CaRoundsCard
+                                doc={{ ...formData, name: formData.name || id || '' }}
+                                badge="G"
+                                isStaff={isRndStaff}
+                                isPi={isPi}
+                                onChanged={handleRefresh}
+                            />
+                        )}
+
+                        {showFinal && (
+                            <FinalApprovalCard doc={{ ...formData, name: formData.name || id || '' }} badge="H">
+                                {(isAwaitingNotification || formData.registrar_signed_uc) && (
+                                    <>
+                                        {isAwaitingNotification && (
+                                            <p className="mb-3 text-xs text-amber-800 dark:text-amber-300">
+                                                {formData.registrar_signed_uc
+                                                    ? 'R&D Staff now tells the PI to collect the original (Actions → Send Notification & Complete).'
+                                                    : 'Approved by the Dean. R&D Staff uploads a scan of the fully signed UC, then tells the PI to collect the original.'}
+                                            </p>
+                                        )}
+                                        {signedUpload('Fully signed UC')}
+                                        {formData.notification_sent_on && (
+                                            <p className="mt-3 text-xs text-zinc-500">
+                                                Applicant ({formData.notification_sent_to}) notified on {new Date(formData.notification_sent_on).toLocaleString('en-IN')}
+                                            </p>
+                                        )}
+                                    </>
+                                )}
+                            </FinalApprovalCard>
+                        )}
+
+                        {!isAudited && (isOffline || isAwaitingNotification || formData.hos_printed_on || workflowState === 'Completed') && (
                             <GroupCard icon={Stamp} label="Offline Signatures" badge="F">
                                 {(isOffline || isAwaitingNotification) && (
                                     <div className="mb-4 p-3 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
                                         {isAwaitingNotification
                                             ? 'The signed copy has been uploaded. R&D Staff now sends the notification to the applicant (Actions → Send Notification & Complete) to complete the request.'
-                                            : isAudited
-                                                ? 'Out for CA audit and the Registrar, HoS and Dean signatures (offline). R&D Staff uploads the signed copy when it comes back, then notifies the applicant.'
-                                                : 'With the Registrar and then the Dean for signature (offline). R&D Staff uploads the signed copy when it comes back, then notifies the applicant.'}
+                                            : 'With the Registrar and then the Dean for signature (offline). R&D Staff uploads the signed copy when it comes back, then notifies the applicant.'}
                                     </div>
                                 )}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
-                                    <FileLink label="Signed UC (Returned Offline)" url={formData.registrar_signed_uc} />
-                                    {canUploadSigned && (
-                                        <div>
-                                            <input ref={registrarInputRef} type="file" accept="application/pdf,image/png,image/jpeg" className="hidden" onChange={handleRegistrarFile} />
-                                            <button
-                                                onClick={() => registrarInputRef.current?.click()}
-                                                disabled={isUploadingRegistrar}
-                                                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-[#D97757] text-white hover:bg-[#c66a4e] disabled:opacity-50"
-                                            >
-                                                <UploadIcon className="w-4 h-4" />
-                                                {isUploadingRegistrar ? 'Uploading…' : formData.registrar_signed_uc ? 'Replace Signed Copy' : 'Upload Signed Copy'}
-                                            </button>
-                                        </div>
-                                    )}
-                                </div>
+                                {signedUpload('Signed UC (Returned Offline)')}
                                 <div className="mt-3 space-y-1 text-xs text-zinc-500">
                                     {formData.hos_printed_on && (
                                         <p>
-                                            {isAudited ? 'Sent for CA audit and to the Registrar' : 'Sent to the Registrar'} on{' '}
+                                            Sent to the Registrar on{' '}
                                             {new Date(formData.hos_printed_on).toLocaleString('en-IN')}
                                         </p>
                                     )}
@@ -559,6 +635,14 @@ const UCRequestDetails: React.FC = () => {
                 attachments={attachments}
                 docName={id || ''}
                 title="UC Request — Form + Documents"
+            />
+            <PrintBundleModal
+                isOpen={isPacketOpen}
+                onClose={() => setIsPacketOpen(false)}
+                htmlContent={printHtml}
+                attachments={caPacket}
+                docName={id || ''}
+                title="Packet for the CA"
             />
             <ErrorModal
                 open={errorModal.open}

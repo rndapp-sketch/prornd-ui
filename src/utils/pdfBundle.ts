@@ -6,6 +6,8 @@ import { getFileUrl } from "@/utils/fileUtils";
 export interface BundleAttachment {
     label: string;
     url: string;
+    /** Goes before the form, e.g. a covering letter. */
+    first?: boolean;
 }
 
 export interface BundleResult {
@@ -65,16 +67,21 @@ const sniff = (bytes: Uint8Array): "pdf" | "png" | "jpg" | null => {
 };
 
 /**
- * One printable PDF: the form page(s) followed by every attachment. PDFs are
+ * One printable PDF: any `first` attachments, the form page(s), then every other attachment. PDFs are
  * appended page by page, images get an A4 page each; anything that cannot be
  * fetched or isn't a PDF/PNG/JPEG is listed on a closing page instead.
  */
 export async function buildPrintBundle(formHtml: string, attachments: BundleAttachment[]): Promise<BundleResult> {
-    const out = await PDFDocument.load(await htmlToPdfBytes(formHtml));
+    const form = await PDFDocument.load(await htmlToPdfBytes(formHtml));
+    const out = await PDFDocument.create();
+    const addForm = async () => (await out.copyPages(form, form.getPageIndices())).forEach((p) => out.addPage(p));
     const included: BundleAttachment[] = [];
     const skipped: BundleResult["skipped"] = [];
 
-    for (const att of attachments) {
+    const leading = attachments.filter((a) => a.first);
+    let formAdded = false;
+    for (const att of [...leading, ...attachments.filter((a) => !a.first)]) {
+        if (!formAdded && !att.first) { await addForm(); formAdded = true; }
         try {
             const res = await fetch(getFileUrl(att.url), { credentials: "include" });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -100,6 +107,8 @@ export async function buildPrintBundle(formHtml: string, attachments: BundleAtta
             skipped.push({ attachment: att, reason: err?.message || String(err) });
         }
     }
+
+    if (!formAdded) await addForm();
 
     if (skipped.length) {
         const font = await out.embedFont(StandardFonts.Helvetica);

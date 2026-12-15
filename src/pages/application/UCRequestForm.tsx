@@ -233,7 +233,7 @@ const UCRequestForm: React.FC = () => {
                                 {formData.uc_type && (
                                     <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
                                         {formData.uc_type === 'Audited UC'
-                                            ? 'After Dean approval, Audited UCs go offline for CA audit and to the Registrar for signature.'
+                                            ? 'After Staff, HoS and Dean approval, the CA audits the UC. You then check the CA’s copy before the final HoS, Registrar and Dean approvals.'
                                             : 'After HoS approval, the UC goes offline to the Registrar and then the Dean for signature.'}
                                     </p>
                                 )}

@@ -34,13 +34,23 @@ export const getUcAttachments = (data: Record<string, any>) => [
     ...(hasFile(data.staff_prepared_uc) && /\/combined\//.test(data.staff_prepared_uc)
         ? []
         : ((data.uc_documents || []) as any[])
-            .filter((row) => hasFile(row.filled_pdf))
+            .filter((row) => hasFile(row.filled_pdf) && row.purpose !== "CA Request")
             .map((row) => ({ label: `Filled: ${row.document_title}`, url: row.filled_pdf as string }))),
     ...OFFICE_ATTACH_FIELDS.filter(({ field }) => hasFile(data[field])).map(({ field, label }) => ({
         label: field === "staff_prepared_uc" && /\/combined\//.test(data[field]) ? "UC Documents (filled, all)" : label,
         url: data[field] as string,
     })),
 ];
+
+/** The papers for the CA (Audited UC): the letter first, then the form and the documents. */
+export const getCaPacket = (data: Record<string, any>) => {
+    const row = ((data.uc_documents || []) as any[]).find((r) => r.purpose === "CA Request");
+    const letter = row ? (row.fill_status === "Verified" ? row.filled_pdf : null) : data.ca_request_letter;
+    return [
+        ...(hasFile(letter) ? [{ label: "Letter to the CA", url: letter, first: true }] : []),
+        ...getUcAttachments(data),
+    ];
+};
 
 const esc = (v: any) =>
     String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -90,6 +100,21 @@ function buildDocumentsTable(data: Record<string, any>): string {
     </table>`;
 }
 
+/** Audited UC: each approval and offline step that has happened, one row each. */
+function auditedRows(data: Record<string, any>): string {
+    const rounds = (data.ca_rounds || []) as any[];
+    const last = rounds[rounds.length - 1];
+    const rows: [string, string, string, string][] = [];
+    if (data.hos_approved_on) rows.push(["Audit approved by HoS", orDash(data.hos_approved_by), "On", fmtDateTime(data.hos_approved_on)]);
+    if (data.dean_approved_on) rows.push(["Audit approved by Dean", orDash(data.dean_approved_by), "On", fmtDateTime(data.dean_approved_on)]);
+    if (last) rows.push(["First sent to CA", fmtDate(rounds[0].sent_on), "CA rounds", String(rounds.length)]);
+    if (last?.signed_on) rows.push(["Signed copy from CA", fmtDate(last.signed_on), "", ""]);
+    if (data.hos_final_on) rows.push(["Final approval by HoS", orDash(data.hos_final_by), "On", fmtDateTime(data.hos_final_on)]);
+    if (data.hos_printed_on) rows.push(["Sent to Registrar", fmtDate(data.hos_printed_on), "Received back", data.registrar_received_on ? fmtDate(data.registrar_received_on) : "Awaited"]);
+    if (data.dean_final_on) rows.push(["Final approval by Dean", orDash(data.dean_final_by), "On", fmtDateTime(data.dean_final_on)]);
+    return rows.map(([a, b, c, d]) => `<tr><td class="label">${a}</td><td>${b}</td><td class="label">${c}</td><td>${d}</td></tr>`).join("");
+}
+
 /** Print HTML for a UC Request. `activityEl` is the hidden ActivityLog container. */
 export function generateUcHtml(
     data: Record<string, any>,
@@ -103,9 +128,9 @@ export function generateUcHtml(
         : "";
 
     // Offline signatures: shown once the UC has been sent out for them
-    const registrarRow = data.hos_printed_on
+    const registrarRow = data.uc_type === "Audited UC" ? auditedRows(data) : data.hos_printed_on
         ? `<tr>
-                <td class="label">${data.uc_type === "Audited UC" ? "Sent for CA Audit & Registrar On" : "Sent to Registrar On"}</td>
+                <td class="label">Sent to Registrar On</td>
                 <td>${fmtDateTime(data.hos_printed_on)}</td>
                 <td class="label">Signed Copy</td>
                 <td>${data.registrar_signed_uc ? "Received" : "Awaited"}</td>
