@@ -156,6 +156,16 @@ export const buildQuickFundPayload = async (state: QuickFundState) => {
     };
 };
 
+/** Live check: transaction amounts must add up to the Fund Received Amount. Null when they do. */
+export const transactionTotalError = (state: QuickFundState): string | null => {
+    const received = num(state.received.fund_received_amt);
+    if (received <= 0) return null;
+    const trxTotal = state.received.fund_transactions.reduce((sum, t) => sum + num(t.amount), 0);
+    const diff = received - trxTotal;
+    if (Math.abs(diff) < 0.01) return null;
+    return `Transaction total (${fmt(trxTotal)}) must equal the Fund Received Amount (${fmt(received)}) — ${fmt(Math.abs(diff))} ${diff > 0 ? "still to be added" : "too much"}.`;
+};
+
 /** Problems that block Submit (draft saves are allowed while incomplete). */
 export const validateQuickFund = (state: QuickFundState): string[] => {
     const errors: string[] = [];

@@ -594,7 +594,7 @@ const TableDisplay = ({
     data: any[] | undefined;
     columns: { fieldname: string; label: string; render?: (value: any) => React.ReactNode }[];
     icon?: any;
-    budgetHeadList?: { name: string; id: number }[];
+    budgetHeadList?: { name: string; id: number; docname?: string }[];
     action?: React.ReactNode;
 }) => {
     if (!data || data.length === 0) return null;
@@ -608,6 +608,9 @@ const TableDisplay = ({
 
     // Helper function to get budget head name from ID or name
     const getBudgetHeadName = (accountHeadValue: string | number): string => {
+        // Link fields to Budget Head (e.g. Fund Received breakup) store the record name, like "h1lhg99vfq".
+        const byDocname = budgetHeadList.find((bh) => bh.docname && bh.docname === accountHeadValue);
+        if (byDocname) return byDocname.name;
         // If it's already a string name (not a number), return it
         if (
             typeof accountHeadValue === "string" &&
@@ -1626,13 +1629,13 @@ const ProjectDetailsView: React.FC<ProjectDetailsProps> = ({
 
     // Fetch Budget Heads for mapping
     const [budgetHeadList, setBudgetHeadList] = React.useState<
-        { name: string; id: number }[]
+        { name: string; id: number; docname?: string }[]
     >([]);
     React.useEffect(() => {
         const fetchBudgetHeads = async () => {
             try {
                 const response = await fetch(
-                    `${FRAPPE_BASE_URL}/api/resource/Budget%20Head?fields=["budget_head","id"]&order_by=id%20asc&limit_page_length=0`,
+                    `${FRAPPE_BASE_URL}/api/resource/Budget%20Head?fields=["name","budget_head","id"]&order_by=id%20asc&limit_page_length=0`,
                 );
                 const result = await response.json();
                 if (result?.data) {
@@ -1640,6 +1643,7 @@ const ProjectDetailsView: React.FC<ProjectDetailsProps> = ({
                         result.data.map((item: any) => ({
                             name: item.budget_head,
                             id: item.id,
+                            docname: item.name,
                         })),
                     );
                 }

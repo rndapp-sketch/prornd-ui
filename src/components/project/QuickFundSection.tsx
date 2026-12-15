@@ -9,6 +9,7 @@ import {
     rowTotal,
     receivedBreakupFromSanction,
     sanctionRowsFromBudget,
+    transactionTotalError,
 } from "./quickFund";
 
 /**
@@ -106,6 +107,7 @@ const QuickFundSection: React.FC<Props> = ({ value, onChange, budgetRows, yearCo
         setReceived({ fund_transactions: received.fund_transactions.map((t, idx) => (idx === i ? { ...t, ...patch } : t)) });
 
     const mismatch = (a: number, b: number) => Math.abs(a - b) >= 0.01;
+    const trxError = transactionTotalError(value);
 
     return (
         <div className="space-y-5">
@@ -359,8 +361,10 @@ const QuickFundSection: React.FC<Props> = ({ value, onChange, budgetRows, yearCo
                                 </tfoot>
                             </table>
                         </div>
-                        {mismatch(trxTotal, receivedAmt) && received.fund_transactions.length > 0 && (
-                            <p className="text-xs text-red-600">Transactions must add up to the Fund Received Amount ({fmt(receivedAmt)}).</p>
+                        {trxError && (
+                            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+                                {trxError}
+                            </p>
                         )}
                     </div>
 

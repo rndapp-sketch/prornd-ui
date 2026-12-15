@@ -60,6 +60,7 @@ import {
     buildQuickFundPayload,
     emptyQuickFund,
     quickFundFromDocs,
+    transactionTotalError,
     validateQuickFund,
 } from "@/components/project/quickFund";
 import QuickFundSection from "@/components/project/QuickFundSection";
@@ -3707,6 +3708,19 @@ Endorsement is optional. You may continue completing Project Registration while 
             0,
         );
 
+    // Leaving the Budget tab forwards is blocked while the Fund Received transactions don't add up.
+    const BUDGET_TAB = 2;
+    const goToTab = (index: number) => {
+        if (activeTab === BUDGET_TAB && index > BUDGET_TAB && quickFundActive) {
+            const err = transactionTotalError(quickFund);
+            if (err) {
+                setValidationErrors([err]);
+                return;
+            }
+        }
+        setActiveTab(index);
+    };
+
     const TAB_ACTIVE = "bg-[var(--psd-primary)] border-[var(--psd-primary)] text-white shadow-md shadow-[var(--psd-primary)]/30";
     const TAB_IDLE = "border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-body)] hover:border-[var(--psd-primary)]/50 hover:text-[var(--psd-primary)]";
     const tabs = [
@@ -3747,7 +3761,7 @@ Endorsement is optional. You may continue completing Project Registration while 
                 /* Otherwise Show "Next Section" */
                 <FrappeButton
                     variant="primary"
-                    onClick={() => setActiveTab(activeTab + 1)}
+                    onClick={() => goToTab(activeTab + 1)}
                     className={cn("", !showNext && "invisible")}
                 >
                     Next Section
@@ -3908,7 +3922,7 @@ Endorsement is optional. You may continue completing Project Registration while 
                                 <button
                                     key={index}
                                     type="button"
-                                    onClick={() => setActiveTab(index)}
+                                    onClick={() => goToTab(index)}
                                     className={cn(
                                         "flex-shrink-0 flex h-9 items-center gap-2 px-3.5 font-bold text-[12.5px] tracking-normal rounded-full border transition-all duration-200",
                                         activeTab === index ? tab.activeClass : tab.inactiveClass,
