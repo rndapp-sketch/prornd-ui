@@ -13,6 +13,8 @@ interface PageHeaderProps {
     backFallback?: string;
     children?: React.ReactNode;
     className?: string;
+    /** "psd" = the compact dashboard-style hero (needs a .psd-root ancestor). */
+    variant?: 'default' | 'psd';
 }
 
 export const PageHeader: React.FC<PageHeaderProps> = ({
@@ -23,7 +25,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
     showBack = true,
     backFallback = '/',
     children,
-    className
+    className,
+    variant = 'default',
 }) => {
     const navigate = useNavigate();
     const handleBack = () => {
@@ -56,6 +59,50 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         if (lower.includes('forward') || lower.includes('endorse')) return 'bg-violet-500';
         return 'bg-blue-500';
     };
+
+    if (variant === 'psd') {
+        const lower = (status || '').toLowerCase();
+        const tone = lower.includes('reject') || lower.includes('cancel') || lower.includes('return')
+            ? 'bg-[var(--psd-returned-bg)] text-[var(--psd-returned)] border-[var(--psd-returned)]/35'
+            : lower.includes('approved') || lower.includes('complete') || lower.includes('submitted')
+                ? 'bg-[var(--psd-approved-bg)] text-[var(--psd-approved)] border-[var(--psd-approved)]/35'
+                : lower === 'draft'
+                    ? 'bg-[var(--psd-info-bg)] text-[var(--psd-info)] border-[var(--psd-info)]/35'
+                    : 'bg-[var(--psd-review-bg)] text-[var(--psd-review)] border-[var(--psd-review)]/35';
+        return (
+            <header className={cn(
+                "psd-hero relative mb-2.5 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] px-3 py-2",
+                className,
+            )}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                    {showBack && (
+                        <button
+                            onClick={handleBack}
+                            title="Go Back"
+                            aria-label="Back"
+                            className="psd-focus grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-body)] transition-colors hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)]"
+                        >
+                            <ArrowLeftIcon className="h-3.5 w-3.5" />
+                        </button>
+                    )}
+                    <div className="min-w-0">
+                        <div className="truncate text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-[var(--psd-body)]">
+                            {projectName || 'Pending task'}{projectNumber ? ` · ${projectNumber}` : ''}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                            <h1 className="truncate font-sans text-[16px] font-bold leading-tight tracking-[-0.01em] text-[var(--psd-heading)]">{title}</h1>
+                            {status && (
+                                <span className={cn('inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide', tone)}>
+                                    {status}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </div>
+                {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+            </header>
+        );
+    }
 
     return (
         <header className={cn(

@@ -261,33 +261,60 @@
             font-size: 11px;
         }
 
+        .screen-toolbar {
+            position: fixed;
+            top: 12px;
+            right: 16px;
+            z-index: 1000;
+            display: flex;
+            gap: 8px;
+        }
+
+        .screen-toolbar button {
+            font: 600 13px Arial, sans-serif;
+            padding: 8px 16px;
+            border-radius: 6px;
+            border: 1px solid #d4d4d8;
+            background: #fff;
+            color: #3f3f46;
+            cursor: pointer;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+        }
+
+        .screen-toolbar button.primary {
+            background: #D97757;
+            border-color: #D97757;
+            color: #fff;
+        }
+
         @page {
             size: A4;
             margin: 0;
         }
 
         @media print {
+            .screen-toolbar {
+                display: none !important;
+            }
+
             .watermark {
                 position: fixed !important;
                 top: 50% !important;
                 left: 50% !important;
                 transform: translate(-50%, -50%) !important;
                 z-index: 0 !important;
+            }
 
-                .print-footer {
-                    display: flex !important;
-                    justify-content: space-between;
-                    align-items: center;
-                    position: fixed;
-                    bottom: 8mm;
-                    right: 14mm;
-                    left: 14mm;
-                    font-size: 8pt;
-                    color: #888;
-                    border-top: 1px solid #ddd;
-                    padding-top: 4px;
-                    z-index: 100;
-                }
+            /* In normal flow (end of the document) so it can never overlap body text at a page break */
+            .print-footer {
+                display: flex !important;
+                justify-content: space-between;
+                align-items: center;
+                margin: 8mm 14mm 0;
+                font-size: 8pt;
+                color: #888;
+                border-top: 1px solid #ddd;
+                padding-top: 4px;
             }
 
             table.layout-table>tbody>tr,
@@ -322,10 +349,84 @@
         .print-footer {
             display: none;
         }
+
+        /* ---- Paginated A4 sheets (built by the script below; same layout on screen and on paper) ---- */
+        .sheet {
+            position: relative;
+            width: 210mm;
+            height: 296mm;
+            margin: 20px auto;
+            padding: 14mm 14mm 0;
+            background: #fff;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+            overflow: hidden;
+        }
+
+        .sheet-body {
+            position: relative;
+            z-index: 1;
+            display: flow-root;
+            height: 264mm;
+            overflow: hidden;
+        }
+
+        .sheet .sheet-watermark {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            opacity: 0.06;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .sheet .sheet-watermark img {
+            width: 350px;
+        }
+
+        .sheet .sheet-footer {
+            position: absolute;
+            left: 14mm;
+            right: 14mm;
+            bottom: 8mm;
+            z-index: 1;
+            display: flex;
+            justify-content: space-between;
+            font-size: 8pt;
+            color: #888;
+            border-top: 1px solid #ddd;
+            padding-top: 4px;
+        }
+
+        .sheet .sheet-number {
+            text-align: center;
+        }
+
+        @media print {
+            body {
+                background: none !important;
+            }
+
+            .sheet {
+                margin: 0 !important;
+                box-shadow: none !important;
+                page-break-after: always;
+                break-after: page;
+            }
+
+            .sheet:last-child {
+                page-break-after: auto;
+                break-after: auto;
+            }
+        }
     </style>
 </head>
 
 <body>
+    <div class="screen-toolbar">
+        <button type="button" class="primary" onclick="window.print()">Print</button>
+        <button type="button" onclick="window.close()">Close</button>
+    </div>
     <div class="page">
 
 
@@ -353,9 +454,6 @@
                 </div>
                 <div>
                     <strong>Date:</strong> {{DATE}}
-                </div>
-                <div style="text-align: right">
-                    <span class="status-badge">{{WORKFLOW_STATE}}</span>
                 </div>
             </div>
 
@@ -498,34 +596,126 @@
             {{OFFICE_USE_SECTION}}
 
             {{ACTIVITY_LOG_SECTION}}
-
-            <!-- SIGNATURES -->
-            <div class="signature-section">
-                <div class="sign-row">
-                    <div class="sign-box">
-                        <div class="sign-label">Applicant's Signature</div>
-                    </div>
-                </div>
-                <div class="sign-row">
-                    <div class="sign-box tall">
-                        <div class="sign-label">Scrutinized by</div>
-                    </div>
-                </div>
-                <div class="sign-row two-col">
-                    <div class="sign-box">
-                        <div class="sign-label">HoS, R&amp;D</div>
-                    </div>
-                    <div class="sign-box">
-                        <div class="sign-label">Dean, R&amp;D</div>
-                    </div>
-                </div>
-            </div>
         </div>
+    </div>
+    <div class="print-footer">
+        <span>Printed by: {{PRINTED_BY}}</span>
+        <span>Printed on: {{PRINTED_ON}}</span>
     </div>
     <div class="watermark">
         <img src="__FRAPPE_BASE_URL__/files/IITG_logo.png" alt="IITG Logo"
             onerror="this.style.display = 'none'" />
     </div>
+
+    <script>
+        (function () {
+            function paginate() {
+                var page = document.querySelector(".page");
+                var content = page && page.querySelector(".content");
+                if (!content) return;
+                var footerEl = document.querySelector(".print-footer");
+                var wmEl = document.querySelector(".watermark");
+                var footerHtml = footerEl ? footerEl.innerHTML : "";
+                var wmHtml = wmEl ? wmEl.innerHTML : "";
+                var blocks = Array.prototype.slice.call(content.children);
+
+                var holder = document.createElement("div");
+                holder.id = "sheets";
+                var sheets = [];
+
+                function newSheet() {
+                    var sheet = document.createElement("div");
+                    sheet.className = "sheet";
+                    if (wmHtml) {
+                        var wm = document.createElement("div");
+                        wm.className = "sheet-watermark";
+                        wm.innerHTML = wmHtml;
+                        sheet.appendChild(wm);
+                    }
+                    var body = document.createElement("div");
+                    body.className = "sheet-body";
+                    sheet.appendChild(body);
+                    var foot = document.createElement("div");
+                    foot.className = "sheet-footer";
+                    foot.innerHTML = footerHtml + '<span class="sheet-number"></span>';
+                    sheet.appendChild(foot);
+                    holder.appendChild(sheet);
+                    sheets.push({ sheet: sheet, body: body });
+                    return body;
+                }
+                function overflows(body) {
+                    return body.scrollHeight > body.clientHeight + 1;
+                }
+
+                // Hide the original flow; the paginated sheets replace it.
+                [page, footerEl, wmEl].forEach(function (el) {
+                    if (el) el.style.setProperty("display", "none", "important");
+                });
+                document.body.appendChild(holder);
+
+                var body = newSheet();
+
+                function place(el) {
+                    body.appendChild(el);
+                    if (!overflows(body)) return;
+
+                    // A table taller than the room left: split its rows across sheets.
+                    if (el.tagName === "TABLE" && el.tBodies.length) {
+                        body.removeChild(el);
+                        splitTable(el);
+                        return;
+                    }
+                    body.removeChild(el);
+                    if (body.children.length) {
+                        // Do not leave a heading stranded at the bottom of a sheet.
+                        var last = body.lastElementChild;
+                        var carry = last && last.classList.contains("section-title") ? body.removeChild(last) : null;
+                        body = newSheet();
+                        if (carry) body.appendChild(carry);
+                        body.appendChild(el);
+                        if (overflows(body) && el.tagName === "TABLE" && el.tBodies.length) {
+                            body.removeChild(el);
+                            splitTable(el);
+                        }
+                    } else {
+                        body.appendChild(el); // larger than a whole sheet: keep it rather than lose it
+                    }
+                }
+
+                function splitTable(table) {
+                    var rows = Array.prototype.slice.call(table.tBodies[0].rows);
+                    var head = table.tHead;
+                    var current = null;
+                    function fresh() {
+                        var t = table.cloneNode(false);
+                        if (head) t.appendChild(head.cloneNode(true));
+                        var tb = document.createElement("tbody");
+                        t.appendChild(tb);
+                        body.appendChild(t);
+                        current = { t: t, tb: tb };
+                    }
+                    fresh();
+                    rows.forEach(function (row) {
+                        current.tb.appendChild(row);
+                        if (overflows(body) && current.tb.rows.length > 1) {
+                            current.tb.removeChild(row);
+                            body = newSheet();
+                            fresh();
+                            current.tb.appendChild(row);
+                        }
+                    });
+                }
+
+                blocks.forEach(place);
+
+                sheets.forEach(function (s, i) {
+                    var n = s.sheet.querySelector(".sheet-number");
+                    if (n) n.textContent = "Page " + (i + 1) + " of " + sheets.length;
+                });
+            }
+            window.addEventListener("load", paginate);
+        })();
+    </script>
 </body>
 
 </html>

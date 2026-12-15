@@ -1287,6 +1287,7 @@ const ProjectStaffResignationForm: React.FC = () => {
                             : ""
                         }
                         suggestedAmount={staffCommitAmount > 0 ? staffCommitAmount : undefined}
+                        suggestedEmployeeCode={applicantEmpId}
                         isSubmitting={isSubmitting}
                         submit={submit}
                       />

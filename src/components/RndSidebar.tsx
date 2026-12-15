@@ -39,6 +39,7 @@ import {
     Receipt,
     Activity,
     FilePlus2,
+    Wrench,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -72,6 +73,7 @@ interface SubMenuItem {
 
 const TASK_GROUP_LABEL = "Task Management";
 const FINANCE_GROUP_LABEL = "Finance & Ledger";
+const TOOLS_GROUP_LABEL = "Tools";
 
 interface MenuItem {
     label: string;
@@ -313,6 +315,11 @@ export function AppSidebar() {
         { label: "Ledger Export", path: "/project-ledger-export", visible: isRndStaffRole },
     ].filter((sub) => sub.visible);
 
+    const toolsGroupSubMenu: SubMenuItem[] = [
+        { label: "Research Highlights", path: "/tools/research-highlights", visible: isRndStaffRole },
+        { label: "Message Log", path: "/tools/kafka-messages", visible: isRndStaffRole },
+    ].filter((sub) => sub.visible);
+
     const menuItems: MenuItem[] = [
         ...(!isDirector ? [{
             label: "Home",
@@ -467,11 +474,16 @@ export function AppSidebar() {
             icon: FileText,
             path: "/universal-registration",
         },
+        {
+            label: TOOLS_GROUP_LABEL,
+            icon: Wrench,
+            subMenu: toolsGroupSubMenu,
+        },
     ].filter((item) => {
         if (item.label === TASK_GROUP_LABEL) {
             return (item.subMenu?.length ?? 0) > 0;
         }
-        if (item.label === FINANCE_GROUP_LABEL) {
+        if (item.label === FINANCE_GROUP_LABEL || item.label === TOOLS_GROUP_LABEL) {
             return (item.subMenu?.length ?? 0) > 0;
         }
         if (item.label === "Project Search") {
@@ -695,6 +707,7 @@ export function AppSidebar() {
     const DIVIDER_BEFORE = new Set([
         TASK_GROUP_LABEL,
         FINANCE_GROUP_LABEL,
+        TOOLS_GROUP_LABEL,
         "Track Application",
     ]);
 
@@ -702,6 +715,7 @@ export function AppSidebar() {
     const GROUP_TINT: Record<string, string> = {
         [TASK_GROUP_LABEL]: "bg-[var(--psd-review-bg)]/70 ring-1 ring-[var(--psd-review)]/25",
         [FINANCE_GROUP_LABEL]: "bg-[var(--psd-approved-bg)]/70 ring-1 ring-[var(--psd-approved)]/25",
+        [TOOLS_GROUP_LABEL]: "bg-[var(--psd-review-bg)]/70 ring-1 ring-[var(--psd-review)]/25",
     };
 
     // Right-aligned notification badges: orange = pending, red = secondary

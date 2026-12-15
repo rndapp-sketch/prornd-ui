@@ -1,4 +1,5 @@
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
+import "@/pages/dashboards/projectStaffDashboard.css";
 import BudgetHeadBalance from "@/components/BudgetHeadBalance";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -31,11 +32,6 @@ import {
     RotateCcw,
     CreditCardIcon,
     AlertTriangleIcon,
-    CalendarIcon,
-    UserIcon,
-    PhoneIcon,
-    MapPinIcon,
-    MessageSquareIcon,
 } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -61,6 +57,7 @@ import {
     temporaryAdvanceAPI,
     directPurchaseAPI,
     tadaAPI,
+    leaveModuleAPI,
     recruitmentAdhocContractualAPI,
     putBackAPI,
 } from "@/services/apiService";
@@ -76,6 +73,8 @@ import TemporaryAdvanceActionButtons from "@/components/TemporaryAdvanceActionBu
 import TADASettlementActionButtons from "@/components/TADASettlementActionButtons";
 import LeaveModuleActionButtons from "@/components/LeaveModuleActionButtons";
 import { generateTemporaryAdvanceHtml } from "@/utils/temporaryAdvancePrint";
+import TadaOfficeUsePanel from "@/components/TadaOfficeUsePanel";
+import { generateTadaSettlementHtml } from "@/utils/tadaSettlementPrint";
 import { generateRecruitmentAdhocContractualHtml } from "@/utils/recruitmentAdhocContractualPrint";
 import { fetchActivityLogHtml } from "@/utils/fetchActivityLogHtml";
 import { P11PrintModal } from "@/components/P11PrintModal";
@@ -120,21 +119,32 @@ const labelClasses =
 const valueClasses =
     "text-[15px] font-medium text-zinc-900 dark:text-zinc-100 leading-relaxed break-words";
 
-// Labeled field with an icon, used by the Leave Module detail view below.
-const LeaveInfoField = ({ icon: Icon, label, value, className }: {
-    icon: React.ElementType;
+// Read-only labelled field styled like the other detail pages' form fields (Leave Module view).
+const LeaveInfoField = ({ label, value, className }: {
+    icon?: React.ElementType;
     label: string;
     value?: string | null;
     className?: string;
 }) => (
-    <div className={cn("flex items-start gap-3", className)}>
-        <Icon className="w-4 h-4 text-zinc-400 mt-0.5 flex-shrink-0" />
-        <div className="min-w-0">
-            <span className={labelClasses}>{label}</span>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 break-words">
-                {value || <span className="text-zinc-400 dark:text-zinc-600 font-normal">—</span>}
-            </p>
+    <div className={cn("space-y-1", className)}>
+        <span className="block text-[10.5px] font-bold uppercase tracking-wide text-[var(--psd-body)]">{label}</span>
+        <div className="min-h-9 w-full rounded-lg border border-[var(--psd-border)] bg-[var(--psd-bg)] px-3 py-2 text-[13px] font-semibold text-[var(--psd-heading)] break-words whitespace-pre-wrap">
+            {value || <span className="font-normal text-[var(--psd-muted)]">—</span>}
         </div>
+    </div>
+);
+
+// Section card with the same header (accent bar + small caps title) the dynamic forms use.
+const LeaveSection = ({ title, badge, children }: { title: string; badge?: string; children: React.ReactNode }) => (
+    <div className="form-section-card">
+        <div className="form-section-header">
+            <div className="form-section-header-accent" />
+            <h2 className="form-section-title">{title}</h2>
+            {badge && (
+                <span className="ml-auto rounded-md border border-[var(--psd-primary)]/35 bg-[var(--psd-primary-light)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--psd-primary)]">{badge}</span>
+            )}
+        </div>
+        <div className="form-section-body">{children}</div>
     </div>
 );
 
@@ -3250,6 +3260,24 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tadaFields, isTadaOfficeUseViewer, tadaOfficeUseEditable]);
 
+    // The "For Office Use" section is rendered in the right-hand sidebar (under the commit box),
+    // so it is pulled out of the main form: everything from its Section Break up to the next one.
+    const { tadaMainFields, tadaOfficeUseFields } = useMemo(() => {
+        const start = tadaProcessedFields.findIndex((f) => f.fieldname === TADA_OFFICE_USE_SECTION_FIELDNAME);
+        if (start < 0) return { tadaMainFields: tadaProcessedFields, tadaOfficeUseFields: [] as typeof tadaProcessedFields };
+        let end = tadaProcessedFields.length;
+        for (let i = start + 1; i < tadaProcessedFields.length; i++) {
+            if (tadaProcessedFields[i].fieldtype === "Section Break") { end = i; break; }
+        }
+        const inSection = (i: number, f: { fieldname: string }) =>
+            (i >= start && i < end) || TADA_OFFICE_USE_FIELDNAMES.has(f.fieldname);
+        return {
+            tadaMainFields: tadaProcessedFields.map((f, i) => (inSection(i, f) ? { ...f, hidden: 1 } : f)),
+            tadaOfficeUseFields: tadaProcessedFields.filter((f, i) => inSection(i, f)),
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tadaProcessedFields]);
+
     // TA DA Settlement — Department/Section can be stored as the raw Department_prornd
     // id (e.g. "otgh263a0u"); resolve it to dept_name for display.
     useEffect(() => {
@@ -3387,6 +3415,28 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
             setTimeout(() => {
                 printWindow.print();
             }, 500);
+        }
+    };
+
+    const handlePrintTadaSettlement = async () => {
+        if (!data || !name) return;
+        const accountHead = data.ta_da_account_head
+            ? await resolveBudgetHeadLabel(data.ta_da_account_head)
+            : "";
+        const activityLogHtml = await fetchActivityLogHtml("TA DA Settlement", name);
+        const department = data.ta_da_department_section
+            ? await resolveDepartmentLabel(data.ta_da_department_section)
+            : "";
+        const html = generateTadaSettlementHtml(
+            { ...data, ta_da_department_section: department || data.ta_da_department_section },
+            accountHead,
+            activityLogHtml,
+            currentUser || "",
+        );
+        const printWindow = window.open("", "_blank");
+        if (printWindow) {
+            printWindow.document.write(html);
+            printWindow.document.close();
         }
     };
 
@@ -3622,6 +3672,28 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                 .finally(() => setIsTadaLoading(false));
         }
     }, [doctype, name, fetchTadaFields]);
+
+    // Leave Module: render the same read-only form (sections, field boxes) the other pages use.
+    const [leaveFields, setLeaveFields] = useState<FormField[]>([]);
+    const [leaveLinkOptions, setLeaveLinkOptions] = useState<Record<string, any>>({});
+    const { call: fetchLeaveFields } = useFrappePostCall<{
+        message: { fields: FormField[]; link_options?: Record<string, any> };
+    }>(leaveModuleAPI.getFields);
+    useEffect(() => {
+        if (doctype !== "Leave Module" || !name) return;
+        fetchLeaveFields({ doc_name: name })
+            .then((res) => {
+                setLeaveFields(res?.message?.fields || []);
+                setLeaveLinkOptions(res?.message?.link_options || {});
+            })
+            .catch(() => setLeaveFields([]));
+    }, [doctype, name, fetchLeaveFields]);
+    // Diagnostic: which backend fields have no value on the record (a name mismatch shows up here).
+    useEffect(() => {
+        if (doctype !== "Leave Module" || !data || leaveFields.length === 0) return;
+        const names = leaveFields.map((f) => f.fieldname).filter((n) => n && !(n in (data as Record<string, unknown>)));
+        if (names.length) console.warn("[leave] form fields with no matching key on the record:", names, "record keys:", Object.keys(data as object));
+    }, [doctype, data, leaveFields]);
 
     // Fetch Recruitment Adhoc Contractual Fields
     useEffect(() => {
@@ -3998,7 +4070,7 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
     return (
         <div className="bg-[#FAFAF9] dark:bg-[#18181B] min-h-screen">
 
-            <main className="flex-1 p-0 w-full overflow-hidden">
+            <main className={cn("flex-1 p-0 w-full overflow-hidden", doctype === "Leave Module" && "psd-root psd-uform")}>
                 {cancellationStatus?.message?.has_cancellation && (
                     <CancellationStatusBanner
                         requests={cancellationStatus?.message?.cancellation_requests}
@@ -4019,6 +4091,7 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                     />
                 )}
                 <PageHeader
+                    variant={doctype === "Leave Module" ? "psd" : "default"}
                     title={name || ''}
                     projectName={doctype}
                     status={(doctype === "Cancellation Request" && data?.workflow_state === "Approved") ? "Cancelled" : data?.workflow_state}
@@ -4135,6 +4208,16 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                 refreshAll();
                             }}
                         />
+                    )}
+                    {doctype === "TA DA Settlement" && name && (
+                        <button
+                            onClick={handlePrintTadaSettlement}
+                            className="inline-flex items-center justify-center gap-2 h-9 px-4 text-xs font-bold uppercase tracking-wide rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 shadow-sm transition-all"
+                            title="Print TA/DA Settlement"
+                        >
+                            <Printer className="h-4 w-4" />
+                            Print
+                        </button>
                     )}
                     {doctype === "TA DA Settlement" && name && !cancellationStatus?.message?.has_pending && (
                         <TADASettlementActionButtons
@@ -4297,7 +4380,7 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                             ) : tadaFields.length > 0 ? (
                                 <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm p-6">
                                     <DynamicFormRenderer
-                                        fields={tadaProcessedFields}
+                                        fields={tadaMainFields}
                                         formData={tadaDisplayData}
                                         linkOptions={tadaLinkOptions}
                                         onChange={handleTadaOfficeUseChange}
@@ -4307,35 +4390,7 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         onAddTableRow={() => { }}
                                         onDeleteTableRow={() => { }}
                                         readOnly={!tadaOfficeUseEditable}
-                                        highlightSections={
-                                            isTadaOfficeUseViewer
-                                                ? { "for office use": tadaOfficeUseEditable ? "Action required" : "Staff section" }
-                                                : undefined
-                                        }
                                     />
-                                    {tadaOfficeUseEditable && (
-                                        <div className="mt-6 flex flex-col items-end gap-2 border-t border-zinc-100 dark:border-zinc-800 pt-4">
-                                            <button
-                                                onClick={handleSaveTadaOfficeUse}
-                                                disabled={isSavingTadaOfficeUse}
-                                                className="inline-flex items-center justify-center gap-2 h-9 px-5 text-xs font-bold uppercase tracking-wide rounded-lg bg-[#D97757] text-white hover:bg-opacity-90 shadow-sm transition-all disabled:opacity-50"
-                                            >
-                                                {isSavingTadaOfficeUse ? "Saving..." : "Save Office Use Details"}
-                                            </button>
-                                            <p className={cn(
-                                                "text-[11px] font-semibold",
-                                                tadaOfficeUseDirty || tadaOfficeUseNeverSaved
-                                                    ? "text-red-600 dark:text-red-400"
-                                                    : "text-emerald-600 dark:text-emerald-400",
-                                            )}>
-                                                {tadaOfficeUseDirty
-                                                    ? "Unsaved changes — save before forwarding this settlement."
-                                                    : tadaOfficeUseNeverSaved
-                                                        ? "Save these figures before forwarding this settlement."
-                                                        : "Saved."}
-                                            </p>
-                                        </div>
-                                    )}
                                 </div>
                             ) : (
                                 renderGenericDetails()
@@ -4978,46 +5033,61 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                     if (route) navigate(route);
                                 }}
                             />
+                        ) : doctype === "Leave Module" && data && leaveFields.length > 0 ? (
+                            <div className="space-y-3">
+                            {/* Applicant: not part of the backend field list, so shown here from the record */}
+                            <LeaveSection title="Applicant">
+                                <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+                                    <LeaveInfoField label="Email" value={data.email} />
+                                    <LeaveInfoField label="Username" value={data.username} />
+                                    <LeaveInfoField label="PI / Mentor" value={data.pi} className="sm:col-span-2" />
+                                </div>
+                            </LeaveSection>
+                            <div className="psd-card !rounded-xl p-4">
+                                <DynamicFormRenderer
+                                    fields={leaveFields}
+                                    formData={displayData}
+                                    linkOptions={leaveLinkOptions}
+                                    onChange={() => { }}
+                                    onFileChange={() => { }}
+                                    onTableRowChange={() => { }}
+                                    onTableFileChange={() => { }}
+                                    onAddTableRow={() => { }}
+                                    onDeleteTableRow={() => { }}
+                                    readOnly={true}
+                                />
+                            </div>
+                            </div>
                         ) : doctype === "Leave Module" && data ? (
                             <div className="space-y-3">
                                 {/* Applicant */}
-                                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden">
-                                    <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/50">
-                                        <UserIcon className="w-4 h-4 text-[#D97757]" />
-                                        <h3 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
-                                            Applicant
-                                        </h3>
+                                <LeaveSection title="Applicant">
+                                    <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+                                        <LeaveInfoField label="Email" value={data.email} />
+                                        <LeaveInfoField label="Username" value={data.username} />
+                                        <LeaveInfoField label="PI / Mentor" value={data.pi} className="sm:col-span-2" />
                                     </div>
-                                    <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
-                                        <LeaveInfoField icon={UserIcon} label="Email" value={data.email} />
-                                        <LeaveInfoField icon={UserIcon} label="Username" value={data.username} />
-                                        <LeaveInfoField icon={UserIcon} label="PI / Mentor" value={data.pi} className="sm:col-span-2" />
-                                    </div>
-                                </div>
+                                </LeaveSection>
 
                                 {/* Leave Details */}
-                                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden">
-                                    <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/50">
-                                        <FileTextIcon className="w-4 h-4 text-[#D97757]" />
-                                        <h3 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
-                                            Leave Details
-                                        </h3>
-                                    </div>
-                                    <div className="p-6 space-y-5">
-                                        <LeaveInfoField icon={FileTextIcon} label="Leave Type" value={data.leave_type} />
+                                <LeaveSection title="Leave Details" badge={data.leave_type || undefined}>
+                                    <div className="space-y-5">
+                                        <LeaveInfoField label="Leave Type" value={data.leave_type} />
 
                                         {data.leave_type === "CL" && Array.isArray(data.cl_dates_table) && data.cl_dates_table.length > 0 && (
-                                            <div>
-                                                <span className={labelClasses}>CL Dates</span>
-                                                <div className="flex flex-wrap gap-2 mt-1.5">
+                                            <div className="space-y-1">
+                                                <span className="block text-[10.5px] font-bold uppercase tracking-wide text-[var(--psd-body)]">
+                                                    CL Dates ({data.cl_dates_table.length})
+                                                </span>
+                                                <div className="flex flex-wrap gap-2">
                                                     {data.cl_dates_table.map((row: any, i: number) => (
                                                         <span
                                                             key={i}
-                                                            className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-sm font-medium text-zinc-700 dark:text-zinc-300"
+                                                            className="rounded-lg border border-[var(--psd-border)] bg-[var(--psd-bg)] px-3 py-1.5 text-[13px] font-semibold text-[var(--psd-heading)]"
                                                         >
                                                             {row.cl_date ? format(new Date(row.cl_date), "dd MMM yyyy") : "—"}
                                                             {row.day_type && (
-                                                                <span className="ml-1 text-xs text-zinc-500 dark:text-zinc-400">({row.day_type})</span>
+                                                                <span className="ml-1.5 text-[11px] font-bold uppercase text-[var(--psd-accent)]">{row.day_type}</span>
                                                             )}
                                                         </span>
                                                     ))}
@@ -5026,14 +5096,12 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         )}
 
                                         {(data.leave_type === "EL" || data.leave_type === "On Duty Leave") && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                                 <LeaveInfoField
-                                                    icon={CalendarIcon}
                                                     label="From Date"
                                                     value={data.from_date ? format(new Date(data.from_date), "dd MMM yyyy") : undefined}
                                                 />
                                                 <LeaveInfoField
-                                                    icon={CalendarIcon}
                                                     label="To Date"
                                                     value={data.to_date ? format(new Date(data.to_date), "dd MMM yyyy") : undefined}
                                                 />
@@ -5041,14 +5109,12 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         )}
 
                                         {data.station_leave_permission === "Required" && (
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-zinc-100 dark:border-zinc-800 pt-4">
                                                 <LeaveInfoField
-                                                    icon={CalendarIcon}
                                                     label="Station Leave From"
                                                     value={data.sl_from_date ? format(new Date(data.sl_from_date), "dd MMM yyyy") : undefined}
                                                 />
                                                 <LeaveInfoField
-                                                    icon={CalendarIcon}
                                                     label="Station Leave To"
                                                     value={data.sl_to_date ? format(new Date(data.sl_to_date), "dd MMM yyyy") : undefined}
                                                 />
@@ -5060,34 +5126,28 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                                 href={getFileUrl(data.onduty_leave_docs)}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-2 text-[#D97757] hover:text-[#c66a4e] hover:underline text-sm font-semibold"
+                                                className="inline-flex items-center gap-2 rounded-lg border border-[var(--psd-primary)]/40 bg-[var(--psd-primary-light)] px-3 py-2 text-[13px] font-semibold text-[var(--psd-primary)] hover:opacity-90"
                                             >
                                                 <FileTextIcon className="w-4 h-4" />
                                                 View Attached Document
                                             </a>
                                         )}
                                     </div>
-                                </div>
+                                </LeaveSection>
 
                                 {/* Reason & Contact */}
-                                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden">
-                                    <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/50">
-                                        <MessageSquareIcon className="w-4 h-4 text-[#D97757]" />
-                                        <h3 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
-                                            Reason &amp; Contact
-                                        </h3>
-                                    </div>
-                                    <div className="p-6 space-y-5">
-                                        <LeaveInfoField icon={MessageSquareIcon} label="Reason For Leave" value={data.reason_for_leave} />
-                                        <LeaveInfoField icon={MapPinIcon} label="Address On Leave" value={data.address_on_leave} />
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
-                                            <LeaveInfoField icon={PhoneIcon} label="Contact Number" value={data.contact_number} />
+                                <LeaveSection title="Reason & Contact">
+                                    <div className="space-y-5">
+                                        <LeaveInfoField label="Reason For Leave" value={data.reason_for_leave} />
+                                        <LeaveInfoField label="Address On Leave" value={data.address_on_leave} />
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <LeaveInfoField label="Contact Number" value={data.contact_number} />
                                             {data.additional_remarks && (
-                                                <LeaveInfoField icon={MessageSquareIcon} label="Additional Remarks" value={data.additional_remarks} />
+                                                <LeaveInfoField label="Additional Remarks" value={data.additional_remarks} />
                                             )}
                                         </div>
                                     </div>
-                                </div>
+                                </LeaveSection>
                             </div>
                         ) : (
                             renderGenericDetails()
@@ -5096,7 +5156,7 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
 
                     {/* Right Column: Activity Stream Sidebar */}
                     <div className="lg:col-span-1 space-y-3">
-                        <div className="sticky top-3 space-y-3">
+                        <div className={cn("space-y-3", doctype !== "TA DA Settlement" && "sticky top-3")}>
                             {/* Budget Actions */}
                             {/* Setup for Travel */}
                             {doctype === "Travel" &&
@@ -5198,6 +5258,18 @@ const PendingTaskDetailsInner: React.FC<{ doctype: string; name?: string }> = ({
                                         }}
                                     />
                                 )}
+                            {/* TA DA Settlement: "For Office Use" panel, kept in the sidebar under the commit box */}
+                            {doctype === "TA DA Settlement" && isTadaOfficeUseViewer && tadaOfficeUseFields.length > 0 && (
+                                <TadaOfficeUsePanel
+                                    values={tadaDisplayData}
+                                    editable={tadaOfficeUseEditable}
+                                    onChange={handleTadaOfficeUseChange}
+                                    onSave={handleSaveTadaOfficeUse}
+                                    saving={isSavingTadaOfficeUse}
+                                    dirty={tadaOfficeUseDirty}
+                                    neverSaved={tadaOfficeUseNeverSaved}
+                                />
+                            )}
                             {/* Setup for Direct Purchase */}
                             {doctype === "Direct Purchase" &&
                                 isRnDStaff &&
