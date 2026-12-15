@@ -16,7 +16,7 @@ const fmtDateTime = (v?: string | null) =>
 /** Date, type, particulars and reference: the first four cells of every ledger row. */
 const leadCells = (r: LedgerRow, extra = "") => `
             <td class="nowrap">${fmtDate(r.transactionDate)}</td>
-            <td class="nowrap">${esc(txnLabel(r))}</td>
+            <td>${esc(txnLabel(r))}</td>
             <td>${esc(r.particulars || "")}${r.frapAppId ? `<div class="sub">${esc(r.frapAppId)}</div>` : ""}${extra}</td>
             <td>${esc(r.refDetails || "")}${r.bmr ? `<div class="sub">BMR: ${esc(r.bmr)}</div>` : ""}</td>`;
 
@@ -44,16 +44,16 @@ export function generateProjectLedgerHtml({ doc, deptName, financialYear, ledger
     const heads = ledger.heads.map((h) => headBlock(h, `
     <table class="ledger">
         <thead><tr>
-            <th style="width:8%">Date</th>
-            <th style="width:10%">Type</th>
+            <th style="width:7%">Date</th>
+            <th style="width:8%">Type</th>
             <th>Particulars</th>
-            <th style="width:13%">Ref. / BMR</th>
-            <th class="num" style="width:9%">Received</th>
-            <th class="num" style="width:9%">Committed</th>
-            <th class="num" style="width:9%">Paid</th>
-            <th class="num" style="width:10%">Commit Bal.</th>
-            <th class="num" style="width:10%">Payment Bal.</th>
-            <th style="width:8%">Status</th>
+            <th style="width:12.5%">Ref. / BMR</th>
+            <th class="num" style="width:8%">Received</th>
+            <th class="num" style="width:8%">Committed</th>
+            <th class="num" style="width:8%">Paid</th>
+            <th class="num" style="width:8%">Commitable Balance</th>
+            <th class="num" style="width:8%">Payment Balance</th>
+            <th style="width:7%">Status</th>
         </tr></thead>
         <tbody>
             ${h.opening ? `<tr><td colspan="7"><b>Opening balance</b></td><td class="num">${inr(h.opening.commit)}</td><td class="num strong">${inr(h.opening.payment)}</td><td></td></tr>` : ""}
@@ -63,7 +63,7 @@ export function generateProjectLedgerHtml({ doc, deptName, financialYear, ledger
             <td class="num">${amountCell(r.paymentAmount)}</td>
             <td class="num">${inr(r.commitableBalance)}</td>
             <td class="num strong">${inr(r.paymentBalance)}</td>
-            <td class="nowrap">${esc(r.status || "")}</td></tr>`).join("")}
+            <td class="status">${esc(r.status || "")}</td></tr>`).join("")}
         </tbody>
         <tfoot><tr>
             <td colspan="4" class="num">Total — ${esc(h.name)}</td>
@@ -103,7 +103,7 @@ export function generateProjectLedgerCsv({ doc, financialYear, ledger }: ReportD
         ["Period", periodOf(financialYear)],
         ...(failed.length ? [["Heads that could not be read", failed.map((h) => h.name).join(", ")]] : []),
         [],
-        ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Paid", "Commit Balance", "Payment Balance", "Status"],
+        ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Paid", "Commitable Balance", "Payment Balance", "Status"],
     ];
     ledger.heads.forEach((h) => {
         if (h.opening) lines.push([h.name, "", "Opening Balance", "", "", "", "", "", "", "", h.opening.commit, h.opening.payment, ""]);
@@ -128,16 +128,17 @@ const loanStatus = (l: LoanLedger) => LOAN_STATUS[l.status] || l.status || "-";
 const loanHeadTable = (h: LoanHead) => `
     <table class="ledger">
         <thead><tr>
-            <th style="width:8%">Date</th>
-            <th style="width:10%">Type</th>
+            <th style="width:7%">Date</th>
+            <th style="width:8%">Type</th>
             <th>Particulars</th>
-            <th style="width:13%">Ref. / BMR</th>
-            <th class="num" style="width:9%">Loan Received</th>
-            <th class="num" style="width:9%">Committed</th>
-            <th class="num" style="width:9%">Paid</th>
-            <th class="num" style="width:9%">Loan Settled</th>
-            <th class="num" style="width:10%">Loan Less Paid</th>
-            <th style="width:8%">Status</th>
+            <th style="width:12.5%">Ref. / BMR</th>
+            <th class="num" style="width:8%">Loan Received</th>
+            <th class="num" style="width:8%">Committed</th>
+            <th class="num" style="width:8%">Paid</th>
+            <th class="num" style="width:8%">Commitable Balance</th>
+            <th class="num" style="width:8%">Loan Less Paid</th>
+            <th class="num" style="width:8%">Loan Settled</th>
+            <th style="width:7%">Status</th>
         </tr></thead>
         <tbody>
             ${h.rows.map((r) => `<tr class="${isVoidRow(r) ? "void" : ""}">${leadCells(r, r.earlierCommitDate
@@ -145,21 +146,23 @@ const loanHeadTable = (h: LoanHead) => `
             <td class="num">${r.transactionType === "LOAN" ? amountCell(r.fundReceivedAmount) : "-"}</td>
             <td class="num">${amountCell(r.commitAmount)}</td>
             <td class="num">${amountCell(r.paymentAmount)}</td>
-            <td class="num">${r.transactionType === "LOAN_SETTLEMENT" ? amountCell(-num(r.fundReceivedAmount)) : "-"}</td>
+            <td class="num">${inr(r.commitable)}</td>
             <td class="num strong">${inr(r.loanLeft)}</td>
-            <td class="nowrap">${esc(r.status || "")}</td></tr>`).join("")}
+            <td class="num">${r.transactionType === "LOAN_SETTLEMENT" ? amountCell(-num(r.fundReceivedAmount)) : "-"}</td>
+            <td class="status">${esc(r.status || "")}</td></tr>`).join("")}
         </tbody>
         <tfoot><tr>
             <td colspan="4" class="num">Total — ${esc(h.name)}</td>
             <td class="num">${inr(h.received)}</td>
             <td class="num">${inr(h.committed)}</td>
             <td class="num">${inr(h.paid)}</td>
-            <td class="num">${inr(h.settled)}</td>
+            <td class="num">${inr(h.commitable)}</td>
             <td class="num">${inr(h.received - h.paid)}</td>
+            <td class="num">${inr(h.settled)}</td>
             <td></td>
         </tr></tfoot>
     </table>
-    ${h.rows.some((r) => num(r.commitAmount) < 0 && !isVoidRow(r)) ? `<p class="note">A minus amount under Committed is a commitment that was reduced; it may have been made before the loan.</p>` : ""}
+    ${h.rows.some((r) => num(r.commitAmount) < 0 && !isVoidRow(r)) ? `<p class="note">A minus amount under Committed is a commitment that was reduced. If it was made before the loan, the Commitable Balance does not go up.</p>` : ""}
     ${h.paidEarlierCommit ? `<p class="note">${inr(h.paidEarlierCommit)} of the amount paid was for commitments made before the loan, which are not in the Committed column.</p>` : ""}
     ${h.ownFunds ? `<p class="note">The project also received ${inr(h.ownFunds)} of its own funds in this head while the loan was open, so some of these entries may have been met from that.</p>` : ""}`;
 
@@ -179,6 +182,7 @@ export function generateLoanLedgerHtml({ doc, deptName, loans, heads }: ReportDo
         ${totalsStrip([
             ["Loan Received", l.received],
             ["Committed", l.committed],
+            ["Commitable Balance", l.commitable],
             ["Paid", l.paid],
             ["Loan Settled", l.settled],
             ["Loan Outstanding", l.outstanding],
@@ -203,15 +207,15 @@ export function generateLoanLedgerCsv({ doc, loans, heads }: ReportDoc & { loans
         ["Loan Expenditure", doc.project_no, doc.project_title],
         ...(failed.length ? [["Heads that could not be read", failed.map((h) => h.name).join(", ")]] : []),
         [],
-        ["Loan", "Loan Type", "Loan Status", "Received On", "Fully Settled On", "Loan Received", "Committed", "Paid", "Loan Settled", "Loan Outstanding"],
-        ...loans.map((l) => [l.reference, l.loanType, loanStatus(l), fmtDate(l.receivedOn), l.to ? fmtDate(l.settledOn) : "Not yet", l.received, l.committed, l.paid, l.settled, l.outstanding]),
+        ["Loan", "Loan Type", "Loan Status", "Received On", "Fully Settled On", "Loan Received", "Committed", "Commitable Balance", "Paid", "Loan Settled", "Loan Outstanding"],
+        ...loans.map((l) => [l.reference, l.loanType, loanStatus(l), fmtDate(l.receivedOn), l.to ? fmtDate(l.settledOn) : "Not yet", l.received, l.committed, l.commitable, l.paid, l.settled, l.outstanding]),
         [],
-        ["Loan", "Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Loan Received", "Committed", "Paid", "Loan Settled", "Loan Less Paid", "Status"],
+        ["Loan", "Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Loan Received", "Committed", "Paid", "Commitable Balance", "Loan Less Paid", "Loan Settled", "Status"],
     ];
     loans.forEach((l) => l.heads.forEach((h) => h.rows.forEach((r) => lines.push([
         l.reference, h.name, r.transactionDate, txnLabel(r), r.particulars, r.refDetails, r.bmr, r.frapAppId,
-        r.transactionType === "LOAN" ? r.fundReceivedAmount : "", r.commitAmount, r.paymentAmount,
-        r.transactionType === "LOAN_SETTLEMENT" ? -num(r.fundReceivedAmount) : "", r.loanLeft, r.status,
+        r.transactionType === "LOAN" ? r.fundReceivedAmount : "", r.commitAmount, r.paymentAmount, r.commitable, r.loanLeft,
+        r.transactionType === "LOAN_SETTLEMENT" ? -num(r.fundReceivedAmount) : "", r.status,
     ]))));
     return toCsv(lines);
 }

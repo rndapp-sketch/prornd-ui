@@ -49,7 +49,7 @@ export const txnLabel = (row: UCLedgerRow) => {
     return label;
 };
 
-/** Per-head sums of the rows that move the balance, plus the closing balance. */
+/** Per-head sums of the rows that move the balance, plus the closing balances. */
 export const headSummary = (rows: UCLedgerRow[]) => {
     const live = rows.filter((r) => !isVoidRow(r));
     const last = live[live.length - 1];
@@ -58,6 +58,8 @@ export const headSummary = (rows: UCLedgerRow[]) => {
         committed: live.reduce((s, r) => s + num(r.commitAmount), 0),
         paid: live.reduce((s, r) => s + num(r.paymentAmount), 0),
         closing: last ? num(last.paymentBalance ?? last.balance) : 0,
+        /** null when Accounts gave none (overhead funds) */
+        closingCommit: last?.commitableBalance ?? null,
     };
 };
 
@@ -80,8 +82,9 @@ function headTable(head: UCLedgerHead): string {
             <td class="num">${isOpening ? "-" : amountCell(r.fundReceivedAmount)}</td>
             <td class="num">${amountCell(r.commitAmount)}</td>
             <td class="num">${amountCell(r.paymentAmount)}</td>
+            <td class="num">${r.commitableBalance == null ? "-" : inr(r.commitableBalance)}</td>
             <td class="num strong">${inr(r.paymentBalance ?? r.balance)}</td>
-            <td class="nowrap">${esc(r.status || "")}</td>
+            <td class="status">${esc(r.status || "")}</td>
         </tr>`;
     }).join("");
 
@@ -89,19 +92,20 @@ function headTable(head: UCLedgerHead): string {
     <table class="ledger">
         <thead>
             <tr>
-                <th style="width:9%">Date</th>
-                <th style="width:11%">Type</th>
+                <th style="width:7%">Date</th>
+                <th style="width:8%">Type</th>
                 <th>Particulars</th>
-                <th style="width:14%">Ref. / BMR</th>
-                <th class="num" style="width:10%">Received</th>
-                <th class="num" style="width:10%">Committed</th>
-                <th class="num" style="width:10%">Paid</th>
-                <th class="num" style="width:11%">Balance</th>
-                <th style="width:8%">Status</th>
+                <th style="width:12.5%">Ref. / BMR</th>
+                <th class="num" style="width:8%">Received</th>
+                <th class="num" style="width:8%">Committed</th>
+                <th class="num" style="width:8%">Paid</th>
+                <th class="num" style="width:8%">Commitable Balance</th>
+                <th class="num" style="width:8%">Payment Balance</th>
+                <th style="width:7%">Status</th>
             </tr>
         </thead>
         <tbody>
-            ${rows || `<tr><td colspan="9" class="empty">No transactions.</td></tr>`}
+            ${rows || `<tr><td colspan="10" class="empty">No transactions.</td></tr>`}
         </tbody>
         <tfoot>
             <tr>
@@ -109,6 +113,7 @@ function headTable(head: UCLedgerHead): string {
                 <td class="num">${inr(s.received)}</td>
                 <td class="num">${inr(s.committed)}</td>
                 <td class="num">${inr(s.paid)}</td>
+                <td class="num">${s.closingCommit == null ? "-" : inr(s.closingCommit)}</td>
                 <td class="num">${inr(s.closing)}</td>
                 <td></td>
             </tr>
@@ -159,12 +164,18 @@ export function ledgerPage({ doc, deptName, title, period, body, source }: {
     .head-title { font-weight: bold; font-size: 10.5pt; background: #eee; border: 1px solid #999; border-bottom: 0; padding: 4px 6px; }
     .ledger { width: 100%; border-collapse: collapse; }
     .ledger th, .ledger td { border: 1px solid #999; padding: 3px 5px; vertical-align: top; }
-    .ledger th { background: #f7f7f7; text-align: left; font-size: 8.5pt; text-transform: uppercase; }
+    .ledger { font-size: 8.5pt; }
+    .ledger th { background: #f7f7f7; text-align: left; font-size: 7.5pt; text-transform: uppercase; }
+    /* Headings wrap and long IDs break, so the columns stay inside the page */
+    .ledger th.num { white-space: normal; text-align: right; }
+    .ledger td { overflow-wrap: anywhere; }
+    .ledger td.num, .ledger td.nowrap { overflow-wrap: normal; }
     .ledger thead { display: table-header-group; }
     .ledger tr { page-break-inside: avoid; }
     .ledger tfoot td { font-weight: bold; background: #fafafa; }
     .num { text-align: right; white-space: nowrap; }
     .nowrap { white-space: nowrap; }
+    .ledger td.status { font-size: 7.5pt; overflow-wrap: normal; }
     .strong { font-weight: bold; }
     .sub { font-size: 8pt; color: #555; }
     .void td { color: #888; text-decoration: line-through; }
@@ -265,14 +276,14 @@ export function generateUCLedgerCsv(report: UCLedgerReport): string {
         ["UC Ledger", report.doc.project_no, report.doc.project_title],
         ["Period", report.periodLabel || ucLedgerYearLabel(report.financialYear)],
         [],
-        ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Paid", "Balance", "Status"],
+        ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Paid", "Commitable Balance", "Payment Balance", "Status"],
     ];
     for (const head of report.heads) {
         for (const r of head.rows) {
             lines.push([
                 head.name, r.transactionDate, txnLabel(r), r.particulars, r.refDetails, r.bmr, r.frapAppId,
                 r.transactionType === "OPENING_BALANCE" ? "" : r.fundReceivedAmount, r.commitAmount, r.paymentAmount,
-                r.paymentBalance ?? r.balance, r.status,
+                r.commitableBalance, r.paymentBalance ?? r.balance, r.status,
             ]);
         }
     }
