@@ -34,6 +34,7 @@ import {
     HelpCircle,
     Search,
     Share2 as Share2Icon,
+    Archive,
     GraduationCap,
     IdCard,
     Receipt,
@@ -418,6 +419,11 @@ export function AppSidebar() {
             label: "Form Cancellation",
             icon: FileText,
             path: "/form-application",
+        }] : []),
+        ...(isPermanentEmployee ? [{
+            label: "My Old Project Excel",
+            icon: Archive,
+            path: "/my-legacy-projects",
         }] : []),
         {
             label: TASK_GROUP_LABEL,

@@ -147,6 +147,7 @@ import LeaveModule from './pages/LeaveModule.tsx';
 import LeaveModuleForm from './pages/LeaveModuleForm.tsx';
 import LeaveModuleDetails from './pages/LeaveModuleDetails.tsx';
 import FormApplication from './pages/FormApplication.tsx';
+import MyLegacyProjects from './pages/MyLegacyProjects.tsx';
 import { ProjectSearch } from './pages/ProjectSearch.tsx';
 import ConsultancyInvoice from './pages/ConsultancyInvoice.tsx';
 import ConsultancyInvoiceDetails from './pages/ConsultancyInvoiceDetails.tsx';
@@ -1327,6 +1328,14 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User">
                             <FormApplication />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
+                    path: "my-legacy-projects",
+                    element: (
+                        <AuthRouteWrapper allowedRole="Permanent Employee">
+                            <MyLegacyProjects />
                         </AuthRouteWrapper>
                     ),
                 },
