@@ -1,5 +1,6 @@
 /**
  * Audited UC: its stages after the Dean's first approval, and what each action asks for.
+ * The other UC types share its Registrar and Dean steps (signatureActionForm).
  * The CA and the Registrar do not log in; Staff (or the PI, for the CA) records what was
  * sent and what came back. Server: doctype/uc_request/audited_uc.py.
  */
@@ -14,6 +15,8 @@ export const CA_SIGN = 'Sent to CA for Signature (Offline)';
 export const HOS_FINAL = 'Pending HoS Final Approval';
 export const REGISTRAR_OUT = 'Sent to Registrar (Offline)';
 export const DEAN_FINAL = 'Pending Dean Final Approval';
+/** An Audited UC's first approval by the Dean; the only one, after the Registrar, for the other types. */
+export const DEAN_APPROVAL = 'Pending Dean Approval';
 
 /** Stages repeated in every round with the CA. */
 export const CA_ROUND_STAGES = [CA_OUT, CA_CHECK, CA_PI_CHECK];
@@ -21,7 +24,7 @@ export const CA_ROUND_STAGES = [CA_OUT, CA_CHECK, CA_PI_CHECK];
 export const AUDITED_OFFLINE = [CA_OUT, CA_SIGN, REGISTRAR_OUT];
 
 export const AUDITED_STAGES = [
-    'Draft', 'Pending Staff Review', 'Pending HoS Approval', 'Pending Dean Approval', CA_DISPATCH,
+    'Draft', 'Pending Staff Review', 'Pending HoS Approval', DEAN_APPROVAL, CA_DISPATCH,
     CA_OUT, CA_CHECK, CA_PI_CHECK, CA_SIGN, HOS_FINAL, REGISTRAR_OUT, DEAN_FINAL,
     'Pending Send Notification', 'Completed',
 ];
@@ -87,6 +90,23 @@ export const auditedActionForm = (action: string, state: string, lastRound?: CaR
             return { note: `Enter the Registrar's query. ${FINAL_RETURN}`, file: CORRECTION_FILE, reason: 'required' };
         case 'Approve':
             return state === DEAN_FINAL ? { note: 'Confirm your final approval of the audited UC.', reason: 'optional' } : undefined;
+        default:
+            return undefined;
+    }
+};
+
+/** The Registrar and Dean steps of a Revised, Intermediate or Final UC; undefined for its other actions. */
+export const signatureActionForm = (action: string, state: string): ActionForm | undefined => {
+    const back = 'It goes back to Staff for correction, and the PI and the HoS must approve it again.';
+    switch (action) {
+        case 'Received from Registrar':
+            return { note: 'Confirm that the UC is back from the Registrar. It goes to the Dean for approval.', date: 'Received on', reason: 'optional' };
+        case 'Returned with Query':
+            return { note: `Enter the Registrar's query. ${back}`, reason: 'required' };
+        case 'Return to Staff':
+            return { note: `Say what is wrong. ${back}`, reason: 'required' };
+        case 'Approve':
+            return state === DEAN_APPROVAL ? { note: 'Confirm your approval of the UC. Staff then uploads the signed copy and notifies the applicant.', reason: 'optional' } : undefined;
         default:
             return undefined;
     }

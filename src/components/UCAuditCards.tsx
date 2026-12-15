@@ -9,7 +9,7 @@ import { DateInputDMY } from '@/components/ui/date-input-dmy';
 import { fileToBase64, ucFormatLibraryAPI, ucRequestAPI } from '@/services/apiService';
 import { CA_REQUEST_DOCUMENT_TYPE, ghostBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat } from '@/services/ucFormatLibrary';
 import {
-    CA_CHECK, CA_OUT, CA_PI_CHECK, CA_SIGN, DEAN_FINAL, HOS_FINAL, REGISTRAR_OUT, daysSince, fmtDay, todayIso, type CaRound,
+    AUDITED_UC, CA_CHECK, CA_OUT, CA_PI_CHECK, CA_SIGN, DEAN_APPROVAL, DEAN_FINAL, HOS_FINAL, REGISTRAR_OUT, daysSince, fmtDay, todayIso, type CaRound,
 } from '@/utils/auditedUc';
 import { parseFrappeError } from '@/utils/errorUtils';
 import { cn } from '@/lib/utils';
@@ -309,22 +309,26 @@ export const CaRoundsCard = ({ doc, badge, isStaff, isPi, onChanged }: {
     );
 };
 
-/** HoS, Registrar and Dean on the finalized UC, then the signed original. `children` is the final upload. */
+/** HoS, Registrar and Dean on the finished UC, then the signed original. `children` is the final upload. */
 export const FinalApprovalCard = ({ doc, badge, children }: { doc: UCDoc; badge: string; children?: React.ReactNode }) => {
     const state = doc.workflow_state as string;
+    const audited = doc.uc_type === AUDITED_UC;
+    const final = audited ? 'final approval' : 'approval';
+    // Requests sent to the Registrar before December 2026 have only the date
+    const hosOn = doc.hos_final_on || doc.hos_printed_on;
     const when = (v?: string | null) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
     const steps = [
-        { label: 'HoS final approval', done: !!doc.hos_final_on, here: state === HOS_FINAL, text: doc.hos_final_on ? `${doc.hos_final_by}, ${when(doc.hos_final_on)}` : '' },
+        { label: `HoS ${final}`, done: !!hosOn, here: state === HOS_FINAL, text: hosOn ? [doc.hos_final_by, when(hosOn)].filter(Boolean).join(', ') : '' },
         {
             label: 'Registrar (offline)', done: !!doc.registrar_received_on, here: state === REGISTRAR_OUT,
             text: doc.registrar_received_on
                 ? `Sent ${fmtDay(doc.hos_printed_on)}, received ${fmtDay(doc.registrar_received_on)}`
                 : state === REGISTRAR_OUT ? `Sent ${fmtDay(doc.hos_printed_on)} (${daysSince(doc.hos_printed_on)}). R&D Staff records when it comes back.` : '',
         },
-        { label: 'Dean final approval', done: !!doc.dean_final_on, here: state === DEAN_FINAL, text: doc.dean_final_on ? `${doc.dean_final_by}, ${when(doc.dean_final_on)}` : '' },
+        { label: `Dean ${final}`, done: !!doc.dean_final_on, here: state === (audited ? DEAN_FINAL : DEAN_APPROVAL), text: doc.dean_final_on ? `${doc.dean_final_by}, ${when(doc.dean_final_on)}` : '' },
     ];
     return (
-        <GroupCard icon={Stamp} label="Final Approval" badge={badge}>
+        <GroupCard icon={Stamp} label={audited ? "Final Approval" : "Registrar & Dean Approval"} badge={badge}>
             <ul className="space-y-2">
                 {steps.map((s) => (
                     <li key={s.label} className="flex items-start gap-2 text-sm">

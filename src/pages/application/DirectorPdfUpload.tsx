@@ -155,7 +155,7 @@ const DirectorPdfUpload = () => {
         {},
     );
 
-    // UCs come back signed offline (Registrar / Dean / CA audit), not by the Director — same upload flow
+    // UCs approved by the Dean, whose signed scan is still to be uploaded — same upload flow
     const {
         data: ucData,
         isLoading: ucLoading,

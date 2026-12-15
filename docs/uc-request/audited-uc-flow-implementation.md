@@ -2,7 +2,7 @@
 
 **Status:** built and tested on the local site (15 Dec 2026). Not yet on the test server. The CA request letter still has to be added to the UC Format Library (section 8).
 **Applies to:** UC Request with UC Type = **Audited UC** only
-**Not changed:** the flow of Revised UC, Intermediate UC and Final UC
+**Other UC types:** Revised, Intermediate and Final UC now have the same Registrar and Dean stages (section 9)
 
 ---
 
@@ -195,3 +195,26 @@ The old offline stage covered both the CA and the Registrar, so Staff should rev
 3. Use **Set up fields** once to mark where the CA address, Ref. No., date, other references and project details go. Every later letter then fills itself.
 
 Until step 2 is done, Staff can use **Upload letter (PDF)**.
+
+## 9. Revised, Intermediate and Final UC
+
+The single stage *Pending Registrar & Dean Signature (Offline)* is now two stages, as in the Audited UC.
+
+```
+PI → Staff → PI verifies → Staff → HoS → Sent to Registrar → back from Registrar → Dean approves
+   → Staff uploads the signed scan and notifies the applicant → Completed
+```
+
+| Stage | With | Buttons | Goes to |
+|---|---|---|---|
+| Sent to Registrar (Offline) | Registrar; updated by Staff | **Received from Registrar** (date) | Pending Dean Approval |
+| | | **Returned with Query** (reason) | Pending Staff Review |
+| | | Reject | Rejected |
+| Pending Dean Approval | Dean | **Approve** | Pending Send Notification |
+| | | **Return to Staff** (reason) | Pending Staff Review |
+
+- After a return, the PI verifies and the HoS approves again.
+- The signed scan is uploaded after the Dean approves, on the request or on the Signed PDF Upload page.
+- Put Back is still offered at these stages.
+- Requests in the old stage move to *Sent to Registrar (Offline)* with the date they were sent (`rebuild_uc_request_workflow_v5`). If one is already back from the Registrar, Staff records that and it goes to the Dean.
+- Requests already past the old stage do not change.

@@ -21,7 +21,7 @@ import ViewProjectButton from '@/components/ViewProjectButton';
 import { UCLedgerCard } from '@/components/UCLedger';
 import { CaRequestCard, CaRoundsCard, FinalApprovalCard } from '@/components/UCAuditCards';
 import {
-    AUDITED_STAGES, AUDITED_UC, CA_CHECK, CA_DISPATCH, CA_ROUND_STAGES, DEAN_FINAL, HOS_FINAL, REGISTRAR_OUT,
+    AUDITED_STAGES, AUDITED_UC, CA_CHECK, CA_DISPATCH, CA_ROUND_STAGES, DEAN_APPROVAL, DEAN_FINAL, HOS_FINAL, REGISTRAR_OUT,
 } from '@/utils/auditedUc';
 import { UCDocumentsCard } from '@/components/UCDocumentsCard';
 import { FileViewLink } from '@/components/FilePreviewModal';
@@ -33,10 +33,9 @@ import { generateUcHtml, getCaPacket, getUcAttachments } from '@/utils/ucPrint';
 import { ErrorModal } from '../../components/ErrorModal';
 import { parseFrappeError } from '../../utils/errorUtils';
 
-const STATE_REGISTRAR_DEAN_OFFLINE = 'Pending Registrar & Dean Signature (Offline)';
-// Uploading the signed copy moves an offline request here; Staff then notifies the applicant
+// Approved by the Dean: Staff uploads the signed copy and notifies the applicant
 const STATE_SEND_NOTIFICATION = 'Pending Send Notification';
-const UC_LEDGER_STATES = ['Pending Staff Review', 'Pending Staff Approval', 'Pending HoS Approval', 'Pending Dean Approval',
+const UC_LEDGER_STATES = ['Pending Staff Review', 'Pending Staff Approval', 'Pending HoS Approval', DEAN_APPROVAL,
     CA_DISPATCH, CA_CHECK, HOS_FINAL, DEAN_FINAL];
 const UC_LEDGER_ROLES = ['staff, RnD', 'Hos, RnD (Head of Section, RnD)', 'Dean, RnD', 'Ado_RnD'];
 
@@ -51,7 +50,8 @@ const stagesFor = (ucType: string, current: string) => ucType === AUDITED_UC
     'Pending PI Verification',
     'Pending Staff Approval',
     'Pending HoS Approval',
-    STATE_REGISTRAR_DEAN_OFFLINE,
+    REGISTRAR_OUT,
+    DEAN_APPROVAL,
     STATE_SEND_NOTIFICATION,
     'Completed',
 ];
@@ -273,9 +273,8 @@ const UCRequestDetails: React.FC = () => {
     const workflowState = formData.workflow_state || 'Draft';
     const isDraft = workflowState === 'Draft';
     const isAudited = formData.uc_type === AUDITED_UC;
-    const isOffline = workflowState === STATE_REGISTRAR_DEAN_OFFLINE;
     const isAwaitingNotification = workflowState === STATE_SEND_NOTIFICATION;
-    const canUploadSigned = isRndStaff && (isOffline || isAwaitingNotification);
+    const canUploadSigned = isRndStaff && isAwaitingNotification;
     // UC Ledger: for the approvers, while the request is pending with Staff, HoS or the Dean
     const showUCLedger = UC_LEDGER_STATES.includes(workflowState)
         && UC_LEDGER_ROLES.some((r) => roles.includes(r));
@@ -335,9 +334,12 @@ const UCRequestDetails: React.FC = () => {
     if (loading) return <GlobalLoader isLoading={true} />;
 
     const showCaRequest = isAudited && (workflowState === CA_DISPATCH || !!formData.ca_address);
-    const showFinal = isAudited && (
-        [HOS_FINAL, REGISTRAR_OUT, DEAN_FINAL, STATE_SEND_NOTIFICATION, 'Completed'].includes(workflowState) || !!formData.hos_final_on
-    );
+    const ended = isAwaitingNotification || workflowState === 'Completed';
+    // Other UC types finished before December 2026, when the Registrar and the Dean were one offline stage
+    const signedOffline = !isAudited && ended && !formData.dean_final_on;
+    const showFinal = isAudited
+        ? [HOS_FINAL, REGISTRAR_OUT, DEAN_FINAL].includes(workflowState) || ended || !!formData.hos_final_on
+        : !signedOffline && ([REGISTRAR_OUT, DEAN_APPROVAL].includes(workflowState) || ended);
     const signedUpload = (label: string) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
             <FileLink label={label} url={formData.registrar_signed_uc} />
@@ -534,14 +536,14 @@ const UCRequestDetails: React.FC = () => {
                         )}
 
                         {showFinal && (
-                            <FinalApprovalCard doc={{ ...formData, name: formData.name || id || '' }} badge="H">
+                            <FinalApprovalCard doc={{ ...formData, name: formData.name || id || '' }} badge={isAudited ? 'H' : 'F'}>
                                 {(isAwaitingNotification || formData.registrar_signed_uc) && (
                                     <>
                                         {isAwaitingNotification && (
                                             <p className="mb-3 text-xs text-amber-800 dark:text-amber-300">
                                                 {formData.registrar_signed_uc
-                                                    ? 'R&D Staff now tells the PI to collect the original (Actions → Send Notification & Complete).'
-                                                    : 'Approved by the Dean. R&D Staff uploads a scan of the fully signed UC, then tells the PI to collect the original.'}
+                                                    ? `R&D Staff now ${isAudited ? 'tells the PI to collect the original' : 'notifies the applicant'} (Actions → Send Notification & Complete).`
+                                                    : `Approved by the Dean. R&D Staff uploads a scan of the fully signed UC, then ${isAudited ? 'tells the PI to collect the original' : 'notifies the applicant'}.`}
                                             </p>
                                         )}
                                         {signedUpload('Fully signed UC')}
@@ -555,13 +557,11 @@ const UCRequestDetails: React.FC = () => {
                             </FinalApprovalCard>
                         )}
 
-                        {!isAudited && (isOffline || isAwaitingNotification || formData.hos_printed_on || workflowState === 'Completed') && (
+                        {signedOffline && (
                             <GroupCard icon={Stamp} label="Offline Signatures" badge="F">
-                                {(isOffline || isAwaitingNotification) && (
+                                {isAwaitingNotification && (
                                     <div className="mb-4 p-3 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
-                                        {isAwaitingNotification
-                                            ? 'The signed copy has been uploaded. R&D Staff now sends the notification to the applicant (Actions → Send Notification & Complete) to complete the request.'
-                                            : 'With the Registrar and then the Dean for signature (offline). R&D Staff uploads the signed copy when it comes back, then notifies the applicant.'}
+                                        The signed copy has been uploaded. R&amp;D Staff now sends the notification to the applicant (Actions → Send Notification &amp; Complete) to complete the request.
                                     </div>
                                 )}
                                 {signedUpload('Signed UC (Returned Offline)')}

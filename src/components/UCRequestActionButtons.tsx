@@ -6,7 +6,7 @@ import { usePutBack } from "@/components/PutBack";
 import { cn } from "@/lib/utils";
 import { fileToBase64, ucRequestAPI } from "@/services/apiService";
 import { DateInputDMY } from "@/components/ui/date-input-dmy";
-import { AUDITED_UC, auditedActionForm, todayIso, type ActionForm, type CaRound } from "@/utils/auditedUc";
+import { AUDITED_UC, auditedActionForm, signatureActionForm, todayIso, type ActionForm, type CaRound } from "@/utils/auditedUc";
 import { ChevronRight, ChevronDown, CheckCircle2, XCircle, Printer, Mail } from "lucide-react";
 import { ErrorModal } from "./ErrorModal";
 import { parseFrappeError } from "../utils/errorUtils";
@@ -22,14 +22,14 @@ const ACTION_NOTE: Record<string, string> = {
     "Verify & Print":
         "By confirming, you verify the details of this Utilization Certificate request. The print preview opens next.",
     "Print & Send to Registrar":
-        "Confirm that the UC is being printed and sent to the Registrar, and then to the Dean, for signature offline. The print preview opens next.",
+        "Confirm your approval, and that the UC is being printed and sent to the Registrar. It goes to the Dean after that. The print preview opens next.",
     [ACTION_NOTIFY_COMPLETE]:
         "The applicant is emailed that the signed UC is available, and the request is marked Completed.",
 };
 
 interface UCRequestActionButtonsProps {
     docname: string;
-    /** The request, so an Audited UC's actions can ask for their date, file or reason. */
+    /** The request, so its actions can ask for their date, file or reason. */
     doc?: { uc_type?: string; workflow_state?: string; ca_rounds?: CaRound[] };
     onActionComplete: () => void;
     onPrintAction?: (action: string) => void;
@@ -185,10 +185,14 @@ const UCRequestActionButtons = ({ docname, doc, onActionComplete, onPrintAction 
         setDropdownOpen((o) => !o);
     };
 
+    const form = isAudited
+        ? auditedActionForm(selectedAction, doc?.workflow_state || '', doc?.ca_rounds?.[doc.ca_rounds.length - 1])
+        : signatureActionForm(selectedAction, doc?.workflow_state || '');
     const handleConfirmAction = async ({ comment, date, file }: ActionInput) => {
         try {
-            // An Audited UC saves the comment with the step itself, in its CA round
-            const data = isAudited
+            // Saved with the step itself, not as a separate comment
+            const withStep = isAudited || !!form;
+            const data = withStep
                 ? { data: JSON.stringify({ reason: comment.trim(), date, file: file ? await fileToBase64(file) : undefined }) }
                 : {};
             const res: any = await performAction({ docname, action: selectedAction, ...data });
@@ -197,7 +201,7 @@ const UCRequestActionButtons = ({ docname, doc, onActionComplete, onPrintAction 
                 setErrorModal({ open: true, title: "Action Failed", message: parseFrappeError(res?.message) });
                 return;
             }
-            if (comment.trim() && !isAudited) {
+            if (comment.trim() && !withStep) {
                 try {
                     await addComment({ doctype: "UC Request", docname, content: `[${selectedAction}] ${comment.trim()}` });
                 } catch { /* comment is best-effort */ }
@@ -272,7 +276,7 @@ const UCRequestActionButtons = ({ docname, doc, onActionComplete, onPrintAction 
             {putBack.modal}
             <CommentModal
                 key={`${doc?.workflow_state}-${doc?.ca_rounds?.length ?? 0}-${selectedAction}`}
-                form={isAudited ? auditedActionForm(selectedAction, doc?.workflow_state || '', doc?.ca_rounds?.[doc.ca_rounds.length - 1]) : undefined}
+                form={form}
                 isOpen={modalOpen}
                 onClose={() => setModalOpen(false)}
                 onSubmit={handleConfirmAction}

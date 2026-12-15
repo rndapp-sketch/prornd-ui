@@ -127,14 +127,18 @@ export function generateUcHtml(
         ? `<div class="section-title">Comments</div><div class="remarks">${esc(data.uc_comment_if_any)}</div>`
         : "";
 
-    // Offline signatures: shown once the UC has been sent out for them
+    // Registrar and Dean: shown once the UC has been sent out
     const registrarRow = data.uc_type === "Audited UC" ? auditedRows(data) : data.hos_printed_on
         ? `<tr>
                 <td class="label">Sent to Registrar On</td>
                 <td>${fmtDateTime(data.hos_printed_on)}</td>
-                <td class="label">Signed Copy</td>
-                <td>${data.registrar_signed_uc ? "Received" : "Awaited"}</td>
-           </tr>`
+                ${data.registrar_received_on
+                    ? `<td class="label">Received Back</td><td>${fmtDate(data.registrar_received_on)}</td>`
+                    : `<td class="label">Signed Copy</td><td>${data.registrar_signed_uc ? "Received" : "Awaited"}</td>`}
+           </tr>${data.dean_final_on ? `<tr>
+                <td class="label">Approved by Dean</td><td>${orDash(data.dean_final_by)}</td>
+                <td class="label">On</td><td>${fmtDateTime(data.dean_final_on)}</td>
+           </tr>` : ""}`
         : "";
 
     const currentTime = new Date().toLocaleString("en-IN", {
