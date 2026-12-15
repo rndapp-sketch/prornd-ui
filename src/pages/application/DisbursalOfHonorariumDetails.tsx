@@ -9,6 +9,7 @@ import {
 } from "frappe-react-sdk";
 import { disbursalOfHonorariumAPI } from "@/services/apiService";
 import { getFileUrl } from "@/utils/fileUtils";
+import "@/pages/dashboards/projectStaffDashboard.css";
 
 // --- FILE SAVE HELPER (mirrors DisbursalOfHonorariumForm) ---
 const uploadFileToFrappe = async (file: File): Promise<string> => {
@@ -135,18 +136,18 @@ const FrappeCard = ({
 }) => (
     <div
         className={cn(
-            "bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm",
+            "psd-card !rounded-xl",
             className,
         )}
     >
         {title && (
-            <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
-                <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider">
+            <div className="px-4 py-2.5 border-b border-[var(--psd-border)] border-l-[3px] border-l-[var(--psd-accent)] bg-[var(--psd-bg)]">
+                <h3 className="text-[12px] font-bold text-[var(--psd-heading)] uppercase tracking-wide">
                     {title}
                 </h3>
             </div>
         )}
-        <div className="p-6">{children}</div>
+        <div className="p-4">{children}</div>
     </div>
 );
 
@@ -167,14 +168,14 @@ const FrappeButton = ({
         onClick={onClick}
         disabled={disabled}
         className={cn(
-            "inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg font-bold text-sm transition-all duration-150",
-            "focus:outline-none focus:ring-2 focus:ring-zinc-400",
+            "inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-[13px] transition-all duration-150",
+            "psd-focus",
             variant === "primary" &&
-            "bg-[#D97757] text-white hover:bg-[#c66a4e] shadow-md border border-[#C66A4E]",
+            "bg-[var(--psd-primary)] text-white hover:opacity-90 shadow-sm",
             variant === "ghost" &&
-            "bg-transparent text-zinc-900 dark:text-zinc-100 hover:bg-zinc-200 dark:hover:bg-zinc-700",
+            "bg-transparent text-[var(--psd-heading)] hover:bg-[var(--psd-bg)]",
             variant === "outline" &&
-            "bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800",
+            "bg-[var(--psd-surface)] border border-[var(--psd-border)] text-[var(--psd-heading)] hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)]",
             "disabled:opacity-50 disabled:cursor-not-allowed",
             className,
         )}
@@ -600,10 +601,11 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
     if (loading) return <GlobalLoader isLoading={true} />;
 
     return (
-        <div className="bg-claude-bg dark:bg-zinc-900 min-h-screen">
+        <div className="psd-root psd-uform min-h-screen">
             <main className="flex-1 p-0 w-full overflow-hidden">
                 {/* Header */}
                 <PageHeader
+                    variant="psd"
                     title={formData.name || id || "Disbursal of Honorarium"}
                     status={formData.workflow_state || "Draft"}
                     projectName={
@@ -615,7 +617,7 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                         {/* Print button — always visible */}
                         <button
                             onClick={() => setIsPrintModalOpen(true)}
-                            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 shadow-sm transition-all"
+                            className="psd-focus inline-flex h-9 items-center gap-2 px-3.5 rounded-lg font-semibold text-[13px] bg-[var(--psd-surface)] border border-[var(--psd-border)] text-[var(--psd-heading)] hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)] transition-colors"
                         >
                             <Printer className="w-4 h-4" />
                             Print
@@ -624,7 +626,7 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                             <>
                                 <button
                                     onClick={() => navigate(`/disbursal-of-honorarium-form/${id}`)}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 shadow-sm transition-all"
+                                    className="psd-focus inline-flex h-9 items-center gap-2 px-3.5 rounded-lg font-semibold text-[13px] bg-[var(--psd-surface)] border border-[var(--psd-border)] text-[var(--psd-heading)] hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)] transition-colors"
                                 >
                                     <EditIcon className="w-4 h-4" />
                                     Edit
@@ -632,7 +634,7 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                                 <button
                                     onClick={handleSubmitApplication}
                                     disabled={isSubmitting}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm bg-[#D97757] text-white hover:bg-[#c66a4e] shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="psd-focus inline-flex h-9 items-center gap-2 px-3.5 rounded-lg font-semibold text-[13px] bg-[var(--psd-primary)] text-white hover:opacity-90 shadow-sm transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <Send className="w-4 h-4" />
                                     {isSubmitting ? "Submitting..." : "Submit Application"}
@@ -656,7 +658,7 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                 </PageHeader>
                 <CancellationLockBanner doctype="Disbursal of Honorarium" name={id} />
 
-                <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
                     {/* Main Content — read-only form */}
                     <div className="lg:col-span-3">
                         <FrappeCard>
@@ -678,25 +680,25 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                     {/* Sidebar */}
                     <aside className="lg:col-span-1 space-y-3">
                         {/* Status + Last Modified */}
-                        <div className="bg-white dark:bg-zinc-900 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
+                        <div className="psd-card !rounded-xl border-l-[3px] border-l-[var(--psd-primary)] px-3.5 py-2.5">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                                 <span
                                     className={cn(
-                                        "px-2.5 py-1 text-xs font-bold rounded-full",
+                                        "px-2 py-0.5 text-[10.5px] font-bold rounded-md border uppercase tracking-wide",
                                         formData.workflow_state === "Approved" &&
-                                        "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+                                        "bg-[var(--psd-approved-bg)] text-[var(--psd-approved)] border-[var(--psd-approved)]/35",
                                         formData.workflow_state === "Rejected" &&
-                                        "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+                                        "bg-[var(--psd-returned-bg)] text-[var(--psd-returned)] border-[var(--psd-returned)]/35",
                                         formData.workflow_state === "Draft" &&
-                                        "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300",
+                                        "bg-[var(--psd-info-bg)] text-[var(--psd-info)] border-[var(--psd-info)]/35",
                                         !["Approved", "Rejected", "Draft"].includes(formData.workflow_state || "") &&
-                                        "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+                                        "bg-[var(--psd-review-bg)] text-[var(--psd-review)] border-[var(--psd-review)]/35",
                                     )}
                                 >
                                     {formData.workflow_state || "Draft"}
                                 </span>
                                 {formData.modified && (
-                                    <span className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
+                                    <span className="text-xs text-[var(--psd-muted)] flex items-center gap-1">
                                         <CalendarIcon className="w-3 h-3" />
                                         {new Date(formData.modified).toLocaleDateString("en-IN")}
                                     </span>
@@ -705,14 +707,14 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                         </div>
 
                         {/* Project Budget */}
-                        <div className="bg-white dark:bg-zinc-900 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
+                        <div className="psd-card !rounded-xl border-l-[3px] border-l-[var(--psd-accent)] px-3.5 py-2.5">
                             <div className="flex items-center justify-between mb-2">
-                                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">Commitable Balance</span>
-                                <span className="text-base font-bold text-[#D97757]">₹ {totalCommitableBalance.toLocaleString("en-IN")}</span>
+                                <span className="text-[10px] font-bold text-[var(--psd-body)] uppercase tracking-wider">Commitable Balance</span>
+                                <span className="text-base font-bold text-[var(--psd-heading)] tabular-nums">₹ {totalCommitableBalance.toLocaleString("en-IN")}</span>
                             </div>
                             <button
                                 onClick={() => setIsLedgerOpen(true)}
-                                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-[#D97757] font-semibold text-xs hover:bg-[#B2DFDB] transition-colors"
+                                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-[var(--psd-border)] bg-[var(--psd-bg)] text-[var(--psd-primary)] font-semibold text-xs hover:border-[var(--psd-primary)] transition-colors"
                             >
                                 <LedgerIcon className="w-3.5 h-3.5" />
                                 View Ledger
@@ -746,8 +748,8 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
 
                         {/* Director-Signed PDF — Staff uploads, Dean views/is gated */}
                         {isAtDirectorApproval && (isRnDStaff || isDeanRnD) && (
-                            <div className="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
-                                <h3 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-3">
+                            <div className="psd-card !rounded-xl p-3.5">
+                                <h3 className="text-[11px] font-bold text-[var(--psd-heading)] uppercase tracking-wide mb-3">
                                     Director-Signed PDF
                                 </h3>
                                 {directorSignedPdf ? (
@@ -812,6 +814,11 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
                                     docName={id}
                                     projectName={projectTitle}
                                     budgetHeads={budgetHeads}
+                                    defaultBudgetHead={
+                                        (linkOptions["account_head"] as LinkOption[] | undefined)?.find(
+                                            (o) => o.value === formData.account_head,
+                                        )?.label || formData.account_head || undefined
+                                    }
                                     actualBalance={actualBalance}
                                     commitableBalance={commitableBalance}
                                     onCommitSuccess={() => handleRefresh()}
@@ -821,25 +828,25 @@ const DisbursalOfHonorariumDetails: React.FC = () => {
 
 
                         {/* Record Payment */}
-                        {!cancellationFrozen && (formData.workflow_state ===
+                        {!cancellationFrozen && isCommitted && (formData.workflow_state ===
                             "Pending Staff Approval" ||
                             formData.workflow_state === "Approved") &&
                             isRnDStaff && (
-                                <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
-                                    <h3 className="text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">
+                                <div className="psd-card !rounded-xl p-3.5">
+                                    <h3 className="text-[11px] font-bold text-[var(--psd-heading)] uppercase tracking-wide mb-3">
                                         Record Payment
                                     </h3>
                                     {isCommitted ? (
                                         <div className="space-y-4">
-                                            <div className="bg-blue-50 p-3 rounded-lg border border-blue-100 flex flex-col gap-1">
-                                                <p className="text-xs text-blue-600 font-semibold uppercase tracking-wide">
+                                            <div className="bg-[var(--psd-info-bg)] p-3 rounded-lg border border-[var(--psd-info)]/30 flex flex-col gap-1">
+                                                <p className="text-xs text-[var(--psd-info)] font-semibold uppercase tracking-wide">
                                                     Linked Commitment
                                                 </p>
                                                 <div className="flex justify-between items-end">
-                                                    <p className="text-sm font-medium text-blue-900">
+                                                    <p className="text-sm font-medium text-[var(--psd-heading)]">
                                                         {linkedCommitment?.head}
                                                     </p>
-                                                    <p className="text-lg font-bold text-blue-700">
+                                                    <p className="text-lg font-bold text-[var(--psd-info)]">
                                                         ₹{" "}
                                                         {linkedCommitment?.committed.toLocaleString(
                                                             "en-IN",

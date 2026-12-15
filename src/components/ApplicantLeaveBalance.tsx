@@ -36,57 +36,51 @@ export const ApplicantLeaveBalance: React.FC<{ docname?: string }> = ({ docname 
     const before = b.balance_before ?? 0;
     const after = b.balance_after ?? 0;
 
-    const Stat = ({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "used" }) => (
-        <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                {label}
-            </p>
-            <p
-                className={
-                    "text-xl font-bold tabular-nums " +
-                    (tone === "used"
-                        ? "text-[#D97757]"
-                        : "text-zinc-800 dark:text-zinc-100")
-                }
-            >
-                {value}
-            </p>
+    const Stat = ({ label, value, color }: { label: string; value: React.ReactNode; color: string }) => (
+        <div
+            className="min-w-[120px] flex-1 rounded-lg border border-[var(--psd-border,#E4E4E7)] border-l-[3px] bg-[var(--psd-bg,#FAFAF9)] px-3 py-2"
+            style={{ borderLeftColor: color }}
+        >
+            <p className="truncate text-[10px] font-bold uppercase tracking-wider text-[var(--psd-body,#52525B)]">{label}</p>
+            <p className="text-[20px] font-bold leading-tight tabular-nums text-[var(--psd-heading,#18181B)]">{value}</p>
         </div>
     );
 
     return (
-        <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-4 dark:border-[#4A6CF7]/30 dark:bg-[#4A6CF7]/10">
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#1E3A8A] dark:text-[#C7D2FE]">
+        <div className="psd-card !rounded-xl overflow-hidden rounded-xl border border-[var(--psd-border,#E4E4E7)] bg-[var(--psd-surface,#fff)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--psd-border,#E4E4E7)] border-l-[3px] border-l-[var(--psd-accent,#F47721)] bg-[var(--psd-bg,#FAFAF9)] px-3.5 py-2">
+                <p className="text-[12px] font-bold uppercase tracking-wide text-[var(--psd-heading,#18181B)]">
                     Applicant&rsquo;s leave balance
                 </p>
                 {b.emp_id && (
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <span className="text-[11px] text-[var(--psd-muted,#71717A)]">
                         {b.username ? `${b.username} · ` : ""}
                         {b.emp_id}
                     </span>
                 )}
             </div>
 
-            {applied > 0 ? (
-                <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-                    <Stat label={`${type} before`} value={before} />
-                    <Stat label="Applied for" value={`− ${applied}`} tone="used" />
-                    <Stat label={`${type} after`} value={after} />
-                </div>
-            ) : (
-                <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-                    <Stat label="Casual Leave" value={b.cl ?? 0} />
-                    <Stat label="Earned Leave" value={b.el ?? 0} />
-                </div>
-            )}
+            <div className="p-3">
+                {applied > 0 ? (
+                    <div className="flex flex-wrap gap-2.5">
+                        <Stat label={`${type} before`} value={before} color="#6842D9" />
+                        <Stat label="Applied for" value={`− ${applied}`} color="#F47721" />
+                        <Stat label={`${type} after`} value={after} color="#0DA875" />
+                    </div>
+                ) : (
+                    <div className="flex flex-wrap gap-2.5">
+                        <Stat label="Casual Leave" value={b.cl ?? 0} color="#6842D9" />
+                        <Stat label="Earned Leave" value={b.el ?? 0} color="#0DA875" />
+                    </div>
+                )}
 
-            {applied > 0 && (
-                <p className="mt-3 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Deducted when the application was submitted — the balance after already
-                    reflects this request.
-                </p>
-            )}
+                {applied > 0 && (
+                    <p className="mt-2.5 text-[11px] text-[var(--psd-muted,#71717A)]">
+                        Deducted when the application was submitted — the balance after already
+                        reflects this request.
+                    </p>
+                )}
+            </div>
         </div>
     );
 };

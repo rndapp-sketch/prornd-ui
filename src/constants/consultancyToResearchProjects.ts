@@ -1,6 +1,7 @@
 /**
  * Projects that started as consultancy projects and were converted to research projects (2026-27).
- * Staff are matched on either number, since records may still carry the old project no.
+ * Seed data for the one-time import on Tools → Research Highlights. The Salary Module does not read
+ * this list; it highlights from the doctype. Safe to delete (with the import button) once imported.
  */
 export const CONSULTANCY_TO_RESEARCH_PROJECTS: { oldNo: string; newNo: string; piEmail: string }[] = [
     { oldNo: "xPHYISPISRO01396xBKZ101", newNo: "2627R-0161-PHYS1396BIKR", piEmail: "bkhazra@iitg.ac.in" },
@@ -22,13 +23,3 @@ export const CONSULTANCY_TO_RESEARCH_PROJECTS: { oldNo: string; newNo: string; p
     { oldNo: "IITGISPISRO00415xxSD102B", newNo: "2627R-0222-CIEN0415UBAS", piEmail: "Subashisa@iitg.ac.in" },
     { oldNo: "", newNo: "2627R-0374-STCX0008STCL", piEmail: "stc_iitg@iitg.ac.in" },
 ];
-
-const norm = (v?: string | null) => (v || "").trim().toUpperCase();
-
-const CONVERTED_PROJECT_NOS = new Set(
-    CONSULTANCY_TO_RESEARCH_PROJECTS.flatMap((p) => [norm(p.oldNo), norm(p.newNo)]).filter(Boolean),
-);
-
-/** True when the project number (old or new) belongs to a consultancy project converted to research. */
-export const isConsultancyToResearchProject = (projectNo?: string | null): boolean =>
-    CONVERTED_PROJECT_NOS.has(norm(projectNo));

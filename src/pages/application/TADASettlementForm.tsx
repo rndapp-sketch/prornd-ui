@@ -332,12 +332,19 @@ const TADASettlementForm: React.FC = () => {
       "TA DA Settlement",
       editDocName || formData.name || "",
     );
-    const html = generateTadaSettlementHtml(formData, accountHeadLabel, activityLogHtml);
+    const department = formData.ta_da_department_section
+      ? await resolveDepartmentLabel(formData.ta_da_department_section)
+      : "";
+    const html = generateTadaSettlementHtml(
+      { ...formData, ta_da_department_section: department || formData.ta_da_department_section },
+      accountHeadLabel,
+      activityLogHtml,
+      currentUser || "",
+    );
     const printWindow = window.open("", "_blank");
     if (printWindow) {
       printWindow.document.write(html);
       printWindow.document.close();
-      setTimeout(() => printWindow.print(), 500);
     }
   };
 
