@@ -2,10 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFrappePostCall } from "frappe-react-sdk";
 import { BookOpenText, Download, FileSpreadsheet, Loader2, Printer, RefreshCw, X } from "lucide-react";
-import { fetchUCLedger, fetchUCTotals, financialYearsSince } from "@/services/ucLedger";
+import { fetchUCLedger, fetchUCTotals, financialYearsSince, type UCLedgerRow } from "@/services/ucLedger";
 import { generateUCLedgerCsv, generateUCLedgerHtml, type UCLedgerHead, type UCLedgerReport } from "@/utils/ucLedgerPrint";
 import { fetchProjectLedger, loanLedgers, projectLedgerFor, withLoanDetails, type LedgerHead, type LoanLedger } from "@/services/projectLedger";
 import { generateLoanLedgerCsv, generateLoanLedgerHtml, generateProjectLedgerCsv, generateProjectLedgerHtml } from "@/utils/projectLedgerPrint";
+import { DEFAULT_VIEW, describeView, type LedgerView, type SortKey } from "@/utils/ledgerView";
+import { LedgerViewBar } from "@/components/LedgerViewBar";
+import { fetchUCLedgerForPeriod } from "@/utils/ucLedgerPeriod";
+import { fyRange, rangeLabel, ucPeriodLabel, type DateRange } from "@/utils/ucPeriod";
+import { DateInputDMY } from "@/components/ui/date-input-dmy";
 import { htmlToPdfBytes } from "@/utils/pdfBundle";
 import { isOverheadProjectNo } from "@/services/overheadLedger";
 
@@ -27,6 +32,13 @@ const TABS: { key: Tab; label: string; hint: string }[] = [
     { key: "loan", label: "Loan Expenditure", hint: "What was committed and paid while each loan was open" },
 ];
 
+// Choices of the period list besides a financial year and "" (Accounts' default / all years)
+const UC_PERIOD = "uc-period";
+const CUSTOM = "custom";
+
+/** The loan report has no Payment Balance column. */
+const HIDDEN_SORTS: Record<Tab, SortKey[]> = { uc: [], project: [], loan: ["payment"] };
+
 /**
  * Ledger reports of a UC Request's project, from the Accounts section: the UC ledger, the
  * whole project ledger, and the expenditure during each loan. Each is viewable, printable
@@ -41,8 +53,25 @@ export const UCLedgerModal = ({
 }) => {
     const projectNo: string = doc.project_no;
     const years = useMemo(() => financialYearsSince(doc.prj_start_date), [doc.prj_start_date]);
-    const [financialYear, setFinancialYear] = useState("");
+    // The report opens on the period the PI asked the UC for
+    const ucPeriod = useMemo((): DateRange | null =>
+        (doc.uc_period_to ? { from: doc.uc_period_from || "", to: doc.uc_period_to } : null), [doc.uc_period_from, doc.uc_period_to]);
+    const [periodChoice, setPeriodChoice] = useState(ucPeriod ? UC_PERIOD : "");
+    const [custom, setCustom] = useState<DateRange>(ucPeriod ?? { from: "", to: "" });
+    const customError = periodChoice === CUSTOM && custom.from && custom.to && custom.from > custom.to ? "The From date is after the To date." : null;
+    /** Dates to report on; null for a financial year or the default view */
+    const range = periodChoice === UC_PERIOD ? ucPeriod : periodChoice === CUSTOM && (custom.from || custom.to) ? custom : null;
+    const { from: rangeFrom, to: rangeTo } = range ?? { from: "", to: "" };
+    const financialYear = periodChoice === UC_PERIOD || periodChoice === CUSTOM ? "" : periodChoice;
+    const periodLabel = periodChoice === UC_PERIOD ? ucPeriodLabel(doc) || rangeLabel(range!) : range ? rangeLabel(range) : financialYear ? `FY ${financialYear}` : "";
     const [tab, setTab] = useState<Tab>("uc");
+    const [chosenView, setView] = useState<LedgerView>(DEFAULT_VIEW);
+    // The choice carries over between tabs, less what the open one does not have
+    const view = useMemo((): LedgerView => ({
+        ...chosenView,
+        groups: chosenView.groups.filter((g) => tab !== "uc" || g !== "loan"),
+        sort: chosenView.sort.filter((l) => !HIDDEN_SORTS[tab].includes(l.key)),
+    }), [chosenView, tab]);
     const [report, setReport] = useState<UCLedgerReport | null>(null);
     const [ucLoading, setLoading] = useState(true);
     const [ucError, setError] = useState<string | null>(null);
@@ -56,6 +85,7 @@ export const UCLedgerModal = ({
     const { call: fetchHeads } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>(BUDGET_HEADS_METHOD);
 
     useEffect(() => {
+        if (customError) return;
         let cancelled = false;
         setLoading(true);
         setError(null);
@@ -63,6 +93,12 @@ export const UCLedgerModal = ({
             try {
                 const headsRes = await fetchHeads({ project_no: projectNo });
                 const heads = (headsRes?.message ?? []).filter((h) => h.id != null);
+                if (rangeFrom || rangeTo) {
+                    const data = await fetchUCLedgerForPeriod(projectNo, doc.prj_start_date,
+                        heads.map((h) => ({ id: Number(h.id), name: h.budget_head })), { from: rangeFrom, to: rangeTo });
+                    if (!cancelled) setReport({ doc, deptName, financialYear: "", periodLabel, ...data });
+                    return;
+                }
                 const fy = financialYear || undefined;
                 const [totalsResult, ...headResults] = await Promise.allSettled([
                     fetchUCTotals(projectNo, fy),
@@ -94,7 +130,7 @@ export const UCLedgerModal = ({
         })();
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [projectNo, financialYear, reloadKey]);
+    }, [projectNo, financialYear, rangeFrom, rangeTo, customError, reloadKey]);
 
     const needsProject = tab !== "uc";
     useEffect(() => {
@@ -114,7 +150,7 @@ export const UCLedgerModal = ({
     }, [needsProject, projectData, projectNo, reloadKey]);
 
     const loading = needsProject ? !projectData && !projectError : ucLoading;
-    const error = pdfError || (needsProject ? projectError : ucError);
+    const error = pdfError || (tab !== "loan" && customError) || (needsProject ? projectError : ucError);
     const reload = () => {
         setPdfError(null);
         setProjectData(null);
@@ -122,16 +158,26 @@ export const UCLedgerModal = ({
         setReloadKey((k) => k + 1);
     };
 
+    const projectLedger = useMemo(() => projectData && projectLedgerFor(projectData.heads,
+        rangeFrom || rangeTo ? { from: rangeFrom, to: rangeTo } : financialYear ? fyRange(financialYear) : null), [projectData, financialYear, rangeFrom, rangeTo]);
+    const rows = useMemo(() => {
+        const heads = tab === "uc" ? report?.heads : tab === "project" ? projectLedger?.heads : projectData?.loans.flatMap((l) => l.heads);
+        return (heads ?? []).flatMap((h): UCLedgerRow[] => h.rows);
+    }, [tab, report, projectLedger, projectData]);
     const { html, csv } = useMemo((): { html: string; csv: (() => string) | null } => {
-        if (tab === "uc") return report ? { html: generateUCLedgerHtml(report), csv: () => generateUCLedgerCsv(report) } : { html: "", csv: null };
-        if (!projectData) return { html: "", csv: null };
+        if (tab === "uc") {
+            if (!report) return { html: "", csv: null };
+            const args = { ...report, view };
+            return { html: generateUCLedgerHtml(args), csv: () => generateUCLedgerCsv(args) };
+        }
+        if (!projectData || !projectLedger) return { html: "", csv: null };
         if (tab === "loan") {
-            const args = { doc, deptName, ...projectData };
+            const args = { doc, deptName, view, ...projectData };
             return { html: generateLoanLedgerHtml(args), csv: () => generateLoanLedgerCsv(args) };
         }
-        const args = { doc, deptName, financialYear, ledger: projectLedgerFor(projectData.heads, financialYear) };
+        const args = { doc, deptName, view, periodLabel: periodLabel || "All years", ledger: projectLedger };
         return { html: generateProjectLedgerHtml(args), csv: () => generateProjectLedgerCsv(args) };
-    }, [tab, report, projectData, financialYear, doc, deptName]);
+    }, [tab, report, projectData, projectLedger, periodLabel, doc, deptName, view]);
     const [blobUrl, setBlobUrl] = useState("");
     useEffect(() => {
         if (!html) { setBlobUrl(""); return; }
@@ -140,7 +186,7 @@ export const UCLedgerModal = ({
         return () => URL.revokeObjectURL(url);
     }, [html]);
 
-    const fileBase = `${{ uc: "UC-Ledger", project: "Project-Ledger", loan: "Loan-Expenditure" }[tab]}-${projectNo}${financialYear && tab !== "loan" ? `-FY${financialYear}` : ""}`;
+    const fileBase = `${{ uc: "UC-Ledger", project: "Project-Ledger", loan: "Loan-Expenditure" }[tab]}-${projectNo}${tab === "loan" ? "" : range ? `-${range.from || "start"}_to_${range.to || "today"}` : financialYear ? `-FY${financialYear}` : ""}${describeView(view).file}`;
 
     const handleDownloadPdf = async () => {
         if (!html) return;
@@ -184,13 +230,28 @@ export const UCLedgerModal = ({
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                     {/* A loan's own dates set the period in the loan tab */}
+                    {tab !== "loan" && periodChoice === CUSTOM && (["from", "to"] as const).map((end) => (
+                        <label key={end} className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500">
+                            {end === "from" ? "From" : "To"}
+                            <DateInputDMY
+                                value={custom[end]}
+                                onChange={(v) => setCustom((c) => ({ ...c, [end]: v }))}
+                                className="w-36 px-3 py-2 text-sm font-normal text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-900"
+                            />
+                        </label>
+                    ))}
                     {tab !== "loan" && <select
-                        value={financialYear}
-                        onChange={(e) => setFinancialYear(e.target.value)}
-                        disabled={loading}
-                        className="px-3 py-2 text-sm border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-900"
-                        title="Financial year"
+                        value={periodChoice}
+                        onChange={(e) => {
+                            // Start from the dates on show, to adjust them
+                            if (e.target.value === CUSTOM) setCustom(range ?? (financialYear ? fyRange(financialYear) : custom));
+                            setPeriodChoice(e.target.value);
+                        }}
+                        className="px-3 py-2 text-sm border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-900 max-w-[20rem]"
+                        title="Period"
                     >
+                        {ucPeriod && <option value={UC_PERIOD}>UC period: {rangeLabel(ucPeriod)}</option>}
+                        <option value={CUSTOM}>Between two dates…</option>
                         <option value="">{tab === "uc" ? "Default (PFMS: current FY · others: all years)" : "All years"}</option>
                         {years.map((y) => <option key={y} value={y}>FY {y}</option>)}
                     </select>}
@@ -200,7 +261,7 @@ export const UCLedgerModal = ({
                     <button onClick={() => iframeRef.current?.contentWindow?.print()} disabled={busy} className={`${btn} bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100`}>
                         <Printer className="w-4 h-4" /> Print
                     </button>
-                    <button onClick={handleDownloadPdf} disabled={busy || isDownloading} className={`${btn} bg-[#D97757] hover:bg-[#c66a4e] text-white`}>
+                    <button onClick={handleDownloadPdf} disabled={busy || isDownloading || (!!customError && tab !== "loan")} className={`${btn} bg-[#D97757] hover:bg-[#c66a4e] text-white`}>
                         {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Download PDF
                     </button>
                     <button
@@ -215,6 +276,7 @@ export const UCLedgerModal = ({
                     </button>
                 </div>
             </div>
+            <LedgerViewBar view={view} onChange={setView} rows={rows} hasLoans={tab !== "uc"} hiddenSorts={HIDDEN_SORTS[tab]} />
             <div className="flex-1 bg-zinc-300 relative min-h-0">
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm font-medium text-zinc-700 bg-zinc-300/80 z-10">

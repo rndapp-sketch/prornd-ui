@@ -8,6 +8,7 @@
  */
 import { FRAPPE_BASE_URL } from '@/utils/frappeUrl';
 import { isVoidRow, type UCLedgerRow } from '@/services/ucLedger';
+import type { DateRange } from '@/utils/ucPeriod';
 
 export interface LedgerRow extends UCLedgerRow {
     /** When Accounts entered it, e.g. "2026-08-31T14:55:32.8"; the ledger's order. */
@@ -72,15 +73,15 @@ export interface LedgerTotals {
 const zero = (): LedgerTotals => ({ fund: 0, loan: 0, settled: 0, committed: 0, paid: 0, availableCommit: 0, availablePayment: 0 });
 
 export interface ProjectLedgerHead extends LedgerHead {
-    /** Balances brought into the year; null when every year is shown. */
+    /** Balances brought into the period; null when everything is shown. */
     opening: { commit: number; payment: number } | null;
     totals: LedgerTotals;
 }
 
-/** The heads for one financial year ("2026-2027"), or for every year with "". */
-export function projectLedgerFor(heads: LedgerHead[], financialYear: string): { heads: ProjectLedgerHead[]; totals: LedgerTotals } {
-    const start = financialYear ? `${financialYear.slice(0, 4)}-04-01` : '';
-    const end = financialYear ? `${financialYear.slice(5)}-03-31` : '9999-12-31';
+/** The heads' entries between two dates, with the balances brought in and as on the end; everything with null. */
+export function projectLedgerFor(heads: LedgerHead[], period: DateRange | null): { heads: ProjectLedgerHead[]; totals: LedgerTotals } {
+    const start = period?.from || '';
+    const end = period?.to || '9999-12-31';
     const out = heads.map((head): ProjectLedgerHead => {
         const totals = zero();
         let commit = 0;
@@ -92,7 +93,10 @@ export function projectLedgerFor(heads: LedgerHead[], financialYear: string): { 
         };
         if (start) head.rows.filter((r) => day(r) < start).forEach(add);
         const opening = start ? { commit, payment } : null;
-        const rows = head.rows.filter((r) => day(r) >= start && day(r) <= end).map((r) => {
+        const inPeriod = head.rows.filter((r) => day(r) >= start && day(r) <= end);
+        // Accounts enters some receipts after or before their date; between dates, the date decides
+        if (period) inPeriod.sort((a, b) => day(a).localeCompare(day(b)) || at(a).localeCompare(at(b)));
+        const rows = inPeriod.map((r) => {
             add(r);
             if (!isVoidRow(r)) {
                 if (r.transactionType === 'LOAN') totals.loan += n(r.fundReceivedAmount);
@@ -101,8 +105,8 @@ export function projectLedgerFor(heads: LedgerHead[], financialYear: string): { 
                 totals.committed += n(r.commitAmount);
                 totals.paid += n(r.paymentAmount);
             }
-            // Accounts' own balances for the whole ledger; within a year they run on from the opening
-            return start ? { ...r, commitableBalance: commit, paymentBalance: payment } : r;
+            // Accounts' own balances for the whole ledger; within a period they run on from the opening
+            return period ? { ...r, commitableBalance: commit, paymentBalance: payment } : r;
         });
         totals.availableCommit = commit;
         totals.availablePayment = payment;

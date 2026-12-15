@@ -1,5 +1,6 @@
 import { withFrappeBase } from "@/utils/frappeUrl";
 import { isVoidRow, type UCLedgerRow, type UCLedgerTotals } from "@/services/ucLedger";
+import { DEFAULT_VIEW, describeView, isDefaultView, isFiltered, rowTotals, viewTables, type LedgerView, type ShownTable } from "@/utils/ledgerView";
 
 export interface UCLedgerHead {
     id: number;
@@ -19,8 +20,12 @@ export interface UCLedgerReport {
     heads: UCLedgerHead[];
     /** Heading of the report; "UC LEDGER" when not given. */
     title?: string;
+    /** Balances brought into the period, when the report covers dates. */
+    opening?: { commit: number; payment: number };
     /** Printed period, e.g. "01 Apr 2026 – 31 Mar 2027"; else from financialYear. */
     periodLabel?: string;
+    /** Entry types, statuses and order to show; everything in ledger order when not given. */
+    view?: LedgerView;
 }
 
 export const esc = (v: unknown) =>
@@ -28,7 +33,8 @@ export const esc = (v: unknown) =>
 
 export const num = (v: unknown) => Number(v) || 0;
 export const inr = (v: unknown) =>
-    `₹ ${num(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    // Rounded first, so a sum a hair below zero is not printed as -0.00
+    `₹ ${(Math.round(num(v) * 100) / 100 || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const amountCell = (v: unknown) => (v == null || num(v) === 0 ? "-" : inr(v));
 export const fmtDate = (v: unknown) =>
     v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-";
@@ -66,18 +72,53 @@ export const headSummary = (rows: UCLedgerRow[]) => {
 export const ucLedgerYearLabel = (financialYear: string) =>
     financialYear ? `FY ${financialYear}` : "Default view (PFMS: current FY · non-PFMS: all years)";
 
-function headTable(head: UCLedgerHead): string {
-    if (head.error) {
-        return `<p class="note error">Could not load this head: ${esc(head.error)}</p>`;
+/** Start of a table's total row: which rows it adds up. */
+export const totalLabel = (t: { name: string; rows: unknown[] }, view: LedgerView) =>
+    `Total — ${esc(t.name)}${isFiltered(view) ? ` (${t.rows.length} shown)` : ""}`;
+
+/** The account head over the particulars, when all heads are in one list. */
+export const headLine = (r: { headName?: string }) => (r.headName ? `<div class="sub"><b>${esc(r.headName)}</b></div>` : "");
+
+/** What a filtered or sorted report shows; nothing for the plain ledger. */
+export function viewBlock(view: LedgerView, rows: UCLedgerRow[], withAmounts = true): string {
+    if (isDefaultView(view)) return "";
+    const d = describeView(view);
+    const t = rowTotals(rows.map((r) => ({ ...r, isSettlement: r.transactionType === "LOAN_SETTLEMENT" })));
+    const amounts = ([["Received", t.received], ["Committed", t.committed], ["Paid", t.paid], ["Loan settled", t.settled]] as [string, number][])
+        .filter(([, v]) => Math.abs(v) >= 0.005).map(([label, v]) => `${label} ${inr(v)}`).join(" · ");
+    return `
+    <table class="meta">
+        <tr><td class="label">Showing</td><td><b>${esc(d.showing)}</b></td><td class="label">Entries</td><td>${rows.length}</td></tr>
+        <tr><td class="label">Sorted by</td><td${withAmounts ? "" : ` colspan="3"`}>${esc(d.sortedBy)}</td>${withAmounts ? `<td class="label">Total of these entries</td><td><b>${amounts || "-"}</b></td>` : ""}</tr>
+    </table>
+    <p class="note">The balance columns show the account head's balance just after each entry${isFiltered(view) ? ", counting the entries not shown here too" : ""}.</p>
+    ${isFiltered(view) && !rows.length ? `<p class="note"><b>No entries match this selection.</b></p>` : ""}`;
+}
+
+/** Says that the totals strip below it is not limited to the entries shown. */
+export const allEntriesNote = (view: LedgerView, what = "Project totals") =>
+    isFiltered(view) ? `<p class="note">${what}, all entries:</p>` : "";
+
+export const viewCsvLines = (view: LedgerView): unknown[][] => {
+    if (isDefaultView(view)) return [];
+    const d = describeView(view);
+    return [["Showing", d.showing], ["Sorted by", d.sortedBy]];
+};
+
+function headTable(table: ShownTable<UCLedgerHead, UCLedgerRow>, view: LedgerView): string {
+    if (table.error) {
+        return `<p class="note error">Could not load this head: ${esc(table.error)}</p>`;
     }
-    const s = headSummary(head.rows);
-    const rows = head.rows.map((r) => {
+    const s = headSummary(table.rows);
+    // The balances are the head's own, whichever of its rows are listed
+    const closing = table.head && headSummary(table.head.rows);
+    const rows = table.rows.map((r) => {
         const isOpening = r.transactionType === "OPENING_BALANCE";
         return `
         <tr class="${isVoidRow(r) ? "void" : ""}">
             <td class="nowrap">${fmtDate(r.transactionDate)}</td>
             <td class="nowrap">${esc(txnLabel(r))}</td>
-            <td>${esc(r.particulars || "")}${r.frapAppId ? `<div class="sub">${esc(r.frapAppId)}</div>` : ""}</td>
+            <td>${headLine(r)}${esc(r.particulars || "")}${r.frapAppId ? `<div class="sub">${esc(r.frapAppId)}</div>` : ""}</td>
             <td>${esc(r.refDetails || "")}${r.bmr ? `<div class="sub">BMR: ${esc(r.bmr)}</div>` : ""}</td>
             <td class="num">${isOpening ? "-" : amountCell(r.fundReceivedAmount)}</td>
             <td class="num">${amountCell(r.commitAmount)}</td>
@@ -109,12 +150,12 @@ function headTable(head: UCLedgerHead): string {
         </tbody>
         <tfoot>
             <tr>
-                <td colspan="4" class="num">Total — ${esc(head.name)}</td>
+                <td colspan="4" class="num">${totalLabel(table, view)}</td>
                 <td class="num">${inr(s.received)}</td>
                 <td class="num">${inr(s.committed)}</td>
-                <td class="num">${s.closingCommit == null ? "-" : inr(s.closingCommit)}</td>
+                <td class="num">${closing?.closingCommit == null ? "-" : inr(closing.closingCommit)}</td>
                 <td class="num">${inr(s.paid)}</td>
-                <td class="num">${inr(s.closing)}</td>
+                <td class="num">${closing ? inr(closing.closing) : "-"}</td>
                 <td></td>
             </tr>
         </tfoot>
@@ -126,6 +167,10 @@ export const totalsStrip = (cells: [string, number][]) =>
     `<table class="totals"><tr>
                 ${cells.map(([label, v]) => `<td style="width:${100 / cells.length}%"><span>${label}</span>${inr(v)}</td>`).join("\n                ")}
            </tr></table>`;
+
+/** The balances a dated report starts from, above its totals. */
+export const openingNote = (opening?: { commit: number; payment: number } | null) =>
+    opening ? `<p class="note">Opening balance: <b>${inr(opening.commit)}</b> to commit, <b>${inr(opening.payment)}</b> for payment. The totals are for the entries in this period; the balances are as on its last day.</p>` : "";
 
 /** The A4-landscape page every ledger report shares: header, project block, then `body`. */
 export function ledgerPage({ doc, deptName, title, period, body, source }: {
@@ -242,21 +287,22 @@ export const VOID_NOTE = `<p class="note">Struck-through rows are rejected or ca
 
 /** Printable A4-landscape UC Ledger report. */
 export function generateUCLedgerHtml(report: UCLedgerReport): string {
-    const { doc, totals } = report;
-    const anyVoid = report.heads.some((h) => h.rows.some(isVoidRow));
+    const { doc, totals, view = DEFAULT_VIEW } = report;
+    const tables = viewTables(report.heads, view);
+    const anyVoid = tables.some((t) => t.rows.some(isVoidRow));
 
     const totalsHtml = totals
         ? totalsStrip([
             ["Total Fund Received", totals.totalFundReceived],
             ["Total Committed", totals.totalCommitted],
             ["Total Paid", totals.totalPaid],
-            ["Available to Commit", totals.availableCommitAmount],
-            ["Available for Payment", totals.availablePaymentAmount],
+            [report.opening ? "Commitable Balance" : "Available to Commit", totals.availableCommitAmount],
+            [report.opening ? "Payment Balance" : "Available for Payment", totals.availablePaymentAmount],
         ])
         : `<p class="note error">Project totals could not be loaded${report.totalsError ? `: ${esc(report.totalsError)}` : ""}.</p>`;
 
     const headsHtml = report.heads.length
-        ? report.heads.map((h) => `<div class="head"><div class="head-title">${esc(h.name)}</div>${headTable(h)}</div>`).join("")
+        ? tables.map((t) => `<div class="head"><div class="head-title">${esc(t.name)}</div>${headTable(t, view)}</div>`).join("")
         : `<p class="note">No account heads with UC transactions for this project.</p>`;
 
     return ledgerPage({
@@ -264,7 +310,7 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
         deptName: report.deptName,
         title: report.title || "UC LEDGER",
         period: report.periodLabel || ucLedgerYearLabel(report.financialYear),
-        body: `${totalsHtml}
+        body: `${viewBlock(view, tables.flatMap((t) => t.rows))}${openingNote(report.opening)}${allEntriesNote(view)}${totalsHtml}
     ${headsHtml}
     ${anyVoid ? VOID_NOTE : ""}`,
         source: "Accounts Section (UC transactions)",
@@ -273,16 +319,18 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
 
 /** The report as CSV (one row per transaction, head in the first column). */
 export function generateUCLedgerCsv(report: UCLedgerReport): string {
+    const { view = DEFAULT_VIEW } = report;
     const lines: unknown[][] = [
         ["UC Ledger", report.doc.project_no, report.doc.project_title],
         ["Period", report.periodLabel || ucLedgerYearLabel(report.financialYear)],
+        ...viewCsvLines(view),
         [],
         ["Account Head", "Date", "Type", "Particulars", "Ref. Details", "BMR", "App ID", "Received", "Committed", "Commitable Balance", "Paid", "Payment Balance", "Status"],
     ];
-    for (const head of report.heads) {
-        for (const r of head.rows) {
+    for (const table of viewTables(report.heads, view)) {
+        for (const r of table.rows) {
             lines.push([
-                head.name, r.transactionDate, txnLabel(r), r.particulars, r.refDetails, r.bmr, r.frapAppId,
+                r.headName ?? table.name, r.transactionDate, txnLabel(r), r.particulars, r.refDetails, r.bmr, r.frapAppId,
                 r.transactionType === "OPENING_BALANCE" ? "" : r.fundReceivedAmount, r.commitAmount, r.commitableBalance, r.paymentAmount,
                 r.paymentBalance ?? r.balance, r.status,
             ]);
@@ -290,9 +338,10 @@ export function generateUCLedgerCsv(report: UCLedgerReport): string {
     }
     if (report.totals) {
         const t = report.totals;
-        lines.push([], ["Project totals"],
+        lines.push([], [isFiltered(view) ? "Project totals, all entries" : "Project totals"],
             ["Total Fund Received", t.totalFundReceived], ["Total Committed", t.totalCommitted], ["Total Paid", t.totalPaid],
             ["Available to Commit", t.availableCommitAmount], ["Available for Payment", t.availablePaymentAmount]);
+        if (report.opening) lines.push(["Opening Balance to Commit", report.opening.commit], ["Opening Balance for Payment", report.opening.payment]);
     }
     return toCsv(lines);
 }

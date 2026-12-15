@@ -28,8 +28,14 @@ export const fyOf = (from?: string | null, to?: string | null) => {
     return fyRange(fy).to === to ? fy : '';
 };
 
+/** Dates a ledger report covers, both included; "" leaves that end open. */
+export interface DateRange { from: string; to: string }
+
 const fmt = (iso?: string | null) =>
     iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+
+/** e.g. "01 Apr 2026 – 31 Mar 2027" */
+export const rangeLabel = ({ from, to }: DateRange) => `${from ? fmt(from) : 'Start'} – ${to ? fmt(to) : 'Today'}`;
 
 /** e.g. "FY 2026-2027 (01 Apr 2026 – 31 Mar 2027)", or "" when no period is set. */
 export const ucPeriodLabel = (doc: { uc_period_kind?: string | null; uc_period_from?: string | null; uc_period_to?: string | null }) => {
