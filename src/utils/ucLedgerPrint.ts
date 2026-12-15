@@ -23,14 +23,14 @@ export interface UCLedgerReport {
     periodLabel?: string;
 }
 
-const esc = (v: unknown) =>
+export const esc = (v: unknown) =>
     String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-const num = (v: unknown) => Number(v) || 0;
-const inr = (v: unknown) =>
+export const num = (v: unknown) => Number(v) || 0;
+export const inr = (v: unknown) =>
     `₹ ${num(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const amountCell = (v: unknown) => (v == null || num(v) === 0 ? "-" : inr(v));
-const fmtDate = (v: unknown) =>
+export const amountCell = (v: unknown) => (v == null || num(v) === 0 ? "-" : inr(v));
+export const fmtDate = (v: unknown) =>
     v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-";
 
 export const UC_TXN_LABELS: Record<string, string> = {
@@ -39,6 +39,8 @@ export const UC_TXN_LABELS: Record<string, string> = {
     COMMIT: "Commit",
     PAYMENT: "Payment",
     OPENING_BALANCE: "Opening Balance",
+    LOAN: "Loan Received",
+    LOAN_SETTLEMENT: "Loan Settlement",
 };
 
 export const txnLabel = (row: UCLedgerRow) => {
@@ -114,33 +116,29 @@ function headTable(head: UCLedgerHead): string {
     </table>`;
 }
 
-/** Printable A4-landscape UC Ledger report. */
-export function generateUCLedgerHtml(report: UCLedgerReport): string {
-    const { doc, totals } = report;
+/** The totals strip under the project block. */
+export const totalsStrip = (cells: [string, number][]) =>
+    `<table class="totals"><tr>
+                ${cells.map(([label, v]) => `<td style="width:${100 / cells.length}%"><span>${label}</span>${inr(v)}</td>`).join("\n                ")}
+           </tr></table>`;
+
+/** The A4-landscape page every ledger report shares: header, project block, then `body`. */
+export function ledgerPage({ doc, deptName, title, period, body, source }: {
+    doc: Record<string, any>;
+    deptName?: string;
+    title: string;
+    period: string;
+    body: string;
+    source: string;
+}): string {
     const now = new Date().toLocaleString("en-IN", {
         day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true,
     });
-    const anyVoid = report.heads.some((h) => h.rows.some(isVoidRow));
-
-    const totalsHtml = totals
-        ? `<table class="totals"><tr>
-                <td><span>Total Fund Received</span>${inr(totals.totalFundReceived)}</td>
-                <td><span>Total Committed</span>${inr(totals.totalCommitted)}</td>
-                <td><span>Total Paid</span>${inr(totals.totalPaid)}</td>
-                <td><span>Available to Commit</span>${inr(totals.availableCommitAmount)}</td>
-                <td><span>Available for Payment</span>${inr(totals.availablePaymentAmount)}</td>
-           </tr></table>`
-        : `<p class="note error">Project totals could not be loaded${report.totalsError ? `: ${esc(report.totalsError)}` : ""}.</p>`;
-
-    const headsHtml = report.heads.length
-        ? report.heads.map((h) => `<div class="head"><div class="head-title">${esc(h.name)}</div>${headTable(h)}</div>`).join("")
-        : `<p class="note">No account heads with UC transactions for this project.</p>`;
-
     return withFrappeBase(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>${esc(report.title ? report.title.charAt(0) + report.title.slice(1).toLowerCase() : "UC Ledger")} — ${esc(doc.project_no)}</title>
+<title>${esc(title.charAt(0) + title.slice(1).toLowerCase())} — ${esc(doc.project_no)}</title>
 <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: "Times New Roman", Times, serif; font-size: 9.5pt; color: #111; background: #ccc; }
@@ -192,7 +190,7 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
             <div class="sub">Research and Development Section</div>
         </div>
     </div>
-    <h1>${esc(report.title || "UC LEDGER")}</h1>
+    <h1>${esc(title)}</h1>
     <table class="meta">
         <tr>
             <td class="label">Project No.</td><td>${esc(doc.project_no || "-")}</td>
@@ -203,18 +201,16 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
         <tr><td class="label">Project Title</td><td colspan="3">${esc(doc.project_title || "-")}</td></tr>
         <tr>
             <td class="label">Principal Investigator</td><td>${esc(doc.principal_investigator_name || "-")}</td>
-            <td class="label">Department / Centre</td><td>${esc(report.deptName || doc.implementation_department || "-")}</td>
+            <td class="label">Department / Centre</td><td>${esc(deptName || doc.implementation_department || "-")}</td>
         </tr>
         <tr>
             <td class="label">Funding Agency</td><td>${esc(doc.funding_agency_name || "-")}</td>
-            <td class="label">Period</td><td>${esc(report.periodLabel || ucLedgerYearLabel(report.financialYear))}</td>
+            <td class="label">Period</td><td>${esc(period)}</td>
         </tr>
     </table>
-    ${totalsHtml}
-    ${headsHtml}
-    ${anyVoid ? `<p class="note">Struck-through rows are rejected or cancelled — listed for reference, they don't change the balances.</p>` : ""}
+    ${body}
     <div class="footer">
-        <span>Source: Accounts Section (UC transactions)</span>
+        <span>Source: ${esc(source)}</span>
         <span>Printed on: ${now}</span>
     </div>
 </div>
@@ -222,13 +218,50 @@ export function generateUCLedgerHtml(report: UCLedgerReport): string {
 </html>`);
 }
 
-/** The report as CSV (one row per transaction, head in the first column). */
-export function generateUCLedgerCsv(report: UCLedgerReport): string {
+export const toCsv = (lines: unknown[][]) => {
     const cell = (v: unknown) => {
         const s = String(v ?? "");
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = [
+    return lines.map((l) => l.map(cell).join(",")).join("\n");
+};
+
+export const VOID_NOTE = `<p class="note">Struck-through rows are rejected or cancelled — listed for reference, they don't change the balances.</p>`;
+
+/** Printable A4-landscape UC Ledger report. */
+export function generateUCLedgerHtml(report: UCLedgerReport): string {
+    const { doc, totals } = report;
+    const anyVoid = report.heads.some((h) => h.rows.some(isVoidRow));
+
+    const totalsHtml = totals
+        ? totalsStrip([
+            ["Total Fund Received", totals.totalFundReceived],
+            ["Total Committed", totals.totalCommitted],
+            ["Total Paid", totals.totalPaid],
+            ["Available to Commit", totals.availableCommitAmount],
+            ["Available for Payment", totals.availablePaymentAmount],
+        ])
+        : `<p class="note error">Project totals could not be loaded${report.totalsError ? `: ${esc(report.totalsError)}` : ""}.</p>`;
+
+    const headsHtml = report.heads.length
+        ? report.heads.map((h) => `<div class="head"><div class="head-title">${esc(h.name)}</div>${headTable(h)}</div>`).join("")
+        : `<p class="note">No account heads with UC transactions for this project.</p>`;
+
+    return ledgerPage({
+        doc,
+        deptName: report.deptName,
+        title: report.title || "UC LEDGER",
+        period: report.periodLabel || ucLedgerYearLabel(report.financialYear),
+        body: `${totalsHtml}
+    ${headsHtml}
+    ${anyVoid ? VOID_NOTE : ""}`,
+        source: "Accounts Section (UC transactions)",
+    });
+}
+
+/** The report as CSV (one row per transaction, head in the first column). */
+export function generateUCLedgerCsv(report: UCLedgerReport): string {
+    const lines: unknown[][] = [
         ["UC Ledger", report.doc.project_no, report.doc.project_title],
         ["Period", report.periodLabel || ucLedgerYearLabel(report.financialYear)],
         [],
@@ -249,5 +282,5 @@ export function generateUCLedgerCsv(report: UCLedgerReport): string {
             ["Total Fund Received", t.totalFundReceived], ["Total Committed", t.totalCommitted], ["Total Paid", t.totalPaid],
             ["Available to Commit", t.availableCommitAmount], ["Available for Payment", t.availablePaymentAmount]);
     }
-    return lines.map((l) => l.map(cell).join(",")).join("\n");
+    return toCsv(lines);
 }

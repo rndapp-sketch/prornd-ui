@@ -4,6 +4,8 @@ import { useFrappePostCall } from "frappe-react-sdk";
 import { BookOpenText, Download, FileSpreadsheet, Loader2, Printer, RefreshCw, X } from "lucide-react";
 import { fetchUCLedger, fetchUCTotals, financialYearsSince } from "@/services/ucLedger";
 import { generateUCLedgerCsv, generateUCLedgerHtml, type UCLedgerHead, type UCLedgerReport } from "@/utils/ucLedgerPrint";
+import { fetchProjectLedger, loanLedgers, projectLedgerFor, withLoanDetails, type LedgerHead, type LoanLedger } from "@/services/projectLedger";
+import { generateLoanLedgerCsv, generateLoanLedgerHtml, generateProjectLedgerCsv, generateProjectLedgerHtml } from "@/utils/projectLedgerPrint";
 import { htmlToPdfBytes } from "@/utils/pdfBundle";
 import { isOverheadProjectNo } from "@/services/overheadLedger";
 
@@ -18,9 +20,17 @@ const download = (blob: Blob, filename: string) => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
+type Tab = "uc" | "project" | "loan";
+const TABS: { key: Tab; label: string; hint: string }[] = [
+    { key: "uc", label: "UC Ledger", hint: "Entries that count for the UC; loans are left out" },
+    { key: "project", label: "Project Ledger", hint: "Every entry of the project, loans included" },
+    { key: "loan", label: "Loan Expenditure", hint: "What was committed and paid while each loan was open" },
+];
+
 /**
- * UC Ledger report of a UC Request's project — from the Accounts section's UC
- * transactions — viewable, printable and downloadable (PDF / CSV).
+ * Ledger reports of a UC Request's project, from the Accounts section: the UC ledger, the
+ * whole project ledger, and the expenditure during each loan. Each is viewable, printable
+ * and downloadable (PDF / CSV).
  */
 export const UCLedgerModal = ({
     doc, deptName, onClose,
@@ -32,9 +42,14 @@ export const UCLedgerModal = ({
     const projectNo: string = doc.project_no;
     const years = useMemo(() => financialYearsSince(doc.prj_start_date), [doc.prj_start_date]);
     const [financialYear, setFinancialYear] = useState("");
+    const [tab, setTab] = useState<Tab>("uc");
     const [report, setReport] = useState<UCLedgerReport | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const [ucLoading, setLoading] = useState(true);
+    const [ucError, setError] = useState<string | null>(null);
+    // The project ledger and the loans come from the same entries, read when either tab is first opened
+    const [projectData, setProjectData] = useState<{ heads: LedgerHead[]; loans: LoanLedger[] } | null>(null);
+    const [projectError, setProjectError] = useState<string | null>(null);
+    const [pdfError, setPdfError] = useState<string | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
     const [isDownloading, setIsDownloading] = useState(false);
     const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -81,51 +96,105 @@ export const UCLedgerModal = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectNo, financialYear, reloadKey]);
 
-    const html = useMemo(() => (report ? generateUCLedgerHtml(report) : ""), [report]);
+    const needsProject = tab !== "uc";
+    useEffect(() => {
+        if (!needsProject || projectData) return;
+        let cancelled = false;
+        setProjectError(null);
+        (async () => {
+            try {
+                const heads = await fetchProjectLedger(projectNo);
+                const loans = await withLoanDetails(projectNo, loanLedgers(heads));
+                if (!cancelled) setProjectData({ heads, loans });
+            } catch (err) {
+                if (!cancelled) setProjectError((err as Error)?.message || String(err));
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [needsProject, projectData, projectNo, reloadKey]);
+
+    const loading = needsProject ? !projectData && !projectError : ucLoading;
+    const error = pdfError || (needsProject ? projectError : ucError);
+    const reload = () => {
+        setPdfError(null);
+        setProjectData(null);
+        setProjectError(null);
+        setReloadKey((k) => k + 1);
+    };
+
+    const { html, csv } = useMemo((): { html: string; csv: (() => string) | null } => {
+        if (tab === "uc") return report ? { html: generateUCLedgerHtml(report), csv: () => generateUCLedgerCsv(report) } : { html: "", csv: null };
+        if (!projectData) return { html: "", csv: null };
+        if (tab === "loan") {
+            const args = { doc, deptName, ...projectData };
+            return { html: generateLoanLedgerHtml(args), csv: () => generateLoanLedgerCsv(args) };
+        }
+        const args = { doc, deptName, financialYear, ledger: projectLedgerFor(projectData.heads, financialYear) };
+        return { html: generateProjectLedgerHtml(args), csv: () => generateProjectLedgerCsv(args) };
+    }, [tab, report, projectData, financialYear, doc, deptName]);
     const [blobUrl, setBlobUrl] = useState("");
     useEffect(() => {
-        if (!html) return;
+        if (!html) { setBlobUrl(""); return; }
         const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
         setBlobUrl(url);
         return () => URL.revokeObjectURL(url);
     }, [html]);
 
-    const fileBase = `UC-Ledger-${projectNo}${financialYear ? `-FY${financialYear}` : ""}`;
+    const fileBase = `${{ uc: "UC-Ledger", project: "Project-Ledger", loan: "Loan-Expenditure" }[tab]}-${projectNo}${financialYear && tab !== "loan" ? `-FY${financialYear}` : ""}`;
 
     const handleDownloadPdf = async () => {
         if (!html) return;
         setIsDownloading(true);
+        setPdfError(null);
         try {
             const bytes = await htmlToPdfBytes(html, "landscape");
             download(new Blob([bytes], { type: "application/pdf" }), `${fileBase}.pdf`);
         } catch (err: any) {
-            setError(`PDF could not be generated: ${err?.message || err}`);
+            setPdfError(`PDF could not be generated: ${err?.message || err}`);
         } finally {
             setIsDownloading(false);
         }
     };
 
     const btn = "inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium disabled:opacity-50";
-    const busy = loading || !report;
+    const busy = loading || !html;
 
     return createPortal(
         <div className="fixed inset-0 bg-black/70 flex flex-col z-[99999]">
             <div className="flex items-center justify-between gap-3 flex-wrap px-6 py-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
                 <h3 className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                    <BookOpenText className="w-4 h-4 text-[#D97757]" /> UC Ledger — {projectNo}
+                    <BookOpenText className="w-4 h-4 text-[#D97757]" /> Ledger — {projectNo}
                 </h3>
+                <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 p-1" role="tablist" aria-label="Ledger">
+                    {TABS.map((t) => (
+                        <button
+                            key={t.key}
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === t.key}
+                            title={t.hint}
+                            onClick={() => { setTab(t.key); setPdfError(null); }}
+                            className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${tab === t.key
+                                ? "bg-white dark:bg-zinc-950 text-[#D97757] shadow-sm"
+                                : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"}`}
+                        >
+                            {t.label}
+                        </button>
+                    ))}
+                </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                    <select
+                    {/* A loan's own dates set the period in the loan tab */}
+                    {tab !== "loan" && <select
                         value={financialYear}
                         onChange={(e) => setFinancialYear(e.target.value)}
                         disabled={loading}
                         className="px-3 py-2 text-sm border border-zinc-300 dark:border-zinc-600 rounded-lg bg-white dark:bg-zinc-900"
                         title="Financial year"
                     >
-                        <option value="">Default (PFMS: current FY · others: all years)</option>
+                        <option value="">{tab === "uc" ? "Default (PFMS: current FY · others: all years)" : "All years"}</option>
                         {years.map((y) => <option key={y} value={y}>FY {y}</option>)}
-                    </select>
-                    <button onClick={() => setReloadKey((k) => k + 1)} disabled={loading} className={`${btn} bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100`} title="Reload">
+                    </select>}
+                    <button onClick={reload} disabled={loading} className={`${btn} bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100`} title="Reload">
                         <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
                     </button>
                     <button onClick={() => iframeRef.current?.contentWindow?.print()} disabled={busy} className={`${btn} bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100`}>
@@ -135,13 +204,13 @@ export const UCLedgerModal = ({
                         {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Download PDF
                     </button>
                     <button
-                        onClick={() => report && download(new Blob(["﻿" + generateUCLedgerCsv(report)], { type: "text/csv;charset=utf-8" }), `${fileBase}.csv`)}
+                        onClick={() => csv && download(new Blob(["﻿" + csv()], { type: "text/csv;charset=utf-8" }), `${fileBase}.csv`)}
                         disabled={busy}
                         className={`${btn} border border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-300 hover:border-[#D97757] hover:text-[#D97757]`}
                     >
                         <FileSpreadsheet className="w-4 h-4" /> Excel (CSV)
                     </button>
-                    <button onClick={onClose} className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500" aria-label="Close UC Ledger">
+                    <button onClick={onClose} className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500" aria-label="Close ledger">
                         <X className="w-5 h-5" />
                     </button>
                 </div>
@@ -149,7 +218,7 @@ export const UCLedgerModal = ({
             <div className="flex-1 bg-zinc-300 relative min-h-0">
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm font-medium text-zinc-700 bg-zinc-300/80 z-10">
-                        <Loader2 className="w-4 h-4 animate-spin" /> Loading UC ledger from Accounts…
+                        <Loader2 className="w-4 h-4 animate-spin" /> Loading {needsProject ? "the project ledger" : "UC ledger"} from Accounts…
                     </div>
                 )}
                 {error && (
@@ -157,7 +226,7 @@ export const UCLedgerModal = ({
                         {error}
                     </div>
                 )}
-                {blobUrl && <iframe ref={iframeRef} src={blobUrl} className="w-full h-full border-0" title="UC Ledger" />}
+                {blobUrl && <iframe ref={iframeRef} src={blobUrl} className="w-full h-full border-0" title={TABS.find((t) => t.key === tab)?.label} />}
             </div>
         </div>,
         document.body,
@@ -175,7 +244,7 @@ export const UCLedgerCard = ({ doc, deptName }: { doc: Record<string, any>; dept
             <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
                 <h3 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">UC Ledger</h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
-                    Fund received, commitments and payments of this project, head-wise, from the Accounts section.
+                    UC ledger, whole project ledger and loan expenditure of this project, head-wise, from the Accounts section.
                 </p>
                 <button
                     onClick={() => setOpen(true)}
