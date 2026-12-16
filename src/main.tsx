@@ -134,6 +134,7 @@ import TopUpFellowshipFacultyAdmission from './pages/application/TopUpFellowship
 import SalaryModule from './pages/application/SalaryModule';
 import ResearchHighlights from './pages/ResearchHighlights';
 import KafkaMessages from './pages/KafkaMessages';
+import LegacyExcelUpload from './pages/LegacyExcelUpload';
 import ProjectStaffAttendance from './pages/ProjectStaffAttendance';
 import ProjectStaffDetailsList from './pages/ProjectStaffDetailsList';
 import ProjectStaffCreate from './pages/ProjectStaffCreate';
@@ -147,6 +148,7 @@ import LeaveModule from './pages/LeaveModule.tsx';
 import LeaveModuleForm from './pages/LeaveModuleForm.tsx';
 import LeaveModuleDetails from './pages/LeaveModuleDetails.tsx';
 import FormApplication from './pages/FormApplication.tsx';
+import MyLegacyProjects from './pages/MyLegacyProjects.tsx';
 import { ProjectSearch } from './pages/ProjectSearch.tsx';
 import ConsultancyInvoice from './pages/ConsultancyInvoice.tsx';
 import ConsultancyInvoiceDetails from './pages/ConsultancyInvoiceDetails.tsx';
@@ -1298,6 +1300,14 @@ const router = createBrowserRouter(
                     ),
                 },
                 {
+                    path: "tools/legacy-excel-upload",
+                    element: (
+                        <AuthRouteWrapper allowedRole={["staff, RnD", "System Manager"]}>
+                            <LegacyExcelUpload />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
                     path: "salary-module",
                     element: (
                         <AuthRouteWrapper allowedRole="staff, RnD">
@@ -1327,6 +1337,14 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User">
                             <FormApplication />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
+                    path: "my-legacy-projects",
+                    element: (
+                        <AuthRouteWrapper allowedRole="Permanent Employee">
+                            <MyLegacyProjects />
                         </AuthRouteWrapper>
                     ),
                 },

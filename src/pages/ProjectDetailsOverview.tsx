@@ -25,6 +25,8 @@ import { useSearchParams } from "react-router-dom";
 import { Textarea } from "@/components/ui/textarea";
 
 import FundDetails from "../components/FundDetails";
+import LegacyProjectExcel from "../components/LegacyProjectExcel";
+import { useLegacyFiles } from "@/hooks/useLegacyFiles";
 // Disbursal of Honorarium moved to separate page
 import {
     ArrowLeftIcon,
@@ -73,6 +75,7 @@ import {
     LockIcon,
     UnlockIcon,
     CircleDotIcon,
+    ArchiveIcon,
     Receipt,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -3443,6 +3446,9 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
     const [activityViewType, setActivityViewType] = useState<"fund" | "sanction">("sanction");
     const activityStreamRef = useRef<ActivityStreamHandle>(null);
     const { currentUser } = useFrappeAuth();
+    // SWR dedupes this with the identical call inside LegacyProjectExcel.
+    const { data: legacyFilesData } = useLegacyFiles(projectName);
+    const hasLegacyRecord = Boolean(legacyFilesData?.message?.has_mapping);
     const { data, error, isLoading, mutate } = useFrappeGetDoc(
         "Project Registration",
         projectName ?? "",
@@ -4621,6 +4627,16 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
             inactiveClass: "border-[#E4E4E7] bg-white text-[#52525B] hover:bg-[#F4F4F5] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8]",
             iconClass: "text-[#71717A] dark:text-[#A1A1AA]",
         },
+        ...(hasLegacyRecord
+            ? [{
+                id: "legacy-records",
+                label: "Legacy Records",
+                icon: ArchiveIcon,
+                activeClass: "bg-[#B45309] border-[#B45309] text-white shadow-sm",
+                inactiveClass: "border-[#FDE68A] bg-[#FFFBEB]/65 text-[#B45309] hover:bg-[#FFFBEB] dark:border-[#F59E0B]/30 dark:bg-[#F59E0B]/10 dark:text-[#FCD34D]",
+                iconClass: "text-[#B45309] dark:text-[#FCD34D]",
+            }]
+            : []),
         {
             id: "help",
             label: "Operation Guideline",
@@ -4901,7 +4917,7 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                     <div
                         className={cn(
                             "bg-white dark:bg-[#27272A] rounded-xl border border-[#D4D4D8] dark:border-[#52525B] shadow-sm overflow-hidden",
-                            activeTab === "ledger" ? "lg:col-span-4" : "lg:col-span-3",
+                            (activeTab === "ledger" || activeTab === "legacy-records") ? "lg:col-span-4" : "lg:col-span-3",
                         )}
                     >
                         <div className="border-b border-[#D4D4D8] dark:border-[#52525B] bg-[#FAFAF9] dark:bg-[#27272A]">
@@ -7645,6 +7661,10 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                 />
                             )}
 
+                            {activeTab === "legacy-records" && (
+                                <LegacyProjectExcel docname={projectName!} />
+                            )}
+
                             {activeTab === "help" && (() => {
                                 const sanctions = normalizeResponse(sanctionData);
                                 const hasSanctionRecord = sanctions.length > 0;
@@ -7829,7 +7849,7 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                     <aside
                         className={cn(
                             "lg:col-span-1 space-y-4 lg:sticky lg:top-28 lg:self-start",
-                            activeTab === "ledger" && "hidden",
+                            (activeTab === "ledger" || activeTab === "legacy-records") && "hidden",
                         )}
                     >
                         {/* Latest activity: not shown once the project is approved (Sanction/Fund activity on the sanction tab stays) */}
