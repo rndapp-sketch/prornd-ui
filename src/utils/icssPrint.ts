@@ -103,8 +103,26 @@ const fmtLabel = (key: string, domLabelMap: Record<string, string> = {}): string
     FIELD_LABELS[key] ||
     key.replace(/^(sp_|icss_|dp_|pp_|rr_|amc_|rate_contract_)/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+// AMC GST is entered as a Rs amount; print it with the rate it works out to on the
+// taxable value (AMC value + other charges), e.g. "₹ 27.00 @ 18.00 %". Same rule as
+// the live form. The AMC value falls back to computing it from the value type, for
+// records saved before amc_computed_value was filled in.
+const fmtAmcGst = (val: any, data: Record<string, any>): string => {
+    const gst = Number(val) || 0;
+    const amcValue = Number(data.amc_computed_value) || (
+        data.amc_value_type === "Percentage"
+            ? ((Number(data.basic_value_bv_of_the_po) || 0) * (Number(data.amc_value_percentage) || 0)) / 100
+            : Number(data.amc_value) || 0
+    );
+    const taxable = amcValue + (Number(data.amc_other_charges) || 0);
+    const amount = "₹ " + fmtNum(gst);
+    if (gst <= 0 || taxable <= 0) return amount;
+    return `${amount} @ ${(Math.round((gst / taxable) * 10000) / 100).toFixed(2)} %`;
+};
+
 const fmtValue = (key: string, val: any, data: Record<string, any> = {}, domMap: Record<string, string> = {}, linkOpts: Record<string, any[]> = {}, domLabelMap: Record<string, string> = {}): string => {
     if (BOOL_FIELDS.has(key)) return yesNo(val);
+    if (key === "amc_gst" && !isNaN(Number(val))) return fmtAmcGst(val, data);
     if (AMOUNT_FIELDS.has(key) && !isNaN(Number(val)))
         return "₹ " + fmtNum(val);
 

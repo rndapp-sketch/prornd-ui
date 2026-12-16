@@ -2,6 +2,7 @@
 import { safeStorage } from "@/lib/safeStorage";
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { capSalaryGap, hasTenureGapIn, toYyyyMm, type SalaryGap, type SalaryGapRange } from "@/utils/salaryGap";
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { useFrappePostCall, useFrappeAuth } from "frappe-react-sdk";
@@ -12,16 +13,19 @@ import {
     ArrowLeft, Loader2, Search, Download, RefreshCw,
     User, IndianRupee, AlertCircle, ChevronUp, ChevronDown,
     Printer, Eye, Calendar, Building2, UserCheck, X,
-    ChevronRight, Briefcase, Edit3, RotateCcw,
+    ChevronRight, Briefcase, Edit3, RotateCcw, Save,
     TrendingDown, CalendarClock, Lock, Unlock, ExternalLink,
-    FolderKanban, Tags, CheckCircle2, Clock, XCircle, Info, LogOut, TimerOff
-} from "lucide-react";
+    FolderKanban, Tags, CheckCircle2, Clock, XCircle, Info, LogOut, TimerOff, History, ChevronsLeftRight, ChevronsRightLeft } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { DepartmentName } from "@/components/DepartmentName";
 import { SalaryHistoryModal } from "@/components/SalaryHistoryModal";
 import { useUserRoles } from "@/components/UserRole";
 import { HScrollArea } from "@/components/HScrollArea";
-import { isConsultancyToResearchProject } from "@/constants/consultancyToResearchProjects";
+import SalaryRowModal from "@/components/SalaryRowModal";
+import SalaryProcessedTable from "@/components/SalaryProcessedTable";
+import SalaryPendingTable from "@/components/SalaryPendingTable";
+import SalaryDraftHistory from "@/components/SalaryDraftHistory";
+import { DEFAULT_HIGHLIGHT_COLOR, highlightProjectNo, normalizeProjectNo, useResearchHighlights } from "@/hooks/useResearchHighlights";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -36,11 +40,15 @@ interface StaffRecord {
     /** Start of the unbroken service block that ends at term_completion_date. Earlier tenure rows that run
      *  straight into the current extension are merged in, so the first part of the month is still paid. */
     service_start_date?: string;
+    /** Every tenure row, used to spot a gap between two tenures in the selected month */
+    tenures?: { start: string; end: string }[];
     term_completion_date: string;
     basic_salary: number;
     hra: number;
     hra_percent: number;
     medical_allowance: number;
+    /** ps_ta_amount: pre-fills the TA deduction, in full even for a part month */
+    travel_allowance: number;
     hostel: number;
     workflow_state: string;
     project_no?: string;
@@ -49,25 +57,10 @@ interface StaffRecord {
     ps_hostel?: string | number;
 }
 
-interface SalaryGapRange {
-    from: string;
-    to: string;
-    days: number;
-}
-
 interface TenureSummary {
     total_months_worked: number;
     total_gap_days: number;
     gap_ranges: SalaryGapRange[];
-}
-
-interface SalaryGap {
-    has_gap: true;
-    gap_days: number;
-    gap_ranges: SalaryGapRange[];
-    total_days_in_month: number;
-    payable_days: number;
-    prorated_basic_salary: number;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -128,6 +121,17 @@ const fmtDate = (d: string) => {
     catch { return d; }
 };
 
+/** "01 Nov 2026 – 13 Nov 2026, 19 Nov 2026 – 30 Nov 2026" */
+const formatRanges = (ranges: SalaryGapRange[]) => ranges.map(g => `${fmtDate(g.from)} – ${fmtDate(g.to)}`).join(", ");
+
+// A configured highlight colour is tinted so the text stays readable; the full colour is the left stripe.
+const HIGHLIGHT_ROW_CLASS = "[&>td]:!bg-[color-mix(in_srgb,var(--row-hl)_28%,white)] [&.group:hover>td]:!bg-[color-mix(in_srgb,var(--row-hl)_40%,white)] dark:[&>td]:!bg-[color-mix(in_srgb,var(--row-hl)_35%,#18181b)] dark:[&.group:hover>td]:!bg-[color-mix(in_srgb,var(--row-hl)_45%,#18181b)] shadow-[inset_6px_0_0_0_var(--row-hl)]";
+
+const highlightRowProps = (h?: { select_color_to_highlight?: string; description?: string }) =>
+    h?.select_color_to_highlight
+        ? { style: { "--row-hl": h.select_color_to_highlight } as React.CSSProperties, title: h.description || undefined }
+        : {};
+
 /** Calculate days in selected month and year. */
 const getDaysInMonth = (year: number, month: number): number => {
     return new Date(year, month + 1, 0).getDate();
@@ -136,6 +140,26 @@ const getDaysInMonth = (year: number, month: number): number => {
 /** Calculate working days dynamically based on joining date, term completion, and selected month/year. */
 /** Start of the continuous service block containing the latest tenure row. Tenure rows that touch or overlap
  *  (next joining within a day of the previous term end) belong to the same block; a real gap starts a new one. */
+/** Days of the month covered by any tenure (several tenure rows, or an earlier block of service), without double counting. */
+const calcCoveredDays = (ranges: { start: string; end?: string }[], year: number, month: number): number => {
+    const DAY = 86400000;
+    const monthStart = Date.UTC(year, month, 1);
+    const monthEnd = Date.UTC(year, month + 1, 0);
+    const iso = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`);
+    const spans = ranges
+        .filter(r => r.start && !isNaN(iso(r.start)))
+        .map(r => ({ from: Math.max(iso(r.start), monthStart), to: Math.min(r.end && !isNaN(iso(r.end)) ? iso(r.end) : Infinity, monthEnd) }))
+        .filter(r => r.from <= r.to)
+        .sort((a, b) => a.from - b.from);
+    let days = 0;
+    let coveredTo = -Infinity;
+    for (const r of spans) {
+        const from = Math.max(r.from, coveredTo + DAY);
+        if (from <= r.to) { days += Math.round((r.to - from) / DAY) + 1; coveredTo = r.to; }
+    }
+    return days;
+};
+
 const continuousServiceStart = (tenures: { start: string; end: string }[]): string | undefined => {
     const rows = tenures
         .filter(t => t.start && !isNaN(new Date(t.start).getTime()))
@@ -297,6 +321,11 @@ const numToWords = (num: number): string => {
     return words.trim() + " Rupees Only";
 };
 
+const travelAllowanceOf = (row: { ps_ta?: unknown; ps_ta_amount?: unknown }): number =>
+    String(row.ps_ta || "").trim().toLowerCase() === "yes"
+        ? Math.max(0, Math.round(Number(row.ps_ta_amount) || 0))
+        : 0;
+
 // Map raw Frappe row → StaffRecord using exact ps_* field names
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getHRADeduction = (r: StaffRecord, proRataHRA: number): number => {
@@ -319,6 +348,9 @@ const mapRow = (row: any): StaffRecord => {
     const maAmount = maRaw === "yes" || maRaw === "1" || maRaw === "true"
         ? 1250
         : Math.round(parseFloat(row.ps_ma || "0") > 0 ? parseFloat(row.ps_ma) : 0);
+
+    // TA: the amount applies only when ps_ta is Yes
+    const taAmount = travelAllowanceOf(row);
 
     // Hostel: "yes"/"no" or numeric
     const hostelRaw = String(row.ps_hostel || "").toLowerCase();
@@ -345,6 +377,7 @@ const mapRow = (row: any): StaffRecord => {
         hra: hraAmount,
         hra_percent: hraPercent,
         medical_allowance: maAmount,
+        travel_allowance: taAmount,
         hostel: hostelAmount,
         workflow_state: row.workflow_state || "Approved",
         project_no: (row.project_no ? String(row.project_no).trim() : "") || "—",
@@ -354,7 +387,18 @@ const mapRow = (row: any): StaffRecord => {
     };
 };
 
-type SortKey = keyof StaffRecord;
+// Record fields, plus columns whose value is looked up or calculated per row
+type Overrides = Record<string, Partial<EditableInputs>>;
+const NO_OVERRIDES: Overrides = {};
+/** Side panel width in %, leaving room for both sides */
+const clampPanel = (pct: number) => Math.min(70, Math.max(28, pct));
+const DRAFT_CATEGORIES = ["research", "consultancy"] as const;
+type DraftCategory = typeof DRAFT_CATEGORIES[number];
+
+type SortKey = keyof StaffRecord
+    | "scheme" | "gap" | "hostel_col" | "days" | "amt_days" | "hra_days" | "ma_days" | "arrear" | "gross"
+    | "hra_ded" | "medical_ded" | "ptax" | "ta" | "id_card" | "electricity" | "other_ded" | "total_ded"
+    | "net" | "comment" | "remarks";
 
 // Staff who have worked more than this many months need a fresh appointment before salary can continue
 const MAX_SERVICE_MONTHS = 33;
@@ -387,6 +431,30 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const canViewAllStaff = roles?.includes("staff, RnD") ?? false;
 
     const [records, setRecords] = useState<StaffRecord[]>([]);
+    // Row highlighting is configured under Tools → Research Highlights
+    const { highlights, highlightOf } = useResearchHighlights();
+    // One legend entry per colour + title, with the number of staff it covers
+    const highlightLegend = useMemo(() => {
+        const entries = new Map<string, { color: string; title: string; projects: Set<string>; staff: number }>();
+        highlights.forEach(h => {
+            const color = (h.select_color_to_highlight || DEFAULT_HIGHLIGHT_COLOR).toLowerCase();
+            const title = h.title?.trim() || h.project_category || "Untitled";
+            const key = `${color}|${title}`;
+            const entry = entries.get(key) ?? { color, title, projects: new Set<string>(), staff: 0 };
+            entry.projects.add(normalizeProjectNo(highlightProjectNo(h)));
+            entries.set(key, entry);
+        });
+        entries.forEach(e => { e.staff = records.filter(r => e.projects.has(normalizeProjectNo(r.project_no))).length; });
+        return [...entries.values()].sort((a, b) => a.title.localeCompare(b.title));
+    }, [highlights, records]);
+    // Lets staff switch the row colours off; remembered in this browser.
+    const [highlightOn, setHighlightOn] = useState(() => {
+        try { return localStorage.getItem("salary_highlight") !== "off"; } catch { return true; }
+    });
+    const toggleHighlight = () => {
+        setHighlightOn(!highlightOn);
+        try { localStorage.setItem("salary_highlight", highlightOn ? "off" : "on"); } catch { /* not remembered */ }
+    };
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [search, setSearch] = useState("");
@@ -438,7 +506,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const [resultsModalOpen, setResultsModalOpen] = useState(false);
 
     // Editable Inputs state mapped by record's docName (storing only overrides!)
-    const [overrides, setOverrides] = useState<Record<string, Partial<EditableInputs>>>({});
+    // Manual edits are kept per month, so an arrear typed for November never shows up in December.
+    const [overridesByMonth, setOverridesByMonth] = useState<Record<string, Overrides>>({});
+    const monthKey = toYyyyMm(selectedYear, selectedMonth);
+    const overrides = useMemo(() => overridesByMonth[monthKey] ?? NO_OVERRIDES, [overridesByMonth, monthKey]);
+    const setOverrides = useCallback((update: Overrides | ((prev: Overrides) => Overrides)) => {
+        setOverridesByMonth(all => ({ ...all, [monthKey]: typeof update === "function" ? update(all[monthKey] ?? {}) : update }));
+    }, [monthKey]);
 
     // Prepared status for monthly salary cycles (stored in localStorage)
     const [preparedCycles, setPreparedCycles] = useState<Record<string, boolean>>(() => {
@@ -460,7 +534,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const isPrepared = !!preparedCycles[cycleKey];
 
     // ─── Salary Processing Status ─────────────────────────────────────────
-    const [activeTab, setActiveTab] = useState<"pending" | "processed" | "termending" | "resigned" | "expired">("pending");
+    const [activeTab, setActiveTab] = useState<"pending" | "processed" | "termending" | "resigned" | "expired" | "history">("pending");
     // Staff with a resignation in process / completed, keyed by employee_id — excluded from salary processing
     const [resignedMap, setResignedMap] = useState<Record<string, ResignationInfo>>({});
     const [resignedError, setResignedError] = useState<string | null>(null);
@@ -513,26 +587,142 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const { call: getList } = useFrappePostCall<{ message: any[] }>("frappe.client.get_list");
     const { call: getStaffTenureSummary } = useFrappePostCall<{ message: Record<string, TenureSummary> }>("rndopsapp.rndopsapp.commitPayment.get_staff_tenure_summary");
 
+    // ── Tenure gap (salary_gap) ───────────────────────────────────────────────
+    // gapMap[`empId|yyyy-mm`]: the backend's salary_gap, null = confirmed no gap, missing = not loaded.
+    const [gapMap, setGapMap] = useState<Record<string, SalaryGap | null>>({});
+    const gapKey = useCallback((empId: string) => `${empId}|${toYyyyMm(selectedYear, selectedMonth)}`, [selectedYear, selectedMonth]);
+
+    const salaryPaymentDataUrl = useCallback((empId: string) =>
+        `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.commitPayment.salary_payment_data?ps_emp_id=${encodeURIComponent(empId)}&yyyy_month=${toYyyyMm(selectedYear, selectedMonth)}`,
+        [selectedYear, selectedMonth]);
+
+    // Load salary_gap up front, only for staff whose tenure rows show a gap this month,
+    // so the register, totals, payslip and export are right before anyone clicks Pay.
+    useEffect(() => {
+        const targets = records.filter(r => hasTenureGapIn(r.tenures ?? [], selectedYear, selectedMonth));
+        if (targets.length === 0) return;
+        let cancelled = false;
+        (async () => {
+            for (const r of targets) {
+                try {
+                    const res = await fetch(salaryPaymentDataUrl(r.employee_id), { credentials: "include" });
+                    if (!res.ok) continue;
+                    const first = (await res.json())?.message?.[0];
+                    if (!cancelled && first && typeof first === "object" && "salary_gap" in first) {
+                        setGapMap(prev => ({ ...prev, [gapKey(r.employee_id)]: first.salary_gap ?? null }));
+                    }
+                } catch { /* stays "not loaded": the row is flagged and payment is blocked */ }
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [records, selectedYear, selectedMonth, salaryPaymentDataUrl, gapKey]);
+
+    /** The gap that applies to this staff member this month, cut at the last working date if they resigned.
+     *  `fresh` overrides the cached value with one just received from the backend. */
+    const gapFor = useCallback((r: StaffRecord, fresh?: SalaryGap | null): SalaryGap | null => {
+        const gap = fresh !== undefined ? fresh : gapMap[gapKey(r.employee_id)];
+        if (!gap) return null;
+        const info = resignedMap[r.employee_id];
+        const cancelledResignation = /reject|cancel|withdraw|returned/i.test(info?.state || "");
+        return capSalaryGap(gap, cancelledResignation ? undefined : info?.last_working_date || info?.resignation_date);
+    }, [gapMap, gapKey, resignedMap]);
+
+    const workingDaysOf = useCallback((r: StaffRecord, fresh?: SalaryGap | null): number => {
+        const fromGap = gapFor(r, fresh)?.payable_days;
+        if (fromGap !== undefined) return fromGap;
+        const current = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
+        if (!r.tenures || r.tenures.length === 0) return current;
+        // An earlier block of service (before a break) belongs to its own months: a month paid out of a tenure
+        // that ended before the current block began has days even though the current block has none.
+        const cap = r.term_completion_date;
+        const earlier = r.tenures.map(t => ({ start: t.start, end: cap && (!t.end || t.end > cap) ? cap : t.end }));
+        const covered = calcCoveredDays([...earlier, { start: r.service_start_date || r.joining_date, end: cap }], selectedYear, selectedMonth);
+        return Math.max(current, covered);
+    }, [gapFor, selectedYear, selectedMonth]);
+
+    const proRataBasicOf = useCallback((r: StaffRecord, basic: number, fresh?: SalaryGap | null): number => {
+        const gap = gapFor(r, fresh);
+        // The backend figure is already prorated. Only a manually edited basic has to be prorated here.
+        if (gap && Math.round(basic) === Math.round(r.basic_salary)) return gap.prorated_basic_salary;
+        return calcProRataBasic(basic, workingDaysOf(r, fresh), getDaysInMonth(selectedYear, selectedMonth));
+    }, [gapFor, workingDaysOf, selectedYear, selectedMonth]);
+
+    const proRataHraOf = useCallback((r: StaffRecord, basic: number, fullHra: number, fresh?: SalaryGap | null): number => {
+        // With a gap, HRA follows the prorated basic (the two tenures may have different basic pay).
+        if (gapFor(r, fresh)) return calcHRAFromBasic(r.hra_percent, proRataBasicOf(r, basic, fresh));
+        return Math.round((fullHra / getDaysInMonth(selectedYear, selectedMonth)) * workingDaysOf(r, fresh));
+    }, [gapFor, proRataBasicOf, workingDaysOf, selectedYear, selectedMonth]);
+
     // ── Build commit payload for a single staff record (shared by single-pay & bulk-pay) ──
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const buildCommitData = useCallback(async (r: StaffRecord, netPay: number): Promise<BuildCommitResult> => {
+    const buildCommitData = useCallback(async (r: StaffRecord): Promise<BuildCommitResult> => {
         const monthLabel = MONTHS[selectedMonth].label.toLowerCase();
         const salary_year_month = `${selectedYear}_${monthLabel}`;
         const daysInMonthVal = getDaysInMonth(selectedYear, selectedMonth);
+
+        // Try salary_payment_data API first. The backend always responds with a LIST:
+        //  - [{"status": "error", "message": "..."}] on a real error (no staff record,
+        //    no active tenure, no matching Recruitment Adhoc Contractual application, etc.)
+        //  - [{"status": "Pending Approval in Account Portal", "message": "Salary already
+        //    initiated"}] if this employee/month was already staged — must NOT be retried
+        //  - [] (empty) if there's simply no matching commit yet — falls through to the
+        //    ledger fallback below
+        //  - [{...actual commit record with projectNumber/accountHeadId/...}] on success
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let commitFromApi: any = null;
+        let apiGap: SalaryGap | null | undefined; // undefined = the response said nothing about a gap
+        let apiTa: number | undefined;
+        try {
+            const response = await fetch(salaryPaymentDataUrl(r.employee_id), { credentials: "include" });
+            const json = await response.json();
+            if (!response.ok) {
+                return { ok: false, reason: `salary_payment_data request failed (HTTP ${response.status})` };
+            }
+            if (Array.isArray(json?.message) && json.message.length > 0) {
+                const first = json.message[0];
+                if (first && typeof first === "object" && "salary_gap" in first) apiGap = first.salary_gap ?? null;
+                if (first && typeof first === "object" && "ps_ta_amount" in first) apiTa = travelAllowanceOf(first);
+                const hasCommitFields = first && typeof first === "object" && "projectNumber" in first;
+                if (first && typeof first === "object" && "status" in first && !hasCommitFields) {
+                    // Non-commit status object from the backend.
+                    // Only "Pending Approval" is a hard stop (salary already staged — must not retry).
+                    // All other errors (e.g. "No active tenure found") are non-fatal: fall through
+                    // to the ledger fallback below so the payment can still be processed.
+                    const status = String(first.status || "").toLowerCase();
+                    if (status.includes("pending approval")) {
+                        return { ok: false, reason: first.message || "Salary already initiated for this month" };
+                    }
+                    // Fall through to ledger fallback
+                } else {
+                    // Real commit record from the API — use it
+                    commitFromApi = first;
+                }
+            } else {
+            }
+        } catch (err) {
+            return { ok: false, reason: `Failed to fetch salary payment data: ${err instanceof Error ? err.message : String(err)}` };
+        }
+
+        const rawGap = apiGap !== undefined ? apiGap : gapMap[gapKey(r.employee_id)];
+        if (rawGap === undefined && hasTenureGapIn(r.tenures ?? [], selectedYear, selectedMonth)) {
+            return { ok: false, reason: "This month has a tenure gap but the gap details could not be loaded, so nothing was staged" };
+        }
+        if (apiGap !== undefined) setGapMap(prev => ({ ...prev, [gapKey(r.employee_id)]: apiGap ?? null }));
+        const gap = gapFor(r, rawGap ?? null);
 
         // Use getRowInputs directly — NOTE: getRowInputs is defined later but hoisted fine here
         // We re-compute inline to avoid circular dependency ordering issues
         const record = r;
         const dim = getDaysInMonth(selectedYear, selectedMonth);
-        const wd = calcWorkingDaysForPeriod(record.service_start_date || record.joining_date, record.term_completion_date, selectedYear, selectedMonth);
+        const wd = workingDaysOf(record, rawGap ?? null);
         const defaultMedical = Math.round((record.medical_allowance / dim) * wd);
         const rowOverrides = overrides[r.docName] || {};
         const basicForRow = rowOverrides.basic ?? r.basic_salary;
         const currentHRA = calcHRAFromBasic(r.hra_percent, basicForRow);
-        const defaultHRADed = getHRADeduction(r, Math.round((currentHRA / dim) * wd));
+        const defaultHRADed = getHRADeduction(r, proRataHraOf(r, basicForRow, currentHRA, rawGap ?? null));
         const inputs: EditableInputs = {
             basic: basicForRow,
-            ta: rowOverrides.ta ?? 0,
+            ta: rowOverrides.ta ?? (wd > 0 ? apiTa ?? record.travel_allowance : 0),
             otherDeduction: rowOverrides.otherDeduction ?? 0,
             arrear: rowOverrides.arrear ?? 0,
             medicalDeduction: rowOverrides.medicalDeduction ?? defaultMedical,
@@ -545,13 +735,15 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         };
 
         const workingDays = wd;
-        const proRataBasic = calcProRataBasic(inputs.basic, workingDays, daysInMonthVal);
-        const proRataHRA = Math.round((currentHRA / daysInMonthVal) * workingDays);
+        const proRataBasic = proRataBasicOf(r, inputs.basic, rawGap ?? null);
+        const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA, rawGap ?? null);
         const proRataMedical = Math.round((r.medical_allowance / daysInMonthVal) * workingDays);
         const grossPay = proRataBasic + proRataHRA + proRataMedical + inputs.arrear;
         const pTax = ptaxOf(inputs, grossPay);
         const hraDed = inputs.hraDeduction;
         const totalDed = hraDed + inputs.medicalDeduction + pTax + inputs.ta + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction;
+
+        const netPay = Math.round(grossPay - totalDed);
 
         const hostelStatus = (() => {
             if (!r.ps_hostel) return "No";
@@ -605,46 +797,6 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             active_basic_salary: inputs.basic,
         };
 
-        // Try salary_payment_data API first. The backend always responds with a LIST:
-        //  - [{"status": "error", "message": "..."}] on a real error (no staff record,
-        //    no active tenure, no matching Recruitment Adhoc Contractual application, etc.)
-        //  - [{"status": "Pending Approval in Account Portal", "message": "Salary already
-        //    initiated"}] if this employee/month was already staged — must NOT be retried
-        //  - [] (empty) if there's simply no matching commit yet — falls through to the
-        //    ledger fallback below
-        //  - [{...actual commit record with projectNumber/accountHeadId/...}] on success
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let commitFromApi: any = null;
-        try {
-            const apiUrl = `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.commitPayment.salary_payment_data?ps_emp_id=${r.employee_id}&yyyy_month=${salary_year_month}`;
-            const response = await fetch(apiUrl, { credentials: "include" });
-            const json = await response.json();
-            if (!response.ok) {
-                return { ok: false, reason: `salary_payment_data request failed (HTTP ${response.status})` };
-            }
-            if (Array.isArray(json?.message) && json.message.length > 0) {
-                const first = json.message[0];
-                const hasCommitFields = first && typeof first === "object" && "projectNumber" in first;
-                if (first && typeof first === "object" && "status" in first && !hasCommitFields) {
-                    // Non-commit status object from the backend.
-                    // Only "Pending Approval" is a hard stop (salary already staged — must not retry).
-                    // All other errors (e.g. "No active tenure found") are non-fatal: fall through
-                    // to the ledger fallback below so the payment can still be processed.
-                    const status = String(first.status || "").toLowerCase();
-                    if (status.includes("pending approval")) {
-                        return { ok: false, reason: first.message || "Salary already initiated for this month" };
-                    }
-                    // Fall through to ledger fallback
-                } else {
-                    // Real commit record from the API — use it
-                    commitFromApi = first;
-                }
-            } else {
-            }
-        } catch (err) {
-            return { ok: false, reason: `Failed to fetch salary payment data: ${err instanceof Error ? err.message : String(err)}` };
-        }
-
         if (commitFromApi) {
             const projectNo = commitFromApi.projectNumber || commitFromApi.project_no;
             // All required fields must be present — skip employee if any are missing
@@ -677,7 +829,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                         project_no: projectNo,
                         scr_id: commitFromApi.frapAppId,
                     },
-                    salary_gap: commitFromApi.salary_gap ?? null,
+                    salary_gap: gap,
                 },
             };
         }
@@ -714,6 +866,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                             commitAmount: Math.round(grossPay),
                             commitParticular: `Salary payment for ${r.first_name} (${r.employee_id}) - ${MONTHS[selectedMonth].label} ${selectedYear}`,
                             salary_year_month,
+                            salary_gap: gap,
                             salary_user_details,
                             salary_backend_details: {
                                 ...salary_backend_details,
@@ -733,7 +886,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
 
         // No commit data found — skip this employee
         return { ok: false, reason: "No salary commit data found for this employee/month" };
-    }, [selectedYear, selectedMonth, overrides, schemeNumberMap]);
+    }, [selectedYear, selectedMonth, overrides, schemeNumberMap, gapMap, gapKey, gapFor, salaryPaymentDataUrl, workingDaysOf, proRataBasicOf, proRataHraOf]);
 
     // ── Open BMR modal: build all commit payloads for selected pending staff ──
     const handlePaySelected = useCallback(async (selectedRecords: StaffRecord[]) => {
@@ -760,34 +913,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             const commits: Record<string, any> = {};
             const failures: PaymentOutcome[] = [];
             for (const r of selectedRecords) {
-                const dim = getDaysInMonth(selectedYear, selectedMonth);
-                const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-                const defaultMedical = Math.round((r.medical_allowance / dim) * wd);
-                const rowOverrides = overrides[r.docName] || {};
-                const basicForRow = rowOverrides.basic ?? r.basic_salary;
-                const currentHRA = calcHRAFromBasic(r.hra_percent, basicForRow);
-                const defaultHRADed = getHRADeduction(r, Math.round((currentHRA / dim) * wd));
-                const inputs: EditableInputs = {
-                    basic: basicForRow,
-                    ta: rowOverrides.ta ?? 0,
-                    otherDeduction: rowOverrides.otherDeduction ?? 0,
-                    arrear: rowOverrides.arrear ?? 0,
-                    medicalDeduction: rowOverrides.medicalDeduction ?? defaultMedical,
-                    hraDeduction: rowOverrides.hraDeduction ?? defaultHRADed,
-                    idCardCharge: rowOverrides.idCardCharge ?? 0,
-                    electricityBill: rowOverrides.electricityBill ?? 0,
-            pTax: rowOverrides.pTax,
-                    comment: rowOverrides.comment ?? "",
-                    remarks: rowOverrides.remarks ?? "",
-                };
-                const proRataBasic = calcProRataBasic(inputs.basic, wd, dim);
-                const proRataHRA = Math.round((currentHRA / dim) * wd);
-                const proRataMedical = Math.round((r.medical_allowance / dim) * wd);
-                const grossPay = proRataBasic + proRataHRA + proRataMedical + inputs.arrear;
-                const hraDed = inputs.hraDeduction;
-                const totalDed = hraDed + inputs.medicalDeduction + ptaxOf(inputs, grossPay) + inputs.ta + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction;
-                const netPay = Math.round(grossPay - totalDed);
-                const result = await buildCommitData(r, netPay);
+                const result = await buildCommitData(r);
                 if (result.ok) {
                     commits[r.employee_id] = result.commit;
                 } else {
@@ -818,17 +944,17 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const getRowInputs = useCallback((docName: string): { inputs: EditableInputs; isEdited: Record<keyof EditableInputs, boolean>; currentHRA: number } => {
         const record = records.find(r => r.docName === docName);
         const daysInMonth = getDaysInMonth(selectedYear, selectedMonth);
-        const workingDays = record ? calcWorkingDaysForPeriod(record.service_start_date || record.joining_date, record.term_completion_date, selectedYear, selectedMonth) : daysInMonth;
+        const workingDays = record ? workingDaysOf(record) : daysInMonth;
         const defaultMedical = record ? Math.round((record.medical_allowance / daysInMonth) * workingDays) : 0;
 
         const rowOverrides = overrides[docName] || {};
         const basicForRow = rowOverrides.basic ?? record?.basic_salary ?? 0;
         const currentHRA = record ? calcHRAFromBasic(record.hra_percent, basicForRow) : 0;
-        const defaultHRADed = record ? getHRADeduction(record, Math.round((currentHRA / daysInMonth) * workingDays)) : 0;
+        const defaultHRADed = record ? getHRADeduction(record, proRataHraOf(record, basicForRow, currentHRA)) : 0;
 
         const inputs: EditableInputs = {
             basic: basicForRow,
-            ta: rowOverrides.ta ?? 0,
+            ta: rowOverrides.ta ?? (record && workingDays > 0 ? record.travel_allowance : 0),
             otherDeduction: rowOverrides.otherDeduction ?? 0,
             arrear: rowOverrides.arrear ?? 0,
             medicalDeduction: rowOverrides.medicalDeduction ?? defaultMedical,
@@ -855,7 +981,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         };
 
         return { inputs, isEdited, currentHRA };
-    }, [overrides, records, selectedYear, selectedMonth]);
+    }, [overrides, records, selectedYear, selectedMonth, workingDaysOf, proRataHraOf]);
 
     const handleInputChange = (docName: string, field: keyof EditableInputs, value: string | number) => {
         setOverrides(prev => {
@@ -863,7 +989,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
 
             // Check if value is different from default
             let shouldStoreOverride = true;
-            if (field === "ta" || field === "otherDeduction" || field === "arrear" || field === "idCardCharge" || field === "electricityBill") {
+            if (field === "otherDeduction" || field === "arrear" || field === "idCardCharge" || field === "electricityBill") {
                 if (!value || parseInt(value as string, 10) === 0 || isNaN(parseInt(value as string, 10))) {
                     shouldStoreOverride = false;
                 }
@@ -884,10 +1010,16 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                 if (value === "" || isNaN(parseInt(value as string, 10))) {
                     shouldStoreOverride = false;
                 }
+            } else if (field === "ta") {
+                const record = records.find(r => r.docName === docName);
+                const defaultTA = record && workingDaysOf(record) > 0 ? record.travel_allowance : 0;
+                if (Math.round(Number(value)) === defaultTA) {
+                    shouldStoreOverride = false;
+                }
             } else if (field === "medicalDeduction") {
                 const record = records.find(r => r.docName === docName);
                 const daysInMonth = getDaysInMonth(selectedYear, selectedMonth);
-                const workingDays = record ? calcWorkingDaysForPeriod(record.service_start_date || record.joining_date, record.term_completion_date, selectedYear, selectedMonth) : daysInMonth;
+                const workingDays = record ? workingDaysOf(record) : daysInMonth;
                 const defaultMedical = record ? Math.round((record.medical_allowance / daysInMonth) * workingDays) : 0;
                 if (Math.round(Number(value)) === defaultMedical) {
                     shouldStoreOverride = false;
@@ -895,10 +1027,10 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             } else if (field === "hraDeduction") {
                 const record = records.find(r => r.docName === docName);
                 const daysInMonth = getDaysInMonth(selectedYear, selectedMonth);
-                const workingDays = record ? calcWorkingDaysForPeriod(record.service_start_date || record.joining_date, record.term_completion_date, selectedYear, selectedMonth) : daysInMonth;
+                const workingDays = record ? workingDaysOf(record) : daysInMonth;
                 const basicForRow = currentOverrides.basic ?? record?.basic_salary ?? 0;
                 const currentHRA = record ? calcHRAFromBasic(record.hra_percent, basicForRow) : 0;
-                const defaultHRADed = record ? getHRADeduction(record, Math.round((currentHRA / daysInMonth) * workingDays)) : 0;
+                const defaultHRADed = record ? getHRADeduction(record, proRataHraOf(record, basicForRow, currentHRA)) : 0;
                 if (Math.round(Number(value)) === defaultHRADed) {
                     shouldStoreOverride = false;
                 }
@@ -922,10 +1054,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         });
     };
 
-    const resetOverrides = () => {
-        if (window.confirm("Are you sure you want to reset all manual edits for this period?")) {
-            setOverrides({});
-        }
+    /** Drops one employee's manual edits for the selected month. Nobody else is touched. */
+    const resetRow = (docName: string) => {
+        setOverrides(prev => {
+            const next = { ...prev };
+            delete next[docName];
+            return next;
+        });
     };
 
     const fetchData = useCallback(async () => {
@@ -1000,8 +1135,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                         (byParent[t.parent] ||= []).push({ start: t.pstd_joining_date || "", end: t.pstd_term_completion_date || "" });
                     });
                     mapped.forEach(m => {
-                        const start = continuousServiceStart(byParent[m.docName] ?? []);
+                        const rowsOfStaff = byParent[m.docName] ?? [];
+                        const start = continuousServiceStart(rowsOfStaff);
                         if (start) m.service_start_date = start;
+                        // The latest extension may exist only on the parent record — include it for gap detection.
+                        const lastEnd = Math.max(...rowsOfStaff.map(t => new Date(t.end).getTime()).filter(n => !isNaN(n)));
+                        const parentIsLater = Number.isFinite(lastEnd) && new Date(m.joining_date).getTime() > lastEnd;
+                        m.tenures = parentIsLater ? [...rowsOfStaff, { start: m.joining_date, end: m.term_completion_date }] : rowsOfStaff;
                     });
                 }
             } catch { /* keep each staff member's current-extension dates */ }
@@ -1044,7 +1184,20 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             }
             return projectNo;
         };
-        for (const [empId, commitData] of Object.entries(pendingBulkCommits)) {
+        // Basic / arrear can be edited inside this dialog, after pendingBulkCommits was built.
+        // Rebuild every payload now so what is staged matches what is on screen.
+        const commitsToSubmit: typeof pendingBulkCommits = {};
+        for (const r of selectedBulkRecords) {
+            if (!pendingBulkCommits[r.employee_id]) continue; // already reported in buildFailures
+            const rebuilt = await buildCommitData(r);
+            if (rebuilt.ok) {
+                commitsToSubmit[r.employee_id] = rebuilt.commit;
+            } else {
+                const isSkip = /already (initiated|staged)/i.test(rebuilt.reason);
+                outcomes.push({ employeeId: r.employee_id, name: r.first_name, status: isSkip ? "skipped" : "error", message: rebuilt.reason });
+            }
+        }
+        for (const [empId, commitData] of Object.entries(commitsToSubmit)) {
             try {
                 const rawProjectNo = commitData.projectNumber || commitData.salary_backend_details?.project_no || "";
                 const projectRef = await resolveProjectRef(rawProjectNo);
@@ -1112,7 +1265,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         setBuildFailures([]);
         setResultsModalOpen(true);
         fetchData();
-    }, [bmrInput, pendingBulkCommits, buildFailures, markAsProcessed, fetchData]);
+    }, [bmrInput, pendingBulkCommits, selectedBulkRecords, buildCommitData, buildFailures, markAsProcessed, fetchData]);
 
     useEffect(() => { if (currentUser) fetchData(); }, [fetchData, currentUser]);
 
@@ -1474,7 +1627,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         // unless already paid this period — those stay visible under "Salary Processed".
         let list = payRecords.filter(r => {
             if (((resignedMap[r.employee_id] && !isPayableResigned(r)) || periodExpiredIds.has(r.employee_id)) && !processedEmployees.has(r.employee_id)) return false;
-            const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
+            const wd = workingDaysOf(r);
             return wd > 0;
         });
 
@@ -1501,7 +1654,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             list = list.filter(r => r.project_no === projectFilter);
         }
         if (convertedOnly) {
-            list = list.filter(r => isConsultancyToResearchProject(r.project_no));
+            list = list.filter(r => highlightOf(r.project_no));
         }
         if (schemeFilter !== "All") {
             list = list.filter(r => {
@@ -1519,14 +1672,51 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         }
 
         // Apply Sorting
+        const sortValue = (r: StaffRecord): string | number => {
+            const pNo = (r.project_no || "").trim();
+            switch (sortKey) {
+                case "department": return departmentLabels[r.department] || r.department;
+                case "scheme": return (pNo && schemeNumberMap[pNo]) || "";
+                case "gap": return tenureSummaryMap[r.employee_id]?.total_gap_days || gapFor(r)?.gap_days || 0;
+                case "hostel_col": return ["", "0", "no", "false"].includes(String(r.ps_hostel || "").trim().toLowerCase()) ? "No" : "Yes";
+            }
+            const { inputs, currentHRA } = getRowInputs(r.docName);
+            const days = workingDaysOf(r);
+            const amtDays = proRataBasicOf(r, inputs.basic);
+            const hraDays = proRataHraOf(r, inputs.basic, currentHRA);
+            const maDays = Math.round((r.medical_allowance / getDaysInMonth(selectedYear, selectedMonth)) * days);
+            const gross = amtDays + hraDays + maDays + inputs.arrear;
+            const pTax = ptaxOf(inputs, gross);
+            const totalDed = inputs.hraDeduction + inputs.medicalDeduction + pTax + inputs.ta + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction;
+            switch (sortKey) {
+                case "basic_salary": return inputs.basic;
+                case "hra": return currentHRA;
+                case "days": return days;
+                case "amt_days": return amtDays;
+                case "hra_days": return hraDays;
+                case "ma_days": return maDays;
+                case "arrear": return inputs.arrear;
+                case "gross": return gross;
+                case "hra_ded": return inputs.hraDeduction;
+                case "medical_ded": return inputs.medicalDeduction;
+                case "ptax": return pTax;
+                case "ta": return inputs.ta;
+                case "id_card": return inputs.idCardCharge;
+                case "electricity": return inputs.electricityBill;
+                case "other_ded": return inputs.otherDeduction;
+                case "total_ded": return totalDed;
+                case "net": return gross - totalDed;
+                case "comment": return inputs.comment;
+                case "remarks": return inputs.remarks;
+                default: return r[sortKey] ?? "";
+            }
+        };
         const sorted = [...list].sort((a, b) => {
-            const getDepartmentName = (record: StaffRecord) =>
-                departmentLabels[record.department] || record.department;
-            const av = sortKey === "department" ? getDepartmentName(a) : a[sortKey];
-            const bv = sortKey === "department" ? getDepartmentName(b) : b[sortKey];
+            const av = sortValue(a);
+            const bv = sortValue(b);
             let cmp = 0;
             if (typeof av === "number" && typeof bv === "number") cmp = av - bv;
-            else cmp = String(av).localeCompare(String(bv));
+            else cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
             if (cmp === 0 && sortKey === "department") {
                 cmp = a.first_name.localeCompare(b.first_name);
             }
@@ -1535,16 +1725,18 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             }
             return sortDir === "asc" ? cmp : -cmp;
         });
-        // Consultancy → Research staff always sit at the top, in the chosen sort order within each group.
-        return [...sorted.filter(r => isConsultancyToResearchProject(r.project_no)), ...sorted.filter(r => !isConsultancyToResearchProject(r.project_no))];
-    }, [records, search, deptFilter, desigFilter, projectFilter, convertedOnly, schemeFilter, staffTypeTab, projectTypeMap, schemeMap, sortKey, sortDir, selectedMonth, selectedYear, departmentLabels, resignedMap, periodExpiredIds, processedEmployees, payRecords, isPayableResigned]);
+        // Highlighted staff sit at the top in the default (department) order only — once another
+        // column header is clicked, that sort applies to every row.
+        if (!highlightOn || sortKey !== "department") return sorted;
+        return [...sorted.filter(r => highlightOf(r.project_no)), ...sorted.filter(r => !highlightOf(r.project_no))];
+    }, [records, search, deptFilter, desigFilter, projectFilter, convertedOnly, schemeFilter, staffTypeTab, projectTypeMap, schemeMap, sortKey, sortDir, selectedMonth, selectedYear, departmentLabels, resignedMap, periodExpiredIds, processedEmployees, payRecords, isPayableResigned, workingDaysOf, highlightOf, highlightOn, schemeNumberMap, tenureSummaryMap, gapFor, getRowInputs, proRataBasicOf, proRataHraOf]);
 
     // Staff active in the selected period, before any type/search/dept/etc. filtering —
     // used to decide whether to show the toolbar/table at all (a "no search results" state
     // should never hide the search box itself; see activeStaffCount below).
     const activeStaffRecords = useMemo(() =>
-        records.filter(r => calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth) > 0),
-        [records, selectedYear, selectedMonth]);
+        records.filter(r => workingDaysOf(r) > 0),
+        [records, workingDaysOf]);
 
     // Total active staff per type (for the Research/Consultancy main-tab badges) — independent
     // of which tab is currently selected, and ignores the secondary dept/designation/scheme/search filters.
@@ -1649,24 +1841,24 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const totalOriginalHRA = filtered.reduce((s, r) => s + getRowInputs(r.docName).currentHRA, 0);
 
     const totalWorkingDays = filtered.reduce((s, r) =>
-        s + calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth), 0);
+        s + workingDaysOf(r), 0);
 
     const totalProRataBasic = filtered.reduce((s, r) =>
-        s + calcProRataBasic(getRowInputs(r.docName).inputs.basic, calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth), daysInMonth), 0);
+        s + proRataBasicOf(r, getRowInputs(r.docName).inputs.basic), 0);
 
     const totalHRA = filtered.reduce((s, r) =>
-        s + Math.round((getRowInputs(r.docName).currentHRA / daysInMonth) * calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth)), 0);
+        s + proRataHraOf(r, getRowInputs(r.docName).inputs.basic, getRowInputs(r.docName).currentHRA), 0);
 
     const totalMedical = filtered.reduce((s, r) =>
-        s + Math.round((r.medical_allowance / daysInMonth) * calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth)), 0);
+        s + Math.round((r.medical_allowance / daysInMonth) * workingDaysOf(r)), 0);
 
     const totalArrear = filtered.reduce((s, r) => s + getRowInputs(r.docName).inputs.arrear, 0);
     const totalMedicalDed = filtered.reduce((s, r) => s + getRowInputs(r.docName).inputs.medicalDeduction, 0);
     const totalPTax = filtered.reduce((s, r) => {
         const { inputs, currentHRA } = getRowInputs(r.docName);
-        const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-        const prb = calcProRataBasic(inputs.basic, wd, daysInMonth);
-        const proRataHRA = Math.round((currentHRA / daysInMonth) * wd);
+        const wd = workingDaysOf(r);
+        const prb = proRataBasicOf(r, inputs.basic);
+        const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
         const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * wd);
         const grossPay = prb + proRataHRA + proRataMedical + inputs.arrear;
         // P‑Tax is calculated on the pro‑rated Gross pay for the month
@@ -1680,13 +1872,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const totalEarnings = useMemo(() => {
         return filtered.reduce((s, r) => {
             const { inputs, currentHRA } = getRowInputs(r.docName);
-            const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-            const prb = calcProRataBasic(inputs.basic, wd, daysInMonth);
-            const proRataHRA = Math.round((currentHRA / daysInMonth) * wd);
+            const wd = workingDaysOf(r);
+            const prb = proRataBasicOf(r, inputs.basic);
+            const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
             const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * wd);
             return s + (prb + proRataHRA + proRataMedical + inputs.arrear);
         }, 0);
-    }, [filtered, getRowInputs, selectedMonth, selectedYear, daysInMonth]);
+    }, [filtered, getRowInputs, daysInMonth, workingDaysOf, proRataBasicOf, proRataHraOf]);
 
     const totalHRADed = useMemo(() => {
         return filtered.reduce((s, r) => {
@@ -1698,29 +1890,291 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const totalDeductions = useMemo(() => {
         return filtered.reduce((s, r) => {
             const { inputs, currentHRA } = getRowInputs(r.docName);
-            const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-            const prb = calcProRataBasic(inputs.basic, wd, daysInMonth);
-            const proRataHRA = Math.round((currentHRA / daysInMonth) * wd);
+            const wd = workingDaysOf(r);
+            const prb = proRataBasicOf(r, inputs.basic);
+            const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
             const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * wd);
             const grossPay = prb + proRataHRA + proRataMedical + inputs.arrear;
             const hraDed = inputs.hraDeduction;
             return s + (hraDed + inputs.medicalDeduction + ptaxOf(inputs, grossPay) + inputs.ta + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction);
         }, 0);
-    }, [filtered, getRowInputs, selectedMonth, selectedYear, daysInMonth]);
+    }, [filtered, getRowInputs, daysInMonth, workingDaysOf, proRataBasicOf, proRataHraOf]);
 
     const totalNetPay = useMemo(() => {
         return filtered.reduce((s, r) => {
             const { inputs, currentHRA } = getRowInputs(r.docName);
-            const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-            const prb = calcProRataBasic(inputs.basic, wd, daysInMonth);
-            const proRataHRA = Math.round((currentHRA / daysInMonth) * wd);
+            const wd = workingDaysOf(r);
+            const prb = proRataBasicOf(r, inputs.basic);
+            const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
             const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * wd);
             const grossPay = prb + proRataHRA + proRataMedical + inputs.arrear;
             const hraDed = inputs.hraDeduction;
             const deductions = hraDed + inputs.medicalDeduction + ptaxOf(inputs, grossPay) + inputs.ta + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction;
             return s + (grossPay - deductions);
         }, 0);
-    }, [filtered, getRowInputs, selectedMonth, selectedYear, daysInMonth]);
+    }, [filtered, getRowInputs, daysInMonth, workingDaysOf, proRataBasicOf, proRataHraOf]);
+
+    // ── Salary draft: save the month's register to the server and load it back ──
+    const { call: saveDraftCall, loading: savingDraft } = useFrappePostCall<{ message: { status?: string; message?: string; modified?: string; modified_by?: string } }>(
+        "rndopsapp.rndopsapp.commitPayment.save_salary_draft");
+    // Per month: the edits as saved on the server, which employees it holds, and who saved it.
+    // "error" = could not be read.
+    const [draftInfo, setDraftInfo] = useState<Record<string, { saved: Overrides; stored: string[]; modified?: string; by?: string } | "error">>({});
+    const draft = draftInfo[monthKey];
+
+    /** Research and Consultancy drafts are stored separately, by the project's registered type. */
+    const draftCategoryOf = useCallback((r: StaffRecord): DraftCategory | undefined => {
+        const type = (projectTypeMap?.[(r.project_no || "").trim()] || "").trim().toLowerCase();
+        return DRAFT_CATEGORIES.find(c => c === type);
+    }, [projectTypeMap]);
+    // Without the project types nobody has a category, so nothing can be loaded or saved.
+    const hasProjectTypes = !!projectTypeMap && Object.keys(projectTypeMap).length > 0;
+
+    useEffect(() => {
+        if (!canViewAllStaff || records.length === 0 || !hasProjectTypes || draftInfo[monthKey]) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(`${FRAPPE_BASE_URL}/api/resource/Salary%20Draft/${monthKey}`, { credentials: "include", headers: { Accept: "application/json" } });
+                if (res.status === 404) { // nothing saved for this month yet
+                    if (!cancelled) setDraftInfo(d => ({ ...d, [monthKey]: { saved: {}, stored: [] } }));
+                    return;
+                }
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const doc = (await res.json())?.data;
+                const parse = (value: any): Record<string, { edits?: Partial<EditableInputs> }> =>
+                    typeof value === "string" ? JSON.parse(value || "{}") : value ?? {};
+                const byCategory = {
+                    research: parse(doc?.research_draft_data),
+                    consultancy: parse(doc?.consultancy_draft_data),
+                };
+                const loaded: Overrides = {};
+                const stored: string[] = [];
+                records.forEach(r => {
+                    const category = draftCategoryOf(r);
+                    const row = category && byCategory[category][r.employee_id];
+                    if (!row) return;
+                    stored.push(r.docName);
+                    if (row.edits && Object.keys(row.edits).length > 0) loaded[r.docName] = row.edits;
+                });
+                if (cancelled) return;
+                // Anything typed while this was loading wins over the saved value.
+                setOverridesByMonth(all => ({ ...all, [monthKey]: { ...loaded, ...all[monthKey] } }));
+                setDraftInfo(d => ({ ...d, [monthKey]: { saved: loaded, stored, modified: doc?.modified, by: doc?.modified_by } }));
+            } catch {
+                if (!cancelled) setDraftInfo(d => ({ ...d, [monthKey]: "error" }));
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [canViewAllStaff, records, monthKey, draftInfo, hasProjectTypes, draftCategoryOf]);
+
+    /** Employees whose edits differ from what is on the server, including ones that were reset. */
+    const changedRecords = () => {
+        const saved = draft && draft !== "error" ? draft.saved : {};
+        return payRecords.filter(r => draftCategoryOf(r)
+            && JSON.stringify(overrides[r.docName] ?? {}) !== JSON.stringify(saved[r.docName] ?? {}));
+    };
+    const draftIsDirty = changedRecords().length > 0;
+
+    /** The complete salary row for one employee, as shown in the register. */
+    const draftRowOf = (r: StaffRecord) => {
+        const { inputs, currentHRA } = getRowInputs(r.docName);
+        const workingDays = workingDaysOf(r);
+        const proRataBasic = proRataBasicOf(r, inputs.basic);
+        const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
+        const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * workingDays);
+        const grossPay = proRataBasic + proRataHRA + proRataMedical + inputs.arrear;
+        const pTax = ptaxOf(inputs, grossPay);
+        const totalDed = inputs.hraDeduction + inputs.medicalDeduction + pTax + inputs.ta + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction;
+        const pNo = (r.project_no || "").trim();
+        const hostelRaw = String(r.ps_hostel || "").trim().toLowerCase();
+        return {
+            employee_id: r.employee_id,
+            first_name: r.first_name,
+            email_id: r.email_id,
+            department: departmentLabels[r.department] || r.department,
+            designation: r.designation,
+            joining_date: r.joining_date,
+            term_completion_date: r.term_completion_date,
+            project_no: r.project_no || "",
+            scheme: (pNo && schemeNumberMap[pNo]) || "",
+            bank_account_number: r.bank_account_number || "",
+            ifsc_code: r.ifsc_code || "",
+            hostel: ["", "0", "no", "false"].includes(hostelRaw) ? "No" : "Yes",
+            basic_salary: Math.round(inputs.basic),
+            hra: Math.round(currentHRA),
+            hra_percent: r.hra_percent,
+            working_days: workingDays,
+            days_in_month: daysInMonth,
+            salary_gap: gapFor(r),
+            pro_rata_basic: Math.round(proRataBasic),
+            pro_rata_hra: Math.round(proRataHRA),
+            pro_rata_medical: proRataMedical,
+            arrear: Math.round(inputs.arrear),
+            gross_pay: Math.round(grossPay),
+            hra_deduction: Math.round(inputs.hraDeduction),
+            medical_deduction: Math.round(inputs.medicalDeduction),
+            p_tax: Math.round(pTax),
+            ta: Math.round(inputs.ta),
+            id_card_charge: Math.round(inputs.idCardCharge),
+            electricity_bill: Math.round(inputs.electricityBill),
+            other_deduction: Math.round(inputs.otherDeduction),
+            total_deduction: Math.round(totalDed),
+            net_pay: Math.round(grossPay - totalDed),
+            comment: inputs.comment,
+            remarks: inputs.remarks,
+            /** Only the manually changed values; used to restore the register */
+            edits: overrides[r.docName] ?? {},
+        };
+    };
+
+    // `month|edits` of the last failed save, so auto-save does not retry the same thing in a loop.
+    const [failedSave, setFailedSave] = useState<string | null>(null);
+    const pendingSaveKey = `${monthKey}|${JSON.stringify(overrides)}`;
+
+    const saveDraft = async (auto = false) => {
+        if (!draft || draft === "error") return;
+        // Saves merge by employee, so only changed rows are sent: re-sending the rest could
+        // overwrite what someone else has saved since this page loaded.
+        const rows = changedRecords();
+        // The Save button also adds anyone in the open tab who is not in the draft yet.
+        if (!auto) {
+            const stored = new Set(draft.stored);
+            const sending = new Set(rows.map(r => r.docName));
+            rows.push(...payRecords.filter(r => draftCategoryOf(r) === staffTypeTab.toLowerCase()
+                && !stored.has(r.docName) && !sending.has(r.docName)
+                && (workingDaysOf(r) > 0 || overrides[r.docName])));
+        }
+        const snapshot = JSON.stringify(overrides);
+        try {
+            // One request per category; the server rejects a save without it.
+            for (const category of DRAFT_CATEGORIES) {
+                const group = rows.filter(r => draftCategoryOf(r) === category);
+                if (group.length === 0) continue;
+                const draft_data = Object.fromEntries(group.map(r => [r.employee_id, draftRowOf(r)]));
+                const res = await saveDraftCall({ yyyy_month: monthKey, category, draft_data });
+                if (res?.message?.status !== "success") throw new Error(res?.message?.message || "The server did not confirm the save");
+                // Recorded per category, so if the second request fails the first still counts.
+                setDraftInfo(d => {
+                    const info = d[monthKey];
+                    if (!info || info === "error") return d;
+                    const saved = { ...info.saved };
+                    group.forEach(r => {
+                        if (overrides[r.docName]) saved[r.docName] = overrides[r.docName];
+                        else delete saved[r.docName];
+                    });
+                    const stored = [...new Set([...info.stored, ...group.map(r => r.docName)])];
+                    return { ...d, [monthKey]: { saved, stored, modified: res.message.modified, by: res.message.modified_by } };
+                });
+            }
+            setFailedSave(null);
+        } catch (err: any) {
+            setFailedSave(`${monthKey}|${snapshot}`);
+            if (!auto) window.alert(`Draft not saved: ${err?.message || err?.exception || "Request failed"}`);
+        }
+    };
+
+    // Register tables: a summary that fits the screen, or every column
+    const [expandProcessed, setExpandProcessed] = useState(false);
+    const [expandPending, setExpandPending] = useState(false);
+    // Processed salary whose popup is open (view only)
+    const [viewProcessed, setViewProcessed] = useState<any>(null);
+    const closeProcessed = useCallback(() => setViewProcessed(null), []);
+    const openProcessed = (e: React.MouseEvent, rec: any) => {
+        if ((e.target as HTMLElement).closest("input, button, a, select, textarea, label")) return;
+        if (window.getSelection()?.toString()) return;
+        setViewProcessed(rec);
+    };
+
+    // ── Row popup: every column of one employee, editable ──
+    // `before` is the row's edits when it opened, so Cancel can put them back.
+    const [editRow, setEditRow] = useState<{ docName: string; before?: Partial<EditableInputs> } | null>(null);
+    const editRecord = editRow ? payRecords.find(r => r.docName === editRow.docName) : undefined;
+    const openRow = (e: React.MouseEvent, r: StaffRecord) => {
+        // Clicks on the inputs and buttons inside the row keep doing their own job.
+        if ((e.target as HTMLElement).closest("input, button, a, select, textarea, label")) return;
+        if (window.getSelection()?.toString()) return; // the user is selecting text to copy
+        setEditRow({ docName: r.docName, before: overrides[r.docName] });
+    };
+    const cancelRow = () => {
+        if (!editRow) return;
+        const { docName, before } = editRow;
+        setOverrides(prev => {
+            const next = { ...prev };
+            if (before) next[docName] = before;
+            else delete next[docName];
+            return next;
+        });
+        setEditRow(null);
+    };
+    const saveRow = () => {
+        setEditRow(null);
+        // Never write over a saved draft that has not been read successfully.
+        if (canViewAllStaff && draft && draft !== "error" && draftIsDirty) void saveDraft();
+    };
+
+    // In the fit-to-screen view the details open beside the list instead of as a popup
+    const [dockEl, setDockEl] = useState<HTMLDivElement | null>(null);
+    const docked = !!editRecord && !expandPending && (activeTab === "pending" || activeTab === "termending");
+    const [panelClosing, setPanelClosing] = useState(false);
+    // The list and side panel are as tall as the screen below the sticky headers, so they reach its bottom
+    const [registerEl, setRegisterEl] = useState<HTMLDivElement | null>(null);
+    const [registerHeight, setRegisterHeight] = useState<number>();
+    const [registerOffset, setRegisterOffset] = useState(0);
+    const [registerHeadHeight, setRegisterHeadHeight] = useState(0);
+    useEffect(() => {
+        if (!registerEl) return;
+        const measure = () => {
+            // The card header sticks above the list; its stuck bottom edge is where the list starts
+            const header = registerEl.parentElement?.previousElementSibling as HTMLElement | null;
+            const offset = header ? (parseFloat(getComputedStyle(header).top) || 0) + header.offsetHeight : 0;
+            setRegisterOffset(offset);
+            setRegisterHeadHeight(header?.offsetHeight ?? 0);
+            setRegisterHeight(Math.max(320, Math.floor(window.innerHeight - offset)));
+        };
+        measure();
+        // The header wraps onto two lines when the side panel narrows it
+        const header = registerEl.parentElement?.previousElementSibling;
+        const observer = new ResizeObserver(measure);
+        if (header) observer.observe(header);
+        window.addEventListener("resize", measure);
+        return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+    }, [registerEl, fullPage]);
+    // Opening the side panel scrolls the page so both windows fill the screen
+    useEffect(() => {
+        if (docked) registerEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, [docked, registerEl, registerOffset]);
+    // Share of the width taken by the side panel: half to begin with, adjusted by dragging the divider
+    const [panelPct, setPanelPct] = useState(50);
+    const [resizing, setResizing] = useState(false);
+    const resizePanel = (pct: number) => setPanelPct(clampPanel(pct));
+    /** Slides the side panel shut, then runs what closes it */
+    const closePanel = (then: () => void) => {
+        if (panelClosing) return;
+        setPanelClosing(true);
+        setTimeout(() => { then(); setPanelClosing(false); }, 300);
+    };
+    // Changing view closes the details; what was typed is kept and auto-saved
+    useEffect(() => { setEditRow(null); }, [activeTab, expandPending, monthKey, staffTypeTab]);
+
+    // ── Auto-save: 2 seconds after the last change ──
+    const saveDraftRef = useRef(saveDraft);
+    saveDraftRef.current = saveDraft;
+    // Paused while a row popup is open, so Cancel really discards what was typed there.
+    const canAutoSave = canViewAllStaff && !editRow && !isLoading && !!draft && draft !== "error" && draftIsDirty;
+    useEffect(() => {
+        if (!canAutoSave || savingDraft || failedSave === pendingSaveKey) return;
+        const timer = setTimeout(() => { void saveDraftRef.current(true); }, 2000);
+        return () => clearTimeout(timer); // another keystroke restarts the wait
+    }, [canAutoSave, savingDraft, failedSave, pendingSaveKey]);
+
+    // Warn before closing the tab while a change has not reached the server yet.
+    useEffect(() => {
+        if (!canViewAllStaff || !draftIsDirty) return;
+        const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [canViewAllStaff, draftIsDirty]);
 
     // CSV export dropdown state
     const [showExportDropdown, setShowExportDropdown] = useState(false);
@@ -1746,9 +2200,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         ];
         const rows = pendingRecords.map((r) => {
             const { inputs, currentHRA } = getRowInputs(r.docName);
-            const workingDays = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-            const proRataBasic = calcProRataBasic(inputs.basic, workingDays, daysInMonth);
-            const proRataHRA = Math.round((currentHRA / daysInMonth) * workingDays);
+            const workingDays = workingDaysOf(r);
+            const proRataBasic = proRataBasicOf(r, inputs.basic);
+            const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
             const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * workingDays);
             const grossPay = proRataBasic + proRataHRA + proRataMedical + inputs.arrear;
             const pTax = ptaxOf(inputs, grossPay);
@@ -1805,6 +2259,16 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         a.click();
     };
 
+    // Click-to-sort for the plain <th> headers (the <TH> helper below handles its own)
+    const sortable = (k: SortKey) => ({
+        onClick: () => handleSort(k),
+        style: { cursor: "pointer" },
+        title: "Click to sort",
+        "aria-sort": sortKey === k ? (sortDir === "asc" ? "ascending" as const : "descending" as const) : undefined,
+    });
+    const sortMark = (k: SortKey) => sortKey !== k ? null
+        : sortDir === "asc" ? <ChevronUp className="ml-1 inline w-3 h-3 text-[#D97757]" /> : <ChevronDown className="ml-1 inline w-3 h-3 text-[#D97757]" />;
+
     // Column header helper
     const TH = ({ label, k, align = "left", colSpan = 1, rowSpan = 1, className = "" }: { label: string; k?: SortKey; align?: "left" | "right" | "center"; colSpan?: number; rowSpan?: number; className?: string }) => (
         <th
@@ -1831,62 +2295,54 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         <div className="min-h-screen bg-[#FAFAF9] dark:bg-[#18181B] font-sans text-[#3F3F46] dark:text-[#E4E4E7]">
             <main className={cn("w-full space-y-1.5", fullPage ? "mx-auto max-w-[2200px] px-3 py-3" : "px-0 py-0")}>
 
-                {/* Header */}
-                <header className="overflow-hidden rounded-lg border border-[#E4E4E7] bg-white shadow-sm dark:border-[#3F3F46] dark:bg-[#27272A]">
+                {/* Header — stays on screen while scrolling, just under the app navbar when there is one */}
+                <header className={cn("sticky z-[35] overflow-hidden rounded-lg border border-[#E4E4E7] bg-white shadow-md dark:border-[#3F3F46] dark:bg-[#27272A]", fullPage ? "top-0" : "top-[3.5rem]")}>
                     <div className="h-[3px] bg-gradient-to-r from-[#4A6CF7] via-[#2563EB] to-[#D97757]" />
-                    <div className="flex flex-col gap-3 px-4 py-2.5 xl:flex-row xl:items-start xl:justify-between">
-                        <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1">
+                        <div className="flex min-w-0 items-center gap-2">
                             <button
                                 onClick={() => (fullPage ? navigate("/salary-module") : navigate(-1))}
                                 title={fullPage ? "Back to salary module" : undefined}
-                                className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E4E4E7] bg-[#FAFAF9] text-[#71717A] transition-colors hover:border-[#D97757]/30 hover:bg-[#D97757]/10 hover:text-[#D97757] dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-[#A1A1AA]"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#E4E4E7] bg-[#FAFAF9] text-[#71717A] transition-colors hover:border-[#D97757]/30 hover:bg-[#D97757]/10 hover:text-[#D97757] dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-[#A1A1AA]"
                             >
                                 <ArrowLeft className="h-4 w-4" />
                             </button>
-                            <div className="min-w-0">
-                                <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                                    <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#D97757]">
-                                        Payroll Workspace
-                                    </span>
-                                    <span className={cn(
-                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide",
-                                        isPrepared
-                                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
-                                            : "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400",
-                                    )}>
-                                        <span className={cn("h-[5px] w-[5px] rounded-full", isPrepared ? "bg-emerald-500" : "bg-amber-500")} />
-                                        {isPrepared ? "Prepared & Locked" : "Not Prepared"}
-                                    </span>
-                                </div>
-                                <h1 className="text-[18px] font-extrabold leading-tight tracking-normal text-[#3F3F46] dark:text-[#E4E4E7]">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+                                <h1 className="text-[14px] font-extrabold leading-tight text-[#3F3F46] dark:text-[#E4E4E7]">
                                     Salary Module
                                 </h1>
-                                <p className="mt-0.5 text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                                    Generate monthly salary registers and slips for approved project staff.
-                                    {currentUser && (
-                                        <span className="ml-2 font-mono text-[#2563EB] dark:text-[#60A5FA]">
-                                            {currentUser}
-                                        </span>
-                                    )}
-                                </p>
+                                <span className={cn(
+                                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide",
+                                    isPrepared
+                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
+                                        : "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400",
+                                )}>
+                                    <span className={cn("h-[5px] w-[5px] rounded-full", isPrepared ? "bg-emerald-500" : "bg-amber-500")} />
+                                    {isPrepared ? "Prepared & Locked" : "Not Prepared"}
+                                </span>
+                                {currentUser && (
+                                    <span className="truncate font-mono text-[11px] text-[#2563EB] dark:text-[#60A5FA]">
+                                        {currentUser}
+                                    </span>
+                                )}
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                             {/* Payout Cycle Selectors */}
-                            <div className="flex h-10 items-center gap-2 rounded-lg border border-[#E4E4E7] bg-[#FAFAF9] px-2 dark:border-[#3F3F46] dark:bg-[#18181B]">
+                            <div className="flex h-7 items-center gap-2 rounded-lg border border-[#E4E4E7] bg-[#FAFAF9] px-2 dark:border-[#3F3F46] dark:bg-[#18181B]">
                                 <Calendar className="ml-1 h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
                                 <select
                                     value={selectedMonth}
                                     onChange={e => setSelectedMonth(parseInt(e.target.value))}
-                                    className="h-8 bg-transparent pr-7 text-[12px] font-bold text-[#3F3F46] outline-none dark:text-[#E4E4E7]"
+                                    className="h-6 bg-transparent pr-7 text-[12px] font-bold text-[#3F3F46] outline-none dark:text-[#E4E4E7]"
                                 >
                                     {MONTHS.map(m => <option key={m.value} value={m.value} className="dark:bg-[#27272A]">{m.label}</option>)}
                                 </select>
                                 <select
                                     value={selectedYear}
                                     onChange={e => setSelectedYear(parseInt(e.target.value))}
-                                    className="h-8 border-l border-[#E4E4E7] bg-transparent pl-2 pr-7 text-[12px] font-bold text-[#3F3F46] outline-none dark:border-[#3F3F46] dark:text-[#E4E4E7]"
+                                    className="h-6 border-l border-[#E4E4E7] bg-transparent pl-2 pr-7 text-[12px] font-bold text-[#3F3F46] outline-none dark:border-[#3F3F46] dark:text-[#E4E4E7]"
                                 >
                                     {YEARS.map(y => <option key={y} value={y} className="dark:bg-[#27272A]">{y}</option>)}
                                 </select>
@@ -1907,27 +2363,45 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         safeStorage.removeItem(`rnd_processed_salaries_${selectedYear}-${selectedMonth}`);
                                         setProcessedEmployees(new Set());
                                     }}
-                                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-3 text-[12px] font-bold text-[#3F3F46] transition-all hover:bg-[#FAFAF9] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]"
+                                    className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-3 text-[12px] font-bold text-[#3F3F46] transition-all hover:bg-[#FAFAF9] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]"
                                 >
                                     <Unlock className="h-3.5 w-3.5" /> Unlock
                                 </button>
                             )}
 
-                            {/* Reset edits button */}
-                            {Object.keys(overrides).length > 0 && (
-                                <button onClick={resetOverrides}
-                                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 text-[12px] font-bold text-red-700 transition-all hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-400">
-                                    <RotateCcw className="h-3.5 w-3.5" /> Reset
-                                </button>
+                            {canViewAllStaff && (
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => saveDraft()}
+                                        disabled={savingDraft || isLoading || !draft || draft === "error"}
+                                        title={draft === "error" ? "The saved draft could not be read, so saving is disabled to avoid overwriting it. Reload the page." : "Changes save automatically. Click to save now."}
+                                        className="inline-flex h-7 items-center gap-2 rounded-lg border border-[#4A6CF7] bg-[#4A6CF7] px-3 text-[12px] font-bold text-white transition-all hover:bg-[#2563EB] disabled:opacity-50"
+                                    >
+                                        {savingDraft ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                        {savingDraft ? "Saving..." : "Save"}
+                                    </button>
+                                    {/* Fixed width: the text changes on every auto-save and must not move the buttons */}
+                                    <span className="block w-[150px] shrink-0 overflow-hidden text-[10px] leading-tight text-zinc-500 dark:text-zinc-400">
+                                        {draft === "error" ? <span className="font-semibold text-red-600">Saved draft could not be loaded</span>
+                                            : !isLoading && projectTypeMap && !hasProjectTypes ? <span className="font-semibold text-red-600">Project types not loaded, cannot save</span>
+                                            : savingDraft ? "Saving..."
+                                            : failedSave === pendingSaveKey && draftIsDirty ? <span className="font-semibold text-red-600">Auto-save failed. Click Save to retry.</span>
+                                            : draftIsDirty ? <span className="font-semibold text-amber-600">Unsaved changes</span>
+                                            : null}
+                                    </span>
+                                </div>
                             )}
 
+                            {/* Reset edits button */}
+
                             <button onClick={fetchData} disabled={isLoading}
-                                className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E4E4E7] bg-white px-3 text-[12px] font-bold text-[#3F3F46] transition-all hover:bg-[#FAFAF9] disabled:opacity-50 dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]">
+                                className="inline-flex h-7 items-center gap-2 rounded-lg border border-[#E4E4E7] bg-white px-3 text-[12px] font-bold text-[#3F3F46] transition-all hover:bg-[#FAFAF9] disabled:opacity-50 dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]">
                                 <RefreshCw className={cn("h-3.5 w-3.5 text-[#71717A]", isLoading && "animate-spin")} /> Refresh
                             </button>
 
                             <div ref={exportBtnRef} className="relative">
-                                <div className="inline-flex h-10 rounded-lg shadow-sm overflow-hidden border border-[#D97757]">
+                                <div className="inline-flex h-7 rounded-lg shadow-sm overflow-hidden border border-[#D97757]">
                                     <button
                                         onClick={() => { exportCSV(); setShowExportDropdown(false); }}
                                         disabled={filtered.length === 0 || isLoading || !isPrepared}
@@ -1989,7 +2463,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
 
                 {/* Overview — Research vs Consultancy are fully separate payrolls (month/year, register, exports all scope to whichever is active) */}
                 <div className="flex flex-col overflow-hidden rounded-xl border border-[#E4E4E7] bg-white shadow-sm dark:border-[#3F3F46] dark:bg-[#27272A] lg:flex-row">
-                    <div className="flex shrink-0 flex-col justify-center gap-0.5 border-b border-[#E4E4E7] bg-[#FAFAF9] px-3 py-1.5 dark:border-[#3F3F46] dark:bg-[#18181B]/50 lg:w-[340px] lg:border-b-0 lg:border-r">
+                    <div className="flex shrink-0 flex-col justify-center border-b border-[#E4E4E7] bg-[#FAFAF9] px-2 py-1 dark:border-[#3F3F46] dark:bg-[#18181B]/50 lg:w-[300px] lg:border-b-0 lg:border-r">
                         <div
                             className="flex flex-row gap-0.5 rounded-lg border-2 bg-zinc-200/70 p-0.5 transition-[border-color] duration-300 ease-in-out dark:bg-zinc-800"
                             style={{ borderColor: staffTypeTab === "Research" ? "#4A6CF7" : "#D97757" }}
@@ -2008,7 +2482,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         aria-selected={active}
                                         onClick={() => setStaffTypeTab(t.key)}
                                         className={cn(
-                                            "flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-1 text-[12px] font-bold transition-all duration-300 ease-in-out",
+                                            "flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-0.5 text-[12px] font-bold transition-all duration-300 ease-in-out",
                                             active
                                                 ? "bg-white shadow-sm dark:bg-[#27272A]"
                                                 : "text-[#71717A] hover:text-[#3F3F46] dark:text-[#A1A1AA] dark:hover:text-[#E4E4E7]"
@@ -2019,7 +2493,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         {t.key}
                                         <span
                                             className={cn(
-                                                "inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold transition-all duration-300 ease-in-out",
+                                                "inline-flex h-4 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold transition-all duration-300 ease-in-out",
                                                 !active && "bg-zinc-300/60 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300"
                                             )}
                                             style={active ? { backgroundColor: t.color, color: "#fff" } : undefined}
@@ -2030,26 +2504,22 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                 );
                             })}
                         </div>
-                        <span className="px-1 text-[9px] font-bold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
-                            {MONTHS[selectedMonth].label} {selectedYear} · {staffTypeTab}
-                        </span>
                     </div>
 
                     {!isLoading && !error && activeStaffRecords.length > 0 && isPrepared && (
                         <div key={staffTypeTab} className="grid flex-1 animate-in fade-in duration-300 grid-cols-2 divide-y divide-[#E4E4E7] dark:divide-[#3F3F46] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
                             {[
-                                { label: "Staff Count", value: String(filtered.length), desc: "Approved project employees", accent: "#2563EB", icon: <UserCheck className="h-3 w-3" /> },
-                                { label: "Gross Salary Payout", value: fmt(totalEarnings), desc: "Basic + allowance + arrears", accent: "#059669", icon: <IndianRupee className="h-3 w-3" /> },
-                                { label: "Total Deductions", value: fmt(totalDeductions), desc: "HRA, medical, taxes & other charges", accent: "#DC2626", icon: <TrendingDown className="h-3 w-3" /> },
-                                { label: "Net Payout", value: fmt(totalNetPay), desc: "Final credit statement", accent: "#D97757", icon: <IndianRupee className="h-3 w-3" /> },
+                                { label: "Staff Count", value: String(filtered.length), accent: "#2563EB", icon: <UserCheck className="h-3 w-3" /> },
+                                { label: "Gross Salary Payout", value: fmt(totalEarnings), accent: "#059669", icon: <IndianRupee className="h-3 w-3" /> },
+                                { label: "Total Deductions", value: fmt(totalDeductions), accent: "#DC2626", icon: <TrendingDown className="h-3 w-3" /> },
+                                { label: "Net Payout", value: fmt(totalNetPay), accent: "#D97757", icon: <IndianRupee className="h-3 w-3" /> },
                             ].map(card => (
-                                <div key={card.label} className="flex flex-col justify-center gap-0.5 px-3 py-1.5">
-                                    <p className="flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
+                                <div key={card.label} className="flex min-w-0 items-center justify-between gap-2 px-3 py-1">
+                                    <p className="flex min-w-0 items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
                                         <span style={{ color: card.accent }}>{card.icon}</span>
                                         <span className="truncate">{card.label}</span>
                                     </p>
-                                    <p className="text-[16px] font-extrabold leading-tight tabular-nums tracking-tight" style={{ color: card.accent }}>{card.value}</p>
-                                    <p className="truncate text-[9px] font-medium leading-tight text-[#A1A1AA] dark:text-[#71717A]" title={card.desc}>{card.desc}</p>
+                                    <p className="shrink-0 text-[13px] font-extrabold leading-tight tabular-nums tracking-tight" style={{ color: card.accent }}>{card.value}</p>
                                 </div>
                             ))}
                         </div>
@@ -2165,6 +2635,20 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                             {expiredRecords.length}
                                         </span>
                                     </button>
+                                    {canViewAllStaff && (
+                                        <button
+                                            onClick={() => setActiveTab("history")}
+                                            className={cn(
+                                                "relative flex items-center gap-2 px-4 py-1.5 text-[13px] font-bold transition-all border-b-2",
+                                                activeTab === "history"
+                                                    ? "text-sky-700 border-sky-500 bg-sky-100 shadow-[inset_0_-2px_0_#0ea5e9] dark:bg-sky-900/30 dark:text-sky-300"
+                                                    : "text-[#5A6B34] border-transparent hover:text-[#2F3B16] hover:bg-[#A3B18A]/25 dark:text-[#C5D2A3] dark:hover:text-[#E3EAD0] dark:hover:bg-[#A3B18A]/20"
+                                            )}
+                                        >
+                                            <History className="h-4 w-4" />
+                                            Save History
+                                        </button>
+                                    )}
                                 </div>
                                 <div className="flex items-center gap-3 px-4">
                                     {isCheckingStatus && (
@@ -2189,7 +2673,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                         </div>
 
                         {/* Filter Toolbar */}
-                        <div className="flex flex-col items-stretch gap-2 bg-[#FAFAF9] p-2 dark:bg-[#18181B]/50 lg:flex-row lg:items-center">
+                        <div className="flex flex-col items-stretch gap-2 bg-[#FAFAF9] p-2 dark:bg-[#18181B]/50 lg:flex-row lg:flex-wrap lg:items-center">
                             {/* Search */}
                             <div className="relative flex-1">
                                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA] dark:text-[#71717A]" />
@@ -2262,14 +2746,14 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                 </select>
                             </div>
 
-                            {/* Consultancy → Research converted projects: highlighted in the table, filterable here */}
+                            {/* Projects highlighted under Tools → Research Highlights, filterable here */}
                             {(() => {
-                                const convertedCount = records.filter(r => isConsultancyToResearchProject(r.project_no)).length;
+                                const highlightedCount = records.filter(r => highlightOf(r.project_no)).length;
                                 return (
                                     <button
                                         type="button"
                                         onClick={() => setConvertedOnly(v => !v)}
-                                        title="Staff on projects converted from consultancy to research (highlighted in the table)"
+                                        title="Staff on highlighted projects (set under Tools → Research Highlights)"
                                         className={cn(
                                             "inline-flex h-8 shrink-0 items-center gap-2 rounded-lg border px-3 text-[12px] font-bold transition-all",
                                             convertedOnly
@@ -2277,12 +2761,54 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                 : "border-[#7FA37A] bg-[#EEF5EC] text-[#1F4D2B] hover:bg-[#DDEBD9] dark:border-[#2F5D3A]/70 dark:bg-[#2F5D3A]/20 dark:text-[#BFE0B8]",
                                         )}
                                     >
-                                        <span className="h-2.5 w-2.5 rounded-full bg-[#1F4D2B]" />
-                                        Consultancy → Research
-                                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#1F4D2B] px-1.5 text-[10px] font-bold text-white">{convertedCount}</span>
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#28a745]" />
+                                        Highlighted
+                                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#1F4D2B] px-1.5 text-[10px] font-bold text-white">{highlightedCount}</span>
                                     </button>
                                 );
                             })()}
+
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={highlightOn}
+                                onClick={toggleHighlight}
+                                title="Turn row highlight colours on or off"
+                                className="inline-flex h-8 shrink-0 items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 text-[12px] font-bold text-zinc-700 dark:text-zinc-200"
+                            >
+                                <span className={cn("relative h-4 w-7 rounded-full transition-colors", highlightOn ? "bg-[#28a745]" : "bg-zinc-300 dark:bg-zinc-600")}>
+                                    <span className={cn("absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all", highlightOn ? "left-3.5" : "left-0.5")} />
+                                </span>
+                                Highlight {highlightOn ? "on" : "off"}
+                            </button>
+
+                            {/* Legend, shown on its own line while the Highlighted button is active */}
+                            {convertedOnly && (
+                                <div className="order-last flex w-full basis-full flex-wrap items-center gap-2 border-t border-dashed border-zinc-200 dark:border-zinc-700 pt-2">
+                                    {highlightLegend.length === 0 ? (
+                                        <span className="text-[12px] text-zinc-500">No highlights set. Add them under Tools → Research Highlights.</span>
+                                    ) : highlightLegend.map(e => (
+                                        <span key={`${e.color}|${e.title}`} className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2.5 py-1 text-[12px]">
+                                            <span className="h-3.5 w-3.5 shrink-0 rounded border border-black/10" style={{ backgroundColor: e.color }} />
+                                            <span className="font-bold text-zinc-800 dark:text-zinc-100">{e.title}</span>
+                                            <span className="font-mono text-[10px] uppercase text-zinc-500">{e.color}</span>
+                                            <span className="rounded-full bg-zinc-100 dark:bg-zinc-700 px-1.5 text-[10px] font-bold text-zinc-600 dark:text-zinc-300" title="Staff on these projects">{e.staff}</span>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Back to the default order (Department, A–Z) */}
+                            {(sortKey !== "department" || sortDir !== "asc") && (
+                                <button
+                                    type="button"
+                                    onClick={() => { setSortKey("department"); setSortDir("asc"); }}
+                                    title="Back to the default order (Department)"
+                                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 text-[12px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-[#D97757] hover:text-[#D97757]"
+                                >
+                                    Reset sort
+                                </button>
+                            )}
 
                             {/* Clear button with filter count */}
                             {(() => {
@@ -2337,22 +2863,49 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
 
                         {/* Table Container */}
                         <Card key={staffTypeTab} className="animate-in fade-in duration-300 overflow-clip rounded-lg border border-[#E4E4E7] bg-white shadow-sm dark:border-[#3F3F46] dark:bg-[#27272A]">
-                            <div className="sticky top-0 z-30 grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-[#E4E4E7] bg-[#FAFAF9] px-[22px] py-1.5 dark:border-[#3F3F46] dark:bg-[#27272A]">
+                            <div
+                                // With the side panel open the header covers only the list, and the panel takes the space to its right
+                                style={{ width: docked && !panelClosing ? `calc(${100 - panelPct}% - 0.625rem)` : "100%" }}
+                                className={cn("sticky z-30 items-center gap-3 border-b border-[#E4E4E7] bg-[#FAFAF9] py-1.5 dark:border-[#3F3F46] dark:bg-[#27272A]",
+                                    docked ? "flex flex-wrap gap-y-1 px-3" : "grid grid-cols-[1fr_auto_1fr] px-[22px]",
+                                    !resizing && "transition-[width] duration-300 ease-in-out motion-reduce:transition-none",
+                                    fullPage ? "top-[2.6rem]" : "top-[6.1rem]")}
+                            >
                                 <div className="flex items-center gap-3 text-[15px] font-bold text-[#3F3F46] dark:text-[#E4E4E7]">
                                     <div className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-50 text-[#2563EB] dark:bg-blue-950/20">
                                         <IndianRupee className="h-3.5 w-3.5" />
                                     </div>
-                                    Salary Register
-                                    <span className="ml-1 inline-flex items-center rounded-full bg-blue-100 dark:bg-blue-900/30 px-2.5 py-0.5 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                                    {activeTab === "history" ? `${staffTypeTab} Save History` : "Salary Register"}
+                                    <span className={activeTab === "history" ? "hidden" : "ml-1 inline-flex items-center rounded-full bg-blue-100 dark:bg-blue-900/30 px-2.5 py-0.5 text-[11px] font-bold text-blue-700 dark:text-blue-300"}>
                                         {activeTab === "processed" ? filteredStagingRecords.length : displayedRecords.length} {(activeTab === "processed" ? filteredStagingRecords.length : displayedRecords.length) === 1 ? 'record' : 'records'}
                                     </span>
                                 </div>
                                 {/* Horizontal-scroll arrows of the table below render here (see HScrollArea) */}
-                                <div id="salary-register-scroll-controls" className="flex min-h-8 items-center justify-center" />
+                                <div id="salary-register-scroll-controls" className={cn("flex min-h-8 items-center justify-center", docked && "order-last ml-auto")} />
                                 <div className="flex items-center justify-self-end gap-2">
                                     <span className="text-[11px] font-bold uppercase tracking-wide text-[#71717A] dark:text-[#A1A1AA]">
                                         {MONTHS[selectedMonth].label} {selectedYear}
                                     </span>
+                                    {activeTab === "processed" && filteredStagingRecords.length > 0 && (
+                                        <button
+                                            onClick={() => setExpandProcessed(v => !v)}
+                                            title={expandProcessed ? "Show the summary that fits the screen" : "Show every column, with side scrolling"}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#4A6CF7] bg-[#EEF2FF] px-2.5 py-1.5 text-[11px] font-bold text-[#2563EB] shadow-sm transition-all hover:bg-[#4A6CF7] hover:text-white dark:bg-[#4A6CF7]/10 dark:text-[#A5B4FC]"
+                                        >
+                                            {expandProcessed ? <ChevronsRightLeft className="h-3.5 w-3.5" /> : <ChevronsLeftRight className="h-3.5 w-3.5" />}
+                                            {expandProcessed ? "Fit to Screen" : "Expand All Columns"}
+                                        </button>
+                                    )}
+                                    {(activeTab === "pending" || activeTab === "termending") && displayedRecords.length > 0 && (
+                                        <button
+                                            onClick={() => setExpandPending(v => !v)}
+                                            title={expandPending ? "Show the summary that fits the screen" : "Show every column, with side scrolling"}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#4A6CF7] bg-[#EEF2FF] px-2.5 py-1.5 text-[11px] font-bold text-[#2563EB] shadow-sm transition-all hover:bg-[#4A6CF7] hover:text-white dark:bg-[#4A6CF7]/10 dark:text-[#A5B4FC]"
+                                        >
+                                            {expandPending ? <ChevronsRightLeft className="h-3.5 w-3.5" /> : <ChevronsLeftRight className="h-3.5 w-3.5" />}
+                                            {expandPending ? "Fit to Screen" : "Expand All Columns"}
+                                        </button>
+                                    )}
                                     {/* Open full-page in new tab */}
                                     {!fullPage && (
                                         <button
@@ -2379,6 +2932,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         <p className="text-xs text-red-400 max-w-md mx-auto break-all bg-red-50 dark:bg-red-950/20 p-3 rounded-lg border border-red-200 dark:border-red-900/30">{error}</p>
                                         <button onClick={fetchData} className="mt-5 text-sm text-[#D97757] hover:underline font-bold">Try again</button>
                                     </div>
+                                ) : activeTab === "history" ? (
+                                    <SalaryDraftHistory
+                                        baseUrl={FRAPPE_BASE_URL}
+                                        monthKey={monthKey}
+                                        category={staffTypeTab}
+                                        refreshKey={draft && draft !== "error" ? draft.modified : undefined}
+                                    />
                                 ) : activeTab === "resigned" ? (
                                     <>
                                         {resignedError && (
@@ -2692,197 +3252,17 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         </div>
                                     ) : (
                                         <HScrollArea controlsTargetId="salary-register-scroll-controls" className="overflow-x-auto max-h-[calc(100vh-280px)] overflow-y-auto scroll-smooth">
-                                            <table className="min-w-[4600px] table-auto border-collapse divide-y divide-[#E4E4E7] dark:divide-[#3F3F46]">
-                                                <thead className="border-r border-[#C7D2FE]/70 whitespace-nowrap sticky top-0 z-20 bg-[#EEF2FF] text-[11px] font-extrabold uppercase tracking-wider text-[#1E3A8A]  dark:text-[#1E3A8A] dark:text-[#C7D2FE]">
-                                                    <tr className="border-b border-emerald-200 dark:border-emerald-900/40">
-                                                        {/* Fixed identity columns */}
-                                                        <th rowSpan={2} className="whitespace-nowrap w-[48px] min-w-[48px] sticky left-0 z-30 bg-[#EEF2FF]  border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40 px-3 py-2 text-left">#</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap w-[120px] min-w-[120px] sticky left-[48px] z-30 bg-[#EEF2FF]  border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40 px-3 py-2 text-left">Emp ID</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap w-[190px] min-w-[190px] sticky left-[168px] z-30 bg-[#EEF2FF]  border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40 px-3 py-2 text-left shadow-[4px_0_8px_-3px_rgba(0,0,0,0.1)]">Name</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[200px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Email ID</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[160px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Department</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[160px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Designation</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[100px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Joining Date</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[100px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Exit Date</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[110px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Project No</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[110px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Scheme</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[80px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Period</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[130px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Bank A/C No</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[110px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">IFSC Code</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-center min-w-[70px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Hostel</th>
-                                                        {/* Earnings group */}
-                                                        <th colSpan={9} className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-center bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE] border-b border-[#C7D2FE] dark:border-[#C7D2FE]/40">Earnings (₹)</th>
-                                                        {/* Deductions group */}
-                                                        <th colSpan={8} className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-center bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE] border-b border-[#C7D2FE] dark:border-[#C7D2FE]/40">Deductions (₹)</th>
-                                                        {/* Net */}
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-right min-w-[110px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE] border-l border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40 font-bold">Net Pay (₹)</th>
-                                                        {/* Payment info */}
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-right min-w-[120px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Commit Amt (₹)</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-right min-w-[120px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Pay Amt (₹)</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[160px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Payment Particular</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[110px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Payment Date</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-center min-w-[120px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Payment Status</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-center min-w-[100px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Status</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[110px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">BMR</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[130px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Frap App ID</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[180px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Comment</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-left min-w-[180px] border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Remarks</th>
-                                                        <th rowSpan={2} className="whitespace-nowrap px-3 py-2 text-center min-w-[90px]">Payslip</th>
-                                                    </tr>
-                                                    <tr className="bg-[#EEF2FF] dark:bg-emerald-950/30">
-                                                        {/* Earnings sub-headers */}
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[100px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Basic</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[90px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">HRA</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-center min-w-[70px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">HRA (%)</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-center min-w-[70px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Days</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[100px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Pro Rata Basic</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[100px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Pro Rata HRA</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[100px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Pro Rata Medical</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[90px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Arrear</th>
-                                                        <th className="whitespace-nowrap px-3 py-2 text-right min-w-[100px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE] font-bold border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Gross</th>
-                                                        {/* Deductions sub-headers */}
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[90px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">HRA Ded</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[90px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Medical</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[80px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">P-Tax</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[80px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">TA</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[80px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">ID Card</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[80px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Electr.</th>
-                                                        <th className="border-r border-[#C7D2FE]/70 whitespace-nowrap px-3 py-2 text-right min-w-[80px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE]">Other</th>
-                                                        <th className="whitespace-nowrap px-3 py-2 text-right min-w-[90px] bg-[#EEF2FF] text-[#1E3A8A] dark:text-[#C7D2FE] font-bold border-r border-[#C7D2FE] dark:border-[#C7D2FE]/40">Total Ded</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-[#E4E4E7] dark:divide-zinc-800/80 text-[12px]">
-                                                    {filteredStagingRecords.map((rec, i) => {
-                                                        const ud = rec?.salary_user_details ?? {};
-                                                        const isPaid = (rec?.payment_status ?? "").toLowerCase() === "paid";
-                                                        const totalDed = ud.total_deduction ?? ((ud.hra_deduction ?? 0) + (ud.medical_deduction ?? 0) + (ud.p_tax ?? 0) + (ud.ta ?? 0) + (ud.id_card_charge ?? 0) + (ud.electricity_bill ?? 0) + (ud.other_deduction ?? 0));
-                                                        const rowBg = i % 2 === 0 ? "bg-white dark:bg-zinc-900" : "bg-[#FAFAFA] dark:bg-zinc-900/60";
-                                                        return (
-                                                            <tr key={i} className={cn("transition-colors hover:bg-[#EEF2FF] dark:hover:bg-emerald-950/10", rowBg)}>
-                                                                <td className={cn("border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 sticky left-0 z-10 px-3 py-2 text-xs text-zinc-400 tabular-nums w-[48px] min-w-[48px]", rowBg)}>{i + 1}</td>
-                                                                <td className={cn("border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 sticky left-[48px] z-10 px-3 py-2 font-mono text-xs text-[#4A6CF7] dark:text-[#A5B4FC] w-[120px] min-w-[120px] whitespace-nowrap", rowBg)}>{ud.employee_id ? <button type="button" onClick={e => { e.stopPropagation(); setHistoryFor({ id: ud.employee_id, name: ud.first_name ?? "" }); }} title="View full salary history" className="font-mono hover:underline">{ud.employee_id}</button> : "—"}</td>
-                                                                <td className={cn("border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 sticky left-[168px] z-10 px-3 py-2 font-semibold text-zinc-900 dark:text-white w-[190px] min-w-[190px] shadow-[4px_0_8px_-3px_rgba(0,0,0,0.05)] whitespace-nowrap", rowBg)}>{ud.employee_id ? <button type="button" onClick={e => { e.stopPropagation(); setHistoryFor({ id: ud.employee_id, name: ud.first_name ?? "" }); }} title="View full salary history" className="hover:text-[#2563EB] hover:underline">{ud.first_name ?? "—"}</button> : (ud.first_name ?? "—")}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{ud.email_id ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{ud.department ? <DepartmentName name={ud.department} /> : "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{ud.designation ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{ud.joining_date ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{ud.term_completion_date ?? "—"}</td>
-                                                                <td className={cn("px-3 py-2 border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 font-mono text-xs whitespace-nowrap", isPaid ? "font-bold text-[#3F3F46] dark:text-[#E4E4E7] bg-emerald-50 dark:text-[#3F3F46] dark:text-[#E4E4E7] dark:bg-emerald-950/30" : "text-[#4A6CF7] dark:text-[#A5B4FC]")}>{ud.project_no || rec?.project_no || rec?.projectNumber || "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-zinc-600 dark:text-zinc-400 whitespace-nowrap">{ud.scheme || "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{(rec?.salary_year_month ?? "").replace("_", " ")}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 font-mono text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">{ud.bank_account_number || "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 font-mono text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">{ud.ifsc_code || "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-center text-zinc-600 dark:text-zinc-400 whitespace-nowrap">{ud.hostel ?? "—"}</td>
-                                                                {/* Earnings */}
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.basic_salary ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.hra ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-center tabular-nums text-zinc-600 dark:text-zinc-400">{ud.hra_percent != null ? `${ud.hra_percent}%` : "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-center tabular-nums text-zinc-600 dark:text-zinc-400">{ud.working_days ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.pro_rata_basic ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.pro_rata_hra ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.pro_rata_medical ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.arrear ?? 0)}</td>
-                                                                <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#3F3F46] dark:text-[#E4E4E7] border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 whitespace-nowrap">{fmt(ud.gross_pay ?? 0)}</td>
-                                                                {/* Deductions */}
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.hra_deduction ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.medical_deduction ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.p_tax ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.ta ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.id_card_charge ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.electricity_bill ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(ud.other_deduction ?? 0)}</td>
-                                                                <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#3F3F46] dark:text-[#E4E4E7] border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 whitespace-nowrap">{fmt(totalDed)}</td>
-                                                                {/* Net */}
-                                                                <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#3F3F46] dark:text-[#E4E4E7] border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 whitespace-nowrap">{fmt(ud.net_pay ?? 0)}</td>
-                                                                {/* Payment */}
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{fmt(rec?.commitAmount ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-right tabular-nums text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{fmt(rec?.payment_amount ?? 0)}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-zinc-600 dark:text-zinc-400">{rec?.payment_particular ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-zinc-600 dark:text-zinc-400 whitespace-nowrap">{rec?.payment_date ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-center">
-                                                                    <div className="flex flex-col items-center gap-1">
-                                                                        <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold", isPaid ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400")}>
-                                                                            {isPaid && <CheckCircle2 className="w-3 h-3" />}
-                                                                            {rec?.payment_status ?? "—"}
-                                                                        </span>
-                                                                        {dlqCheckResults[i]?.errors?.length ? (
-                                                                            <span
-                                                                                title={dlqCheckResults[i].errors.map((e: any) => e.why || e.error_message).join("\n")}
-                                                                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400"
-                                                                            >
-                                                                                <XCircle className="w-3 h-3" /> Rejected
-                                                                            </span>
-                                                                        ) : (
-                                                                            <button
-                                                                                onClick={() => checkForDlqRejection(i, rec)}
-                                                                                disabled={dlqCheckResults[i]?.checking}
-                                                                                title="Check if the ledger rejected this payment after acceptance"
-                                                                                className="text-[9px] font-semibold text-zinc-400 hover:text-[#D97757] dark:text-zinc-500 dark:hover:text-[#D97757] underline decoration-dotted disabled:opacity-50"
-                                                                            >
-                                                                                {dlqCheckResults[i]?.checking ? "Checking…" : "Check rejection"}
-                                                                            </button>
-                                                                        )}
-                                                                    </div>
-                                                                </td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-center">
-                                                                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{rec?.status ?? "—"}</span>
-                                                                </td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-zinc-500 dark:text-zinc-400">{rec?.bmr ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 font-mono text-xs text-zinc-500 dark:text-zinc-400">{rec?.frapAppId ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-zinc-500 dark:text-zinc-400">{ud.comment ?? "—"}</td>
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-1.5 text-zinc-500 dark:text-zinc-400">{ud.remarks ?? "—"}</td>
-                                                                {/* Payslip */}
-                                                                <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2.5 text-center">
-                                                                    {(() => {
-                                                                        const matched = records.find(sr => sr.employee_id === ud.employee_id);
-                                                                        return (
-                                                                            <button
-                                                                                onClick={() => matched && setSelectedSlipRecord(matched)}
-                                                                                disabled={!matched}
-                                                                                title={matched ? "Generate Pay Slip" : "Staff record not found for this month"}
-                                                                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-orange-200 dark:border-orange-900/50 bg-orange-50/40 dark:bg-orange-950/20 text-orange-600 dark:text-orange-400 hover:bg-[#D97757] hover:text-white dark:hover:bg-[#D97757] dark:hover:text-white transition-all shadow-sm active:scale-95 text-[11px] font-bold disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-orange-50/40 disabled:hover:text-orange-600"
-                                                                            >
-                                                                                <Eye className="w-3 h-3" />
-                                                                                Slip
-                                                                            </button>
-                                                                        );
-                                                                    })()}
-                                                                </td>
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                </tbody>
-                                                <tfoot className="sticky bottom-0 z-20 bg-zinc-50 dark:bg-zinc-950 border-t-2 border-zinc-200 dark:border-zinc-700 text-[11px] font-bold uppercase tracking-wide">
-                                                    <tr>
-                                                        <td colSpan={13} className="px-3 py-2 sticky left-0 bg-zinc-50 dark:bg-zinc-950 text-zinc-500 dark:text-zinc-400">{filteredStagingRecords.length} payments</td>
-                                                        {/* Earnings totals */}
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.basic_salary ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.hra ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2"></td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2"></td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.pro_rata_basic ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.pro_rata_hra ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.pro_rata_medical ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.arrear ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.gross_pay ?? 0), 0))}</td>
-                                                        {/* Deductions totals */}
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.hra_deduction ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.medical_deduction ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.p_tax ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.ta ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.id_card_charge ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.electricity_bill ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.other_deduction ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.total_deduction ?? ((r?.salary_user_details?.hra_deduction ?? 0) + (r?.salary_user_details?.medical_deduction ?? 0) + (r?.salary_user_details?.p_tax ?? 0) + (r?.salary_user_details?.ta ?? 0) + (r?.salary_user_details?.id_card_charge ?? 0) + (r?.salary_user_details?.electricity_bill ?? 0) + (r?.salary_user_details?.other_deduction ?? 0))), 0))}</td>
-                                                        {/* Net total */}
-                                                        <td className="px-3 py-2 text-right tabular-nums text-[#3F3F46] dark:text-[#E4E4E7] border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.salary_user_details?.net_pay ?? 0), 0))}</td>
-                                                        {/* Payment totals */}
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.commitAmount ?? 0), 0))}</td>
-                                                        <td className="border-r border-[#F4F4F5] dark:border-[#3F3F46]/80 px-3 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{fmt(filteredStagingRecords.reduce((s, r) => s + (r?.payment_amount ?? 0), 0))}</td>
-                                                        <td colSpan={8} className="px-3 py-2 bg-zinc-50 dark:bg-zinc-950"></td>
-                                                    </tr>
-                                                </tfoot>
-                                            </table>
+                                            <SalaryProcessedTable
+                                                records={filteredStagingRecords}
+                                                expanded={expandProcessed}
+                                                onView={setViewProcessed}
+                                                onOpen={openProcessed}
+                                                onHistory={(id, name) => setHistoryFor({ id, name })}
+                                                canSlip={id => records.some(r => r.employee_id === id)}
+                                                onSlip={id => { const match = records.find(r => r.employee_id === id); if (match) setSelectedSlipRecord(match); }}
+                                                rejections={dlqCheckResults}
+                                                onCheckRejection={checkForDlqRejection}
+                                            />
                                         </HScrollArea>
                                     )
                                 ) : pendingRecords.length === 0 ? (
@@ -2908,7 +3288,69 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                         )}
                                     </div>
                                 ) : (
-                                    <HScrollArea controlsTargetId="salary-register-scroll-controls" className="overflow-x-auto max-h-[calc(100vh-280px)] overflow-y-auto scroll-smooth">
+                                    <div
+                                        ref={setRegisterEl}
+                                        style={{ "--register-height": registerHeight ? `${registerHeight}px` : "calc(100vh - 140px)", "--register-head": `${registerHeadHeight}px`, scrollMarginTop: registerOffset } as React.CSSProperties}
+                                        className={cn("flex items-stretch", resizing && "cursor-col-resize select-none")}
+                                    >
+                                    <div className="min-w-0 flex-1">
+                                    <HScrollArea controlsTargetId="salary-register-scroll-controls" className="overflow-x-auto h-[var(--register-height)] overflow-y-auto scroll-smooth">
+                                        {!expandPending ? (
+                                            <SalaryPendingTable
+                                                activeDocName={docked ? editRecord?.docName : undefined}
+                                                // Columns come back as the panel starts closing, not after it has gone
+                                                narrow={docked && !panelClosing}
+                                                rows={displayedRecords.map(r => {
+                                                    const { inputs, currentHRA } = getRowInputs(r.docName);
+                                                    const days = workingDaysOf(r);
+                                                    const gross = proRataBasicOf(r, inputs.basic) + proRataHraOf(r, inputs.basic, currentHRA)
+                                                        + Math.round((r.medical_allowance / daysInMonth) * days) + inputs.arrear;
+                                                    const deductions = inputs.hraDeduction + inputs.medicalDeduction + ptaxOf(inputs, gross) + inputs.ta
+                                                        + inputs.idCardCharge + inputs.electricityBill + inputs.otherDeduction;
+                                                    const highlight = highlightOn ? highlightOf(r.project_no) : undefined;
+                                                    const highlightProps = highlightRowProps(highlight);
+                                                    return {
+                                                        docName: r.docName,
+                                                        employeeId: r.employee_id,
+                                                        name: r.first_name,
+                                                        designation: r.designation,
+                                                        department: r.department,
+                                                        projectNo: r.project_no || "",
+                                                        days,
+                                                        daysInMonth,
+                                                        gross,
+                                                        deductions,
+                                                        net: gross - deductions,
+                                                        selected: selectedEmpIds.has(r.employee_id),
+                                                        edited: !!overrides[r.docName],
+                                                        processed: processedEmployees.has(r.employee_id),
+                                                        resigned: isApprovedResignation(r),
+                                                        rowProps: { ...highlightProps, className: highlight ? HIGHLIGHT_ROW_CLASS : undefined },
+                                                    };
+                                                })}
+                                                totals={{ gross: totalEarnings, deductions: totalDeductions, net: totalNetPay }}
+                                                sortable={sortable}
+                                                sortMark={sortMark}
+                                                onSelect={(id, selected) => setSelectedEmpIds(prev => {
+                                                    const next = new Set(prev);
+                                                    if (selected) next.add(id);
+                                                    else next.delete(id);
+                                                    return next;
+                                                })}
+                                                onSelectAll={selected => setSelectedEmpIds(selected ? new Set(displayedRecords.map(r => r.employee_id)) : new Set())}
+                                                selectedCount={selectedEmpIds.size}
+                                                onPaySelected={() => handlePaySelected(displayedRecords.filter(r => selectedEmpIds.has(r.employee_id)))}
+                                                paying={loadingEmpId === "__bulk__"}
+                                                onRowClick={(e, docName) => { const r = displayedRecords.find(x => x.docName === docName); if (r) openRow(e, r); }}
+                                                onView={docName => setEditRow({ docName, before: overrides[docName] })}
+                                                onSlip={docName => { const r = displayedRecords.find(x => x.docName === docName); if (r) setSelectedSlipRecord(r); }}
+                                                onReset={docName => {
+                                                    const r = displayedRecords.find(x => x.docName === docName);
+                                                    if (r && window.confirm(`Reset the manual edits for ${r.first_name} (${r.employee_id})?`)) resetRow(docName);
+                                                }}
+                                                onHistory={(id, name) => setHistoryFor({ id, name })}
+                                            />
+                                        ) : (
                                         <table className="min-w-[2400px] table-auto border-collapse divide-y divide-[#E4E4E7] dark:divide-[#3F3F46]">
                                             <thead className="sticky top-0 z-20 bg-[#EEF2FF] text-[10px] font-extrabold uppercase tracking-wider text-[#1E3A8A] dark:bg-[#1E3A8A]/18 dark:text-[#C7D2FE]">
                                                 <tr className="border-b border-[#C7D2FE]/70 bg-[#EEF2FF] dark:border-[#4A6CF7]/25 dark:bg-[#1E3A8A]/18">
@@ -2931,19 +3373,19 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                         </th>
                                                     )}
                                                     <th rowSpan={2} className={cn("min-w-[48px] border-r border-[#C7D2FE]/70 px-3 py-2 text-left dark:border-[#4A6CF7]/25 z-30 bg-[#EEF2FF] dark:bg-[#1e293b]", (activeTab === "pending" || activeTab === "termending") ? "w-[48px] sticky left-[44px]" : "w-[48px] sticky left-0")}>#</th>
-                                                    <th rowSpan={2} className={cn("w-[120px] min-w-[120px] border-r border-[#C7D2FE]/70 px-3 py-2 text-left dark:border-[#4A6CF7]/25 z-30 bg-[#EEF2FF] dark:bg-[#1e293b]", (activeTab === "pending" || activeTab === "termending") ? "sticky left-[92px]" : "sticky left-[48px]")}>Emp ID</th>
-                                                    <th rowSpan={2} className={cn("w-[200px] min-w-[200px] border-r border-[#C7D2FE]/70 px-3 py-2 text-left dark:border-[#4A6CF7]/25 z-30 bg-[#EEF2FF] dark:bg-[#1e293b] shadow-[4px_0_8px_-3px_rgba(0,0,0,0.1)]", (activeTab === "pending" || activeTab === "termending") ? "sticky left-[212px]" : "sticky left-[168px]")}>Full Name</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Email ID</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Department</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Role</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Joining</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Exit Date</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Project No</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Scheme</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Bank A/C No</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">IFSC Code</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Gap Period</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-center">Hostel</th>
+                                                    <th rowSpan={2} className={cn("w-[120px] min-w-[120px] border-r border-[#C7D2FE]/70 px-3 py-2 text-left dark:border-[#4A6CF7]/25 z-30 bg-[#EEF2FF] dark:bg-[#1e293b]", (activeTab === "pending" || activeTab === "termending") ? "sticky left-[92px]" : "sticky left-[48px]")} {...sortable("employee_id")}>Emp ID{sortMark("employee_id")}</th>
+                                                    <th rowSpan={2} className={cn("w-[200px] min-w-[200px] border-r border-[#C7D2FE]/70 px-3 py-2 text-left dark:border-[#4A6CF7]/25 z-30 bg-[#EEF2FF] dark:bg-[#1e293b] shadow-[4px_0_8px_-3px_rgba(0,0,0,0.1)]", (activeTab === "pending" || activeTab === "termending") ? "sticky left-[212px]" : "sticky left-[168px]")} {...sortable("first_name")}>Full Name{sortMark("first_name")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("email_id")}>Email ID{sortMark("email_id")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("department")}>Department{sortMark("department")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("designation")}>Role{sortMark("designation")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("joining_date")}>Joining{sortMark("joining_date")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("term_completion_date")}>Exit Date{sortMark("term_completion_date")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("project_no")}>Project No{sortMark("project_no")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("scheme")}>Scheme{sortMark("scheme")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("bank_account_number")}>Bank A/C No{sortMark("bank_account_number")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("ifsc_code")}>IFSC Code{sortMark("ifsc_code")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("gap")}>Gap Period{sortMark("gap")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-center" {...sortable("hostel_col")}>Hostel{sortMark("hostel_col")}</th>
 
                                                     {/* Earnings section */}
                                                     <th colSpan={9} className="px-3 py-2 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-400 text-center border-b border-zinc-200 dark:border-zinc-800">Earnings Details (₹)</th>
@@ -2951,9 +3393,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                     {/* Deductions section */}
                                                     <th colSpan={8} className="px-3 py-2 bg-red-50/50 dark:bg-red-950/20 text-red-800 dark:text-red-400 text-center border-b border-zinc-200 dark:border-zinc-800">Deductions Details (₹)</th>
 
-                                                    <th rowSpan={2} className="px-4 py-2 text-right font-bold text-amber-800 dark:text-amber-400 bg-amber-50/20 dark:bg-amber-950/10 border-l border-r border-zinc-200 dark:border-zinc-800">Net Pay (₹)</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left">Comment</th>
-                                                    <th rowSpan={2} className="px-3 py-2 text-left border-r border-zinc-200 dark:border-zinc-800">Remarks</th>
+                                                    <th rowSpan={2} className="px-4 py-2 text-right font-bold text-amber-800 dark:text-amber-400 bg-amber-50/20 dark:bg-amber-950/10 border-l border-r border-zinc-200 dark:border-zinc-800" {...sortable("net")}>Net Pay (₹){sortMark("net")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left" {...sortable("comment")}>Comment{sortMark("comment")}</th>
+                                                    <th rowSpan={2} className="px-3 py-2 text-left border-r border-zinc-200 dark:border-zinc-800" {...sortable("remarks")}>Remarks{sortMark("remarks")}</th>
                                                     <th rowSpan={2} className="px-3 py-2 text-center bg-zinc-50 dark:bg-zinc-950 shadow-sm min-w-[160px]">
                                                         {(activeTab === "pending" || activeTab === "termending") && selectedEmpIds.size > 0 ? (
                                                             <button
@@ -2971,35 +3413,35 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                 </tr>
                                                 <tr className="bg-[#EEF2FF] dark:bg-[#1E3A8A]/18">
                                                     {/* Earnings sub-headers */}
-                                                    <TH label="Basic" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="HRA" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="HRA (%)" align="center" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="Days" align="center" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="Amt (Days)" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="HRA (Days)" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="MA (Days)" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
-                                                    <TH label="Arrear" align="right" className="bg-emerald-50/30 dark:bg-emerald-950/20 text-[#D97757] font-semibold" />
-                                                    <TH label="Gross" align="right" className="bg-emerald-50/30 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 font-bold" />
+                                                    <TH label="Basic" k="basic_salary" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="HRA" k="hra" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="HRA (%)" k="hra_percent" align="center" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="Days" k="days" align="center" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="Amt (Days)" k="amt_days" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="HRA (Days)" k="hra_days" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="MA (Days)" k="ma_days" align="right" className="bg-emerald-50/10 dark:bg-emerald-950/10 text-emerald-700 dark:text-emerald-400" />
+                                                    <TH label="Arrear" k="arrear" align="right" className="bg-emerald-50/30 dark:bg-emerald-950/20 text-[#D97757] font-semibold" />
+                                                    <TH label="Gross" k="gross" align="right" className="bg-emerald-50/30 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 font-bold" />
 
                                                     {/* Deductions sub-headers */}
-                                                    <TH label="HRA Ded" align="right" className="bg-rose-50/10 dark:bg-rose-950/10 text-rose-700 dark:text-rose-400" />
-                                                    <TH label="Medical" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
-                                                    <TH label="P-Tax" align="right" className="bg-rose-50/10 dark:bg-rose-950/10 text-rose-700 dark:text-rose-400" />
-                                                    <TH label="TA" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
-                                                    <TH label="ID Card" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
-                                                    <TH label="Electr." align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
-                                                    <TH label="Other" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
-                                                    <TH label="Total Ded" align="right" className="bg-rose-50/30 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300 font-bold" />
+                                                    <TH label="HRA Ded" k="hra_ded" align="right" className="bg-rose-50/10 dark:bg-rose-950/10 text-rose-700 dark:text-rose-400" />
+                                                    <TH label="Medical" k="medical_ded" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
+                                                    <TH label="P-Tax" k="ptax" align="right" className="bg-rose-50/10 dark:bg-rose-950/10 text-rose-700 dark:text-rose-400" />
+                                                    <TH label="TA" k="ta" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
+                                                    <TH label="ID Card" k="id_card" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
+                                                    <TH label="Electr." k="electricity" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
+                                                    <TH label="Other" k="other_ded" align="right" className="bg-rose-50/30 dark:bg-rose-950/20 text-[#D97757] font-semibold" />
+                                                    <TH label="Total Ded" k="total_ded" align="right" className="bg-rose-50/30 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300 font-bold" />
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-sm">
+                                            <tbody className="divide-y divide-zinc-300 dark:divide-zinc-600 text-sm">
                                                 {displayedRecords.map((r, i) => {
                                                     const { inputs, isEdited, currentHRA } = getRowInputs(r.docName);
                                                     const isProcessed = processedEmployees.has(r.employee_id);
                                                     const isChecked = selectedEmpIds.has(r.employee_id);
-                                                    const workingDays = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-                                                    const proRataBasic = calcProRataBasic(inputs.basic, workingDays, daysInMonth);
-                                                    const proRataHRA = Math.round((currentHRA / daysInMonth) * workingDays);
+                                                    const workingDays = workingDaysOf(r);
+                                                    const proRataBasic = proRataBasicOf(r, inputs.basic);
+                                                    const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
                                                     const proRataMedical = Math.round((r.medical_allowance / daysInMonth) * workingDays);
                                                     const grossPay = proRataBasic + proRataHRA + proRataMedical + inputs.arrear;
                                                     const pTax = ptaxOf(inputs, grossPay);
@@ -3008,7 +3450,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                     const netPay = grossPay - totalDed;
 
                                                     return (
-                                                        <tr key={r.docName || i} className={cn("transition-colors group", isConsultancyToResearchProject(r.project_no) && "[&>td]:!bg-[#8FB58A] dark:[&>td]:!bg-[#2F5D3A]/60 [&.group:hover>td]:!bg-[#7FA87A] dark:[&.group:hover>td]:!bg-[#2F5D3A]/80 shadow-[inset_6px_0_0_0_#1F4D2B] [&>td]:!text-zinc-950 [&_.text-zinc-400]:!text-zinc-800 [&_.text-zinc-500]:!text-zinc-900 [&_.text-zinc-600]:!text-zinc-900 dark:[&>td]:!text-zinc-100 dark:[&_.text-zinc-400]:!text-zinc-200 dark:[&_.text-zinc-500]:!text-zinc-200 dark:[&_.text-zinc-600]:!text-zinc-200", i % 2 === 0 ? "bg-white dark:bg-zinc-900" : "bg-slate-50/80 dark:bg-zinc-900/60", "hover:bg-blue-50/50 dark:hover:bg-[#27272A]", isChecked && "!bg-indigo-50/60 dark:!bg-indigo-950/20")}>
+                                                        <tr key={r.docName || i} onClick={e => openRow(e, r)} {...highlightRowProps(highlightOn ? highlightOf(r.project_no) : undefined)} className={cn("transition-colors group cursor-pointer", i % 2 === 0 ? "bg-white dark:bg-zinc-900" : "bg-slate-50/80 dark:bg-zinc-900/60", "hover:bg-blue-50/50 dark:hover:bg-[#27272A]", isChecked && "!bg-indigo-50/60 dark:!bg-indigo-950/20", highlightOn && highlightOf(r.project_no) && HIGHLIGHT_ROW_CLASS)}>
                                                             {/* Checkbox — shown on pending and termending tabs */}
                                                             {(activeTab === "pending" || activeTab === "termending") && (
                                                                 <td className={cn("px-3 py-1 text-center border-r border-zinc-200 dark:border-zinc-800 sticky left-0 z-10 w-[44px] min-w-[44px]", i % 2 === 0 ? "bg-white dark:bg-zinc-900" : "bg-slate-50 dark:bg-zinc-900/80", "group-hover:!bg-blue-50/50 dark:group-hover:!bg-[#27272A]", isChecked && "!bg-indigo-50/60 dark:!bg-indigo-950/20")}>
@@ -3098,7 +3540,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                             <td className="px-3 py-1 text-xs whitespace-nowrap">
                                                                 {(() => {
                                                                     const summary = tenureSummaryMap[r.employee_id];
-                                                                    const monthGap: SalaryGap | null = pendingBulkCommits[r.employee_id]?.salary_gap ?? null;
+                                                                    const monthGap = gapFor(r);
                                                                     const worked = summary ? null : calcMonthsWorked(r.joining_date, r.term_completion_date);
                                                                     return (
                                                                         <div className="flex flex-col gap-0.5">
@@ -3173,6 +3615,20 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                                 )}>
                                                                     {workingDays} / {daysInMonth}
                                                                 </span>
+                                                                {(() => {
+                                                                    const gap = gapFor(r);
+                                                                    if (gap) {
+                                                                        return (
+                                                                            <div className="mt-0.5 text-[10px] leading-tight">
+                                                                                <div className="text-emerald-700 dark:text-emerald-400">Paid {formatRanges(gap.payable_ranges)}</div>
+                                                                                <div className="text-amber-700 dark:text-amber-400">Gap {formatRanges(gap.gap_ranges)}</div>
+                                                                            </div>
+                                                                        );
+                                                                    }
+                                                                    return gapMap[gapKey(r.employee_id)] === undefined && hasTenureGapIn(r.tenures ?? [], selectedYear, selectedMonth)
+                                                                        ? <div className="mt-0.5 text-[10px] font-semibold text-red-600 dark:text-red-400">Tenure gap not loaded</div>
+                                                                        : null;
+                                                                })()}
                                                             </td>
                                                             <td className="px-3 py-1 text-right tabular-nums whitespace-nowrap bg-emerald-50/5 dark:bg-emerald-950/5">
                                                                 <span className={cn(workingDays < daysInMonth && "text-amber-600 dark:text-amber-400 font-semibold")}>
@@ -3411,6 +3867,16 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                                         <Eye className="w-3 h-3" />
                                                                         Slip
                                                                     </button>
+                                                                    {overrides[r.docName] && (
+                                                                        <button
+                                                                            onClick={() => { if (window.confirm(`Reset the manual edits for ${r.first_name} (${r.employee_id})?`)) resetRow(r.docName); }}
+                                                                            title={`Reset the manual edits for ${r.first_name} only`}
+                                                                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400 text-[11px] font-bold hover:bg-red-100"
+                                                                        >
+                                                                            <RotateCcw className="w-3 h-3" />
+                                                                            Reset
+                                                                        </button>
+                                                                    )}
                                                                     {isProcessed && (
                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold tracking-wide">
                                                                             <CheckCircle2 className="w-3 h-3" />
@@ -3464,7 +3930,43 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                 </tr>
                                             </tfoot>
                                         </table>
+                                        )}
                                     </HScrollArea>
+                                    </div>
+                                    {docked && !panelClosing && (
+                                        <div
+                                            role="separator"
+                                            aria-orientation="vertical"
+                                            aria-label="Resize the details panel"
+                                            aria-valuenow={Math.round(panelPct)}
+                                            tabIndex={0}
+                                            title="Drag to resize. Double-click for half and half."
+                                            onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setResizing(true); }}
+                                            onPointerMove={e => {
+                                                const box = e.currentTarget.parentElement?.getBoundingClientRect();
+                                                if (resizing && box) resizePanel(((box.right - e.clientX) / box.width) * 100);
+                                            }}
+                                            onLostPointerCapture={() => setResizing(false)}
+                                            onDoubleClick={() => resizePanel(50)}
+                                            onKeyDown={e => {
+                                                if (e.key === "ArrowLeft") resizePanel(panelPct + 3);
+                                                if (e.key === "ArrowRight") resizePanel(panelPct - 3);
+                                            }}
+                                            className={cn("group/resize -mt-[var(--register-head)] flex w-2.5 shrink-0 cursor-col-resize touch-none items-center justify-center border-x border-zinc-200 transition-colors hover:bg-[#4A6CF7]/15 dark:border-zinc-700", resizing ? "bg-[#4A6CF7]/20" : "bg-zinc-50 dark:bg-zinc-900")}
+                                        >
+                                            <span className={cn("h-10 w-1 rounded-full transition-colors group-hover/resize:bg-[#4A6CF7]", resizing ? "bg-[#4A6CF7]" : "bg-zinc-300 dark:bg-zinc-600")} />
+                                        </div>
+                                    )}
+                                    {!expandPending && (
+                                        <div
+                                            style={{ width: docked && !panelClosing ? `${panelPct}%` : 0 }}
+                                            // No transition while dragging, so the panel keeps up with the pointer
+                                            className={cn("shrink-0 overflow-hidden", docked && "-mt-[var(--register-head)]", !resizing && "transition-[width] duration-300 ease-in-out motion-reduce:transition-none")}
+                                        >
+                                            <div ref={setDockEl} className={cn("w-full", docked && "h-[calc(var(--register-height)+var(--register-head))]")} />
+                                        </div>
+                                    )}
+                                    </div>
                                 )}
                             </CardContent>
                         </Card>
@@ -3520,6 +4022,74 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             )}
 
             {/* Salary Slip Modal Component — portalled to <body> so printing can drop the rest of the page entirely */}
+            {viewProcessed && (() => {
+                // Shown exactly as it was processed, not recalculated from today's staff data
+                const ud = viewProcessed.salary_user_details ?? {};
+                const totalDed = ud.total_deduction ?? ((ud.hra_deduction ?? 0) + (ud.medical_deduction ?? 0) + (ud.p_tax ?? 0) + (ud.ta ?? 0) + (ud.id_card_charge ?? 0) + (ud.electricity_bill ?? 0) + (ud.other_deduction ?? 0));
+                const gapDays = ud.salary_gap?.gap_days;
+                return (
+                    <SalaryRowModal
+                        readOnly
+                        isProcessed
+                        statusLabel={(viewProcessed.payment_status ?? "").toLowerCase() === "paid" ? "Paid" : "Processed"}
+                        row={{
+                            ...ud,
+                            department: departmentLabels[ud.department] || ud.department,
+                            days_in_month: ud.days_in_month ?? getDaysInMonth(selectedYear, selectedMonth),
+                            total_deduction: totalDed,
+                        }}
+                        inputs={{
+                            basic: ud.basic_salary,
+                            arrear: ud.arrear,
+                            hraDeduction: ud.hra_deduction,
+                            medicalDeduction: ud.medical_deduction,
+                            pTax: ud.p_tax,
+                            ta: ud.ta,
+                            idCardCharge: ud.id_card_charge,
+                            electricityBill: ud.electricity_bill,
+                            otherDeduction: ud.other_deduction,
+                            comment: ud.comment,
+                            remarks: ud.remarks,
+                        }}
+                        isEdited={{}}
+                        gapPeriod={gapDays > 0 ? `${gapDays}d gap` : "—"}
+                        onCancel={closeProcessed}
+                    />
+                );
+            })()}
+
+            {editRecord && (() => {
+                const details = {
+                    row: draftRowOf(editRecord),
+                    inputs: getRowInputs(editRecord.docName).inputs,
+                    isEdited: getRowInputs(editRecord.docName).isEdited,
+                    gapPeriod: (() => {
+                        const summary = tenureSummaryMap[editRecord.employee_id];
+                        const gapDays = summary?.total_gap_days || gapFor(editRecord)?.gap_days || 0;
+                        const worked = calcMonthsWorked(editRecord.joining_date, editRecord.term_completion_date)?.months ?? 0;
+                        const months = summary ? Math.min(Number(summary.total_months_worked) || 0, worked) : worked;
+                        return `${gapDays > 0 ? `${gapDays}d gap` : "No gap"} · ${months}m worked`;
+                    })(),
+                    onChange: (field: Parameters<typeof handleInputChange>[1], value: string | number) => handleInputChange(editRecord.docName, field, value),
+                    onReset: () => resetRow(editRecord.docName),
+                    canReset: !!overrides[editRecord.docName],
+                    saving: savingDraft,
+                    isProcessed: processedEmployees.has(editRecord.employee_id),
+                };
+                const viewSlip = () => { saveRow(); setSelectedSlipRecord(editRecord); };
+                if (docked && !dockEl) return null; // the side panel is not on screen yet
+                return (
+                    <SalaryRowModal
+                        key={editRecord.docName}
+                        {...details}
+                        dockTarget={docked ? dockEl : undefined}
+                        onViewSlip={viewSlip}
+                        onSave={docked ? () => closePanel(saveRow) : saveRow}
+                        onCancel={docked ? () => closePanel(cancelRow) : cancelRow}
+                    />
+                );
+            })()}
+
             {selectedSlipRecord && createPortal(
                 <div id="payslip-print-root" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm">
                     <div className="relative my-4 flex max-h-[calc(100vh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-200 dark:border-[#3F3F46] dark:bg-[#27272A]">
@@ -3607,9 +4177,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                             {(() => {
                                 const rec = selectedSlipRecord;
                                 const { inputs, currentHRA } = getRowInputs(rec.docName);
-                                const workingDays = calcWorkingDaysForPeriod(rec.service_start_date || rec.joining_date, rec.term_completion_date, selectedYear, selectedMonth);
-                                const proRataBasic = calcProRataBasic(inputs.basic, workingDays, daysInMonth);
-                                const proRataHRA = Math.round((currentHRA / daysInMonth) * workingDays);
+                                const workingDays = workingDaysOf(rec);
+                                const proRataBasic = proRataBasicOf(rec, inputs.basic);
+                                const proRataHRA = proRataHraOf(rec, inputs.basic, currentHRA);
                                 const proRataMedical = Math.round((rec.medical_allowance / daysInMonth) * workingDays);
                                 const grossPay = proRataBasic + proRataHRA + proRataMedical + inputs.arrear;
                                 const pTax = ptaxOf(inputs, grossPay);
@@ -3638,6 +4208,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                     [["Employee Name", <b key="n">{rec.first_name}</b>], ["Employee ID", <b key="i" className="font-mono">{rec.employee_id}</b>]],
                                     [["Department", rec.department && rec.department !== "—" ? <DepartmentName name={rec.department} /> : "—"], ["Designation / Role", rec.designation || "—"]],
                                     [["Joining Date", fmtDate(rec.joining_date)], ["Worked Days", <b key="w">{workingDays} / {daysInMonth} Days</b>]],
+                                    ...(gapFor(rec) ? [[["Paid Period", formatRanges(gapFor(rec)!.payable_ranges)], ["Unpaid Gap", formatRanges(gapFor(rec)!.gap_ranges)]] as [string, React.ReactNode][]] : []),
                                     [["Bank Account Number", <span key="b" className="font-mono">{rec.bank_account_number || "—"}</span>], ["Payroll Month", `${MONTHS.find(m => m.value === selectedMonth)?.label} ${selectedYear}`]],
                                 ];
 
@@ -3788,12 +4359,12 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                 {staffList.map((r, idx) => {
                                     const dim = getDaysInMonth(selectedYear, selectedMonth);
                                     const { inputs, currentHRA } = getRowInputs(r.docName);
-                                    const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-                                    const prb = calcProRataBasic(inputs.basic, wd, dim);
-                                    const proRataHRA = Math.round((currentHRA / dim) * wd);
+                                    const wd = workingDaysOf(r);
+                                    const prb = proRataBasicOf(r, inputs.basic);
+                                    const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
                                     const proRataMedical = Math.round((r.medical_allowance / dim) * wd);
                                     const grossPay = prb + proRataHRA + proRataMedical + inputs.arrear;
-                                    const salaryGap: SalaryGap | null = pendingBulkCommits[r.employee_id]?.salary_gap ?? null;
+                                    const salaryGap = gapFor(r);
                                     return (
                                         <div key={r.employee_id} className="rounded-lg border border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAF9] dark:bg-[#27272A] px-3 py-2">
                                             <div className="flex items-center justify-between">
@@ -3869,18 +4440,12 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                                     <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                                                     <div className="min-w-0 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
                                                         <p>
-                                                            <span className="font-bold text-amber-700 dark:text-amber-400">Tenure gap:</span>{" "}
-                                                            {salaryGap.gap_ranges.map((g, gi) => (
-                                                                <span key={gi}>
-                                                                    {gi > 0 && ", "}
-                                                                    {fmtDate(g.from)} – {fmtDate(g.to)} ({g.days}d)
-                                                                </span>
-                                                            ))}
-                                                            {" "}unpaid this month. Payable {salaryGap.payable_days}/{salaryGap.total_days_in_month} days.
+                                                            <span className="font-bold text-emerald-700 dark:text-emerald-400">Paid:</span>{" "}
+                                                            {formatRanges(salaryGap.payable_ranges)} = {salaryGap.payable_days}/{salaryGap.total_days_in_month} days
                                                         </p>
                                                         <p className="mt-1">
-                                                            <span className="font-bold text-amber-700 dark:text-amber-400">Prorated basic (reference):</span>{" "}
-                                                            {fmt(salaryGap.prorated_basic_salary)} — cross-check against the commit amount above before submitting.
+                                                            <span className="font-bold text-amber-700 dark:text-amber-400">Unpaid tenure gap:</span>{" "}
+                                                            {formatRanges(salaryGap.gap_ranges)} ({salaryGap.gap_days} days)
                                                         </p>
                                                     </div>
                                                 </div>
@@ -3895,9 +4460,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                 const dim = getDaysInMonth(selectedYear, selectedMonth);
                                 const selectedTotal = selectedBulkRecords.reduce((sum, r) => {
                                     const { inputs, currentHRA } = getRowInputs(r.docName);
-                                    const wd = calcWorkingDaysForPeriod(r.service_start_date || r.joining_date, r.term_completion_date, selectedYear, selectedMonth);
-                                    const prb = calcProRataBasic(inputs.basic, wd, dim);
-                                    const proRataHRA = Math.round((currentHRA / dim) * wd);
+                                    const wd = workingDaysOf(r);
+                                    const prb = proRataBasicOf(r, inputs.basic);
+                                    const proRataHRA = proRataHraOf(r, inputs.basic, currentHRA);
                                     const proRataMedical = Math.round((r.medical_allowance / dim) * wd);
                                     const grossPay = prb + proRataHRA + proRataMedical + inputs.arrear;
                                     return sum + grossPay;

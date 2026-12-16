@@ -132,6 +132,8 @@ import MessagesPage from './pages/messages/MessagesPage.tsx';
 import DirectorPdfUpload from './pages/application/DirectorPdfUpload.tsx';
 import TopUpFellowshipFacultyAdmission from './pages/application/TopUpFellowshipFacultyAdmission.tsx';
 import SalaryModule from './pages/application/SalaryModule';
+import ResearchHighlights from './pages/ResearchHighlights';
+import KafkaMessages from './pages/KafkaMessages';
 import ProjectStaffAttendance from './pages/ProjectStaffAttendance';
 import ProjectStaffDetailsList from './pages/ProjectStaffDetailsList';
 import ProjectStaffCreate from './pages/ProjectStaffCreate';
@@ -1276,6 +1278,22 @@ const router = createBrowserRouter(
                     element: (
                         <AuthRouteWrapper allowedRole="All_ProRnd_User">
                             <ProjectStaffAttendance />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
+                    path: "tools/research-highlights",
+                    element: (
+                        <AuthRouteWrapper allowedRole="staff, RnD">
+                            <ResearchHighlights />
+                        </AuthRouteWrapper>
+                    ),
+                },
+                {
+                    path: "tools/kafka-messages",
+                    element: (
+                        <AuthRouteWrapper allowedRole="staff, RnD">
+                            <KafkaMessages />
                         </AuthRouteWrapper>
                     ),
                 },

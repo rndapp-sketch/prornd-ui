@@ -579,3 +579,13 @@ export const prepareFormDataForApi = async (formData: Record<string, unknown>): 
 
     return data;
 };
+
+// Research project highlights (doctype "IISI Handle Research Projects") — colours rows in the Salary Module
+const RESEARCH_HIGHLIGHT_BASE = `${API_BASE}.iisi_handle_research_projects.iisi_handle_research_projects`;
+export const researchHighlightAPI = {
+    list: `${RESEARCH_HIGHLIGHT_BASE}.get_research_highlights`,
+    get: `${RESEARCH_HIGHLIGHT_BASE}.get_research_highlight`,
+    create: `${RESEARCH_HIGHLIGHT_BASE}.create_research_highlight`,
+    update: `${RESEARCH_HIGHLIGHT_BASE}.update_research_highlight`,
+    remove: `${RESEARCH_HIGHLIGHT_BASE}.delete_research_highlight`,
+};

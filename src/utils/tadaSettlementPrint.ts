@@ -210,15 +210,17 @@ export function generateTadaSettlementHtml(
     data: Record<string, any>,
     resolvedAccountHead = "",
     activityLogHtml = "",
+    printedBy = "",
 ): string {
     const html = tadaTemplate
         // Function replacer — raw HTML fetched from elsewhere (activity log
         // comments) and may contain "$" characters, which String.replace would
         // otherwise interpret as a pattern token.
         .replace("{{ACTIVITY_LOG_SECTION}}", () => activityLogHtml || "")
+        .replace("{{PRINTED_BY}}", esc(printedBy))
+        .replace("{{PRINTED_ON}}", esc(new Date().toLocaleString("en-IN")))
         .replace("{{DOC_REF}}", esc(data.name))
         .replace("{{DATE}}", fmtDate(data.creation))
-        .replace("{{WORKFLOW_STATE}}", esc(data.workflow_state || "Draft"))
         .replace("{{APPLICANT_NAME}}", esc(data.ta_da_name))
         .replace("{{APPLICANT_WEBMAIL}}", esc(data.webmail_id))
         .replace("{{APPLICANT_DEPARTMENT}}", esc(data.ta_da_department_section))
