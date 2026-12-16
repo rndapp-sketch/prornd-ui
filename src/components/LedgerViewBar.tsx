@@ -12,12 +12,14 @@ const chip = (on: boolean) => `px-3 py-1.5 rounded-full text-xs font-semibold bo
 
 const Menu = ({ label, icon, active, children }: { label: string; icon: ReactNode; active: boolean; children: ReactNode }) => {
     const [open, setOpen] = useState(false);
+    // Opens leftwards near the right edge of the screen
+    const [toLeft, setToLeft] = useState(false);
     return (
         <div className="relative" onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
             <button
                 type="button"
                 aria-expanded={open}
-                onClick={() => setOpen((o) => !o)}
+                onClick={(e) => { setToLeft(e.currentTarget.getBoundingClientRect().left + 430 > window.innerWidth); setOpen((o) => !o); }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white dark:bg-zinc-900 ${active
                     ? "border-[#D97757] text-[#D97757]"
                     : "border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-300 hover:border-[#D97757]"}`}
@@ -28,7 +30,7 @@ const Menu = ({ label, icon, active, children }: { label: string; icon: ReactNod
                 <>
                     {/* Covers the report's iframe too, whose clicks never reach this page */}
                     <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-                    <div className="absolute left-0 top-full mt-1 z-40 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-xl p-3">
+                    <div className={`absolute ${toLeft ? "right-0" : "left-0"} top-full mt-1 z-40 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-xl p-3`}>
                         {children}
                     </div>
                 </>
@@ -107,7 +109,7 @@ export const LedgerViewBar = ({ view, onChange, rows, hasLoans, hiddenSorts = []
                 active={view.sort.length > 0}
             >
                 <div className="w-[25rem] max-w-[85vw] space-y-2">
-                    {!view.sort.length && <p className="text-sm text-zinc-500">{view.byHead ? "In the order Accounts entered them." : "By date, oldest first."}</p>}
+                    {!view.sort.length && <p className="text-sm text-zinc-500">{view.byHead ? "In the ledger's own order." : "By date, oldest first."}</p>}
                     {view.sort.map((level, i) => (
                         <div key={level.key} className="flex items-center gap-2">
                             <span className="w-14 text-xs font-semibold text-zinc-500 shrink-0">{i ? "then by" : "Sort by"}</span>

@@ -25,6 +25,8 @@ import { changedFieldIds, downloadUrl, ghostBtn, primaryBtn, type UCFilledDocume
 import { bytesToBase64, combinePdfs, makeDocumentOutputs, makeXlsxOutputs } from '@/utils/ucFill/outputs';
 import { UCPeriodFields } from '@/components/UCRequestShared';
 import { ProjectLedgerModal } from '@/components/ProjectLedgerModal';
+import { UCLedgerModal } from '@/components/UCLedger';
+import { isOverheadProjectNo } from '@/services/overheadLedger';
 import { ucEditorExtensions, UC_ALLOW } from './ucEditorExtensions';
 import { useUcFillStore, type ChipView } from './ucFillStore';
 import { LedgerFiguresPane, type LedgerHighlight } from './LedgerFiguresPane';
@@ -98,6 +100,7 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
     const [message, setMessage] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
     const [confirmed, setConfirmed] = useState(false);
     const [showLedger, setShowLedger] = useState(false);
+    const isOverhead = isOverheadProjectNo(doc.project_no);
     // The project's budget heads (for the full ledger window, like View Project's)
     const [ledgerHeads, setLedgerHeads] = useState<{ name: string; id: number }[]>([]);
     // Setting up a template: every budget head, since there is no project yet
@@ -1126,9 +1129,13 @@ export const PrepareUCModal = ({ doc, deptName, row: initialRow, allRows, editab
                 );
             })()}
 
-            {/* The project's ledger only, in the same floating window as View Project's ledger */}
+            {/* UC ledger, project ledger and loan expenditure, over the document */}
+            {showLedger && !isTemplate && !isOverhead && (
+                <UCLedgerModal doc={docWithPeriod} deptName={deptName} floating onClose={() => setShowLedger(false)} />
+            )}
+            {/* Overhead funds are read only through Pragati's own server, which this window does */}
             <ProjectLedgerModal
-                isOpen={showLedger && !isTemplate}
+                isOpen={showLedger && !isTemplate && isOverhead}
                 onClose={() => setShowLedger(false)}
                 projectName={doc.project_no}
                 budgetHeadList={ledgerHeads}

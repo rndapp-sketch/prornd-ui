@@ -11,6 +11,8 @@ import { LedgerViewBar } from "@/components/LedgerViewBar";
 import { fetchUCLedgerForPeriod } from "@/utils/ucLedgerPeriod";
 import { fyRange, rangeLabel, ucPeriodLabel, type DateRange } from "@/utils/ucPeriod";
 import { DateInputDMY } from "@/components/ui/date-input-dmy";
+import { useFloatingWindow } from "@/hooks/useFloatingWindow";
+import { ResizeEdges } from "@/components/ResizeEdges";
 import { htmlToPdfBytes } from "@/utils/pdfBundle";
 import { isOverheadProjectNo } from "@/services/overheadLedger";
 
@@ -45,10 +47,12 @@ const HIDDEN_SORTS: Record<Tab, SortKey[]> = { uc: [], project: [], loan: ["paym
  * and downloadable (PDF / CSV).
  */
 export const UCLedgerModal = ({
-    doc, deptName, onClose,
+    doc, deptName, floating = false, onClose,
 }: {
     doc: Record<string, any>;
     deptName?: string;
+    /** A window to move and resize over the page (Prepare UC), instead of covering it */
+    floating?: boolean;
     onClose: () => void;
 }) => {
     const projectNo: string = doc.project_no;
@@ -58,12 +62,12 @@ export const UCLedgerModal = ({
         (doc.uc_period_to ? { from: doc.uc_period_from || "", to: doc.uc_period_to } : null), [doc.uc_period_from, doc.uc_period_to]);
     const [periodChoice, setPeriodChoice] = useState(ucPeriod ? UC_PERIOD : "");
     const [custom, setCustom] = useState<DateRange>(ucPeriod ?? { from: "", to: "" });
-    const customError = periodChoice === CUSTOM && custom.from && custom.to && custom.from > custom.to ? "The From date is after the To date." : null;
     /** Dates to report on; null for a financial year or the default view */
     const range = periodChoice === UC_PERIOD ? ucPeriod : periodChoice === CUSTOM && (custom.from || custom.to) ? custom : null;
     const { from: rangeFrom, to: rangeTo } = range ?? { from: "", to: "" };
+    const rangeError = rangeFrom && rangeTo && rangeFrom > rangeTo ? "The From date is after the To date." : null;
     const financialYear = periodChoice === UC_PERIOD || periodChoice === CUSTOM ? "" : periodChoice;
-    const periodLabel = periodChoice === UC_PERIOD ? ucPeriodLabel(doc) || rangeLabel(range!) : range ? rangeLabel(range) : financialYear ? `FY ${financialYear}` : "";
+    const periodLabel = range ? (periodChoice === UC_PERIOD && ucPeriodLabel(doc)) || rangeLabel(range) : financialYear ? `FY ${financialYear}` : "";
     const [tab, setTab] = useState<Tab>("uc");
     const [chosenView, setView] = useState<LedgerView>(DEFAULT_VIEW);
     // The choice carries over between tabs, less what the open one does not have
@@ -81,11 +85,12 @@ export const UCLedgerModal = ({
     const [pdfError, setPdfError] = useState<string | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
     const [isDownloading, setIsDownloading] = useState(false);
+    const { rect, moveHandlers, edgeHandlers } = useFloatingWindow({ isOpen: floating, persistKey: "uc-ledger", minWidth: 760 });
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const { call: fetchHeads } = useFrappePostCall<{ message: { id: number | null; budget_head: string }[] }>(BUDGET_HEADS_METHOD);
 
     useEffect(() => {
-        if (customError) return;
+        if (rangeError) return;
         let cancelled = false;
         setLoading(true);
         setError(null);
@@ -130,7 +135,7 @@ export const UCLedgerModal = ({
         })();
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [projectNo, financialYear, rangeFrom, rangeTo, customError, reloadKey]);
+    }, [projectNo, financialYear, rangeFrom, rangeTo, rangeError, reloadKey]);
 
     const needsProject = tab !== "uc";
     useEffect(() => {
@@ -150,7 +155,7 @@ export const UCLedgerModal = ({
     }, [needsProject, projectData, projectNo, reloadKey]);
 
     const loading = needsProject ? !projectData && !projectError : ucLoading;
-    const error = pdfError || (tab !== "loan" && customError) || (needsProject ? projectError : ucError);
+    const error = pdfError || (tab !== "loan" && rangeError) || (needsProject ? projectError : ucError);
     const reload = () => {
         setPdfError(null);
         setProjectData(null);
@@ -206,9 +211,21 @@ export const UCLedgerModal = ({
     const busy = loading || !html;
 
     return createPortal(
-        <div className="fixed inset-0 bg-black/70 flex flex-col z-[99999]">
-            <div className="flex items-center justify-between gap-3 flex-wrap px-6 py-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
-                <h3 className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+        <div
+            className={floating
+                ? "fixed flex flex-col z-[9999] rounded-xl border-2 border-zinc-400 dark:border-zinc-500 shadow-2xl bg-white dark:bg-zinc-900"
+                : "fixed inset-0 bg-black/70 flex flex-col z-[99999]"}
+            style={floating ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : undefined}
+            role="dialog"
+            aria-label="Ledger"
+        >
+            {floating && <ResizeEdges edgeHandlers={edgeHandlers} />}
+            <div className={`flex items-center justify-between gap-3 flex-wrap px-6 py-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 shrink-0 ${floating ? "rounded-t-xl" : ""}`}>
+                <h3
+                    {...(floating ? moveHandlers : {})}
+                    title={floating ? "Drag to move" : undefined}
+                    className={`font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2 ${floating ? "flex-1 py-1.5 cursor-move select-none touch-none whitespace-nowrap" : ""}`}
+                >
                     <BookOpenText className="w-4 h-4 text-[#D97757]" /> Ledger — {projectNo}
                 </h3>
                 <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 p-1" role="tablist" aria-label="Ledger">
@@ -261,7 +278,7 @@ export const UCLedgerModal = ({
                     <button onClick={() => iframeRef.current?.contentWindow?.print()} disabled={busy} className={`${btn} bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100`}>
                         <Printer className="w-4 h-4" /> Print
                     </button>
-                    <button onClick={handleDownloadPdf} disabled={busy || isDownloading || (!!customError && tab !== "loan")} className={`${btn} bg-[#D97757] hover:bg-[#c66a4e] text-white`}>
+                    <button onClick={handleDownloadPdf} disabled={busy || isDownloading || (!!rangeError && tab !== "loan")} className={`${btn} bg-[#D97757] hover:bg-[#c66a4e] text-white`}>
                         {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Download PDF
                     </button>
                     <button
@@ -277,7 +294,7 @@ export const UCLedgerModal = ({
                 </div>
             </div>
             <LedgerViewBar view={view} onChange={setView} rows={rows} hasLoans={tab !== "uc"} hiddenSorts={HIDDEN_SORTS[tab]} />
-            <div className="flex-1 bg-zinc-300 relative min-h-0">
+            <div className={`flex-1 bg-zinc-300 relative min-h-0 ${floating ? "rounded-b-xl overflow-hidden" : ""}`}>
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm font-medium text-zinc-700 bg-zinc-300/80 z-10">
                         <Loader2 className="w-4 h-4 animate-spin" /> Loading {needsProject ? "the project ledger" : "UC ledger"} from Accounts…
