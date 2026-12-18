@@ -34,6 +34,7 @@ import {
     HelpCircle,
     Search,
     Share2 as Share2Icon,
+    Archive,
     GraduationCap,
     IdCard,
     Receipt,
@@ -325,6 +326,11 @@ export function AppSidebar() {
     const toolsGroupSubMenu: SubMenuItem[] = [
         { label: "Research Highlights", path: "/tools/research-highlights", visible: isRndStaffRole },
         { label: "Message Log", path: "/tools/kafka-messages", visible: isRndStaffRole },
+        {
+            label: "Legacy Excel Explorer",
+            path: "/tools/legacy-excel-upload",
+            visible: hasAnyRole(["staff, RnD", "System Manager"]),
+        },
     ].filter((sub) => sub.visible);
 
     const menuItems: MenuItem[] = [
@@ -425,6 +431,11 @@ export function AppSidebar() {
             label: "Form Cancellation",
             icon: FileText,
             path: "/form-application",
+        }] : []),
+        ...(isPermanentEmployee ? [{
+            label: "My Old Project Excel",
+            icon: Archive,
+            path: "/my-legacy-projects",
         }] : []),
         {
             label: TASK_GROUP_LABEL,
