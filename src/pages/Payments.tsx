@@ -204,7 +204,7 @@ const Payments: React.FC = () => {
                 Promise.all(promises),
                 overheadCommits,
             ]);
-            // Flatten results and sort by date descending (latest first)
+            // Flatten results and sort by date descending (latest first).
             const allCommits = [
                 ...results.flat().map(c => ({ ...c, source: 'project' as const })),
                 ...overhead,
@@ -585,11 +585,13 @@ const Payments: React.FC = () => {
                 const resolvedName = moduleNameMap[rawMod];
                 return MISC_TAB_MODULE_IDS[rawMod] || resolvedName === 'Miscellaneous Commit' || resolvedName === 'Recruitment Adhoc Contractual';
             })
-            .map(c => {
+            .map((c, index) => {
                 const rawMod = String(c.moduleId || '');
                 const type = MISC_TAB_MODULE_IDS[rawMod] || (moduleNameMap[rawMod] as 'Miscellaneous Commit' | 'Recruitment Adhoc Contractual');
                 return {
-                    key: `ledger-${c.frapAppId || c.transactionCommitNumber}`,
+                    // Applications can have multiple distinct commits. Use the commit
+                    // identity so sibling commits sharing one Frappe App ID stay distinct.
+                    key: `ledger-${c.source ?? 'project'}-${c.transactionCommitNumber ?? `unkeyed-${index}`}`,
                     type,
                     projectNumber: c.projectNumber,
                     budgetHead: budgetHeadMap[String(c.accountHeadId)] || String(c.accountHeadId),
@@ -1339,6 +1341,7 @@ const Payments: React.FC = () => {
                                         <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">Project No.</th>
                                         <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">Budget Head</th>
                                         <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">App ID</th>
+                                        <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">Commit No.</th>
                                         <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">Date</th>
                                         <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">Particulars</th>
                                         <th className="px-3 py-2 text-left text-[10px] font-extrabold text-[#1E3A8A] dark:text-[#C7D2FE] uppercase tracking-wider border-r border-[#C7D2FE]/70 dark:border-[#4A6CF7]/25">Ref / Linked App</th>
@@ -1368,6 +1371,7 @@ const Payments: React.FC = () => {
                                                     <td className="px-3 py-2 text-sm font-mono font-medium">{row.projectNumber}</td>
                                                     <td className="px-3 py-2 text-sm text-zinc-700 dark:text-zinc-300 font-bold">{row.budgetHead}</td>
                                                     <td className="px-3 py-2 text-sm font-mono text-zinc-600 dark:text-zinc-400">{row.appId}</td>
+                                                    <td className="px-3 py-2 text-sm font-mono text-zinc-600 dark:text-zinc-400">{row.commit.transactionCommitNumber ?? '-'}</td>
                                                     <td className="px-3 py-2 text-sm">{row.date}</td>
                                                     <td className="px-3 py-2 text-sm">{row.particulars}</td>
                                                     <td className="px-3 py-2 text-sm text-zinc-600 dark:text-zinc-400">{row.refDetails}</td>

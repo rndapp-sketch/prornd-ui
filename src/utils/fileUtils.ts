@@ -18,9 +18,6 @@ import { FRAPPE_BASE_URL, frappeUrl } from "@/utils/frappeUrl";
  * paths and are served from the Frappe backend directly.
  */
 
-const MINIO_HOST = import.meta.env.VITE_MINIO_HOST || "172.16.134.179";
-const MINIO_PORT = import.meta.env.VITE_MINIO_PORT || "9000";
-const MINIO_ALT_PORT = import.meta.env.VITE_MINIO_ALT_PORT || "8081";
 const MINIO_BUCKET = "prod-rnd-files";
 
 // Object-key prefixes that indicate a MinIO-stored file. The first path segment of an object
@@ -65,19 +62,21 @@ export function getMinioKey(path: string | null | undefined): string | null {
         } catch {
             return null;
         }
-        // A URL whose path starts with the bucket is a MinIO object whatever host it carries
-        // (records keep the host they were written with, and it differs between environments).
-        // Without the bucket, only the configured MinIO host counts; anything else is external.
-        const hasBucketPath = url.pathname.startsWith(`/${MINIO_BUCKET}/`);
-        const isConfiguredHost =
-            url.hostname === MINIO_HOST && (url.port === MINIO_PORT || url.port === MINIO_ALT_PORT);
-        if (!hasBucketPath && !isConfiguredHost) return null;
-        // The URL's own path is the object key. Only the key is used — never the host.
+        // A URL whose path starts with the bucket or a known MinIO object prefix is a MinIO
+        // object whatever host it carries (records keep the host they were written with, and
+        // it differs between environments). Anything else is treated as an external URL.
+        let decodedPath: string;
         try {
-            value = decodeURIComponent(url.pathname);
+            decodedPath = decodeURIComponent(url.pathname);
         } catch {
-            value = url.pathname;
+            decodedPath = url.pathname;
         }
+        const normalizedPath = decodedPath.replace(/^\/+/, "");
+        const hasBucketPath = url.pathname.startsWith(`/${MINIO_BUCKET}/`);
+        const hasKnownPrefix = MINIO_PATH_PREFIXES.some((prefix) => normalizedPath.startsWith(`${prefix}/`));
+        if (!hasBucketPath && !hasKnownPrefix) return null;
+        // The URL's own path is the object key. Only the key is used — never the host.
+        value = decodedPath;
         isMinioUrl = true;
     }
 

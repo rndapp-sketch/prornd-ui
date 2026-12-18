@@ -21,7 +21,7 @@ import { fetchActivityLogHtml } from '@/utils/fetchActivityLogHtml';
 import { DynamicFormRenderer, type FormField, type LinkOption } from '@/components/forms/DynamicFormRenderer';
 import { travelAPI, advanceSettlementAPI, temporaryAdvanceAPI, tadaAPI, recruitmentAdhocContractualAPI, selectionCommitteeReportAPI, disbursalOfHonorariumAPI, dpPoAPI, directPurchaseAPI, icssAPI } from '@/services/apiService';
 import { useUserRoles } from '@/components/UserRole';
-import { getFileUrl } from '@/utils/fileUtils';
+import { getFileUrl, getMinioKey } from '@/utils/fileUtils';
 import { BudgetHeadName } from '@/components/BudgetHeadName';
 import { DepartmentName } from '@/components/DepartmentName';
 import { POEditor } from '@/components/POEditor';
@@ -41,13 +41,11 @@ import { DOCTYPE_PR_LINKS, type PRLinkStrategy } from '@/utils/projectTypeMappin
 import { useIsProjectStaffViewer } from '@/hooks/useProjectStaffApplicant';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
-const MINIO_HOST = import.meta.env.VITE_MINIO_HOST || '172.16.134.179';
-const MINIO_ALT_PORT = import.meta.env.VITE_MINIO_ALT_PORT || '8081';
 const isFilePath = (value: string) => {
     if (typeof value !== 'string') return false;
     return value.startsWith('/private/files/') ||
         value.startsWith('/files/') ||
-        value.startsWith(`http://${MINIO_HOST}:${MINIO_ALT_PORT}/`) ||
+        getMinioKey(value) !== null ||
         !!value.match(/\.(pdf|jpg|jpeg|png|doc|docx|xls|xlsx)$/i);
 };
 const getFileName = (path: string) => path.split('/').pop() || path;

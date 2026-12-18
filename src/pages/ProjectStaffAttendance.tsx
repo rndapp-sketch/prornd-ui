@@ -4,16 +4,18 @@ import { ExternalLink } from "lucide-react";
 
 // Project Staff SSO is an independent app; it is embedded here as-is.
 // Over https it must itself be served over https, or the browser blocks the frame.
+const ATTENDANCE_HOST = import.meta.env.VITE_ATTENDANCE_HOST;
+const ATTENDANCE_SSO_PORT = import.meta.env.VITE_ATTENDANCE_SSO_PORT || "7079";
 const ATTENDANCE_SSO_URL = (
     import.meta.env.VITE_ATTENDANCE_SSO_URL ||
-    `http://${import.meta.env.VITE_ATTENDANCE_HOST || "172.16.135.27"}:${import.meta.env.VITE_ATTENDANCE_SSO_PORT || "7079"}`
+    (ATTENDANCE_HOST ? `http://${ATTENDANCE_HOST}:${ATTENDANCE_SSO_PORT}` : "")
 ).replace(/\/+$/, "");
 
 export default function ProjectStaffAttendance() {
     const { currentUser } = useFrappeAuth();
 
     const url = useMemo(() => {
-        if (!currentUser) return null;
+        if (!currentUser || !ATTENDANCE_SSO_URL) return null;
         const username = currentUser.split("@")[0];
         const json = JSON.stringify({ username, projectCodes: [], timestamp: Date.now() });
         const token = btoa(
