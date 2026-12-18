@@ -48,15 +48,13 @@ const env = loadEnv(mode, process.cwd(), "VITE_");
 // silently routed /bk-api from http://<host>:8081 to the Live bench once the
 // v0.08 env files stopped setting the variable - submitted applications landed
 // in Live. Keep any per-server value in that server's env file, not here.
-const APP_BACKEND_HOST = env.VITE_APP_BACKEND_HOST || "127.0.0.1";
-const LEDGER_HOST = env.VITE_LEDGER_HOST || "172.16.134.81";
-const LEDGER_PORT = env.VITE_LEDGER_PORT || "18080";
-const MINIO_HOST = env.VITE_MINIO_HOST || "172.16.135.118";
-const MINIO_PORT = env.VITE_MINIO_PORT || "9000";
-const APPWRITE_HOST = env.VITE_APPWRITE_HOST || "172.16.134.179";
-const APPWRITE_PORT = env.VITE_APPWRITE_PORT || "9080";
-const ATTENDANCE_HOST = env.VITE_ATTENDANCE_HOST || "172.16.135.27";
-const ATTENDANCE_PORT = env.VITE_ATTENDANCE_PORT || "7078";
+const APP_BACKEND_HOST = env.VITE_APP_BACKEND_HOST;
+const LEDGER_HOST = env.VITE_LEDGER_HOST;
+const LEDGER_PORT = env.VITE_LEDGER_PORT;
+const APPWRITE_HOST = env.VITE_APPWRITE_HOST;
+const APPWRITE_PORT = env.VITE_APPWRITE_PORT;
+const ATTENDANCE_HOST = env.VITE_ATTENDANCE_HOST;
+const ATTENDANCE_PORT = env.VITE_ATTENDANCE_PORT;
 
 const sharedProxyEntries = {
   // Proxy for external Ledger API to avoid CORS
@@ -68,11 +66,6 @@ const sharedProxyEntries = {
       Origin: `http://${LEDGER_HOST}:${LEDGER_PORT}`,
       Referer: `http://${LEDGER_HOST}:${LEDGER_PORT}/`,
     }
-  },
-  // Proxy for MinIO file storage
-  "/prod-rnd-files": {
-    target: `http://${MINIO_HOST}:${MINIO_PORT}`,
-    changeOrigin: true,
   },
   // Proxy for Appwrite (messaging backend) to avoid CORS in dev
   // Browser hits /chat-api/v1/... (same prefix nginx uses in production) and Vite forwards to the Appwrite endpoint
