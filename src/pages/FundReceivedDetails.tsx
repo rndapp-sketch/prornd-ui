@@ -1704,7 +1704,7 @@ const FundReceivedDetails = () => {
                                     <PencilLine className="h-3 w-3" /> Edit
                                 </button>
                             )}
-                            {isRndStaff && !showDepositSlip && workflow_state === "Pending Misc. Staff Approval" && (
+                            {isRndStaff && !showDepositSlip && ["Pending Misc. Staff Approval", "Pending Rectification"].includes(workflow_state) && (
                                 isEditMode ? (
                                     <>
                                         <button onClick={cancelEdits} disabled={isSaving}

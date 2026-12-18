@@ -72,6 +72,7 @@ import MySalarySlip from './pages/application/MySalarySlip';
 import HRIDCardManagement from './pages/application/HRIDCardManagement.tsx';
 import ProInvForm from './pages/application/ProInvForm.tsx';
 import TaskRegistry from './pages/TaskRegistry.tsx';
+import PutBackDocuments from './pages/PutBackDocuments.tsx';
 import RecruitmentAdvertisement from './pages/RecruitmentAdvertisement.tsx';
 import TaskRegistryDetails from './pages/TaskRegistryDetails.tsx';
 import TemporaryAdvanceDetails from './pages/application/TemporaryAdvanceDetails.tsx';
@@ -915,6 +916,14 @@ const router = createBrowserRouter(
                             <DisbursalOfHonorariumDetails />
                         </AuthRouteWrapper>
                     )
+                },
+                {
+                    path: "put-back-documents",
+                    element: (
+                        <AuthRouteWrapper allowedRole={['staff, RnD', 'System Manager']}>
+                            <PutBackDocuments />
+                        </AuthRouteWrapper>
+                    ),
                 },
                 {
                     path: "task-registry",

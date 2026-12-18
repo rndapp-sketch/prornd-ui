@@ -72,6 +72,12 @@ interface SubMenuItem {
 }
 
 const TASK_GROUP_LABEL = "Task Management";
+
+// Record pages whose URL doesn't sit under any menu path. They highlight the task list
+// the user opened them from.
+const TASK_DETAIL_PATHS = [/^\/fund-received\/[^/]+/];
+const TASK_LIST_PATHS = ["/pending-task", "/task-registry", "/put-back-documents"];
+const TASK_ORIGIN_KEY = "prornd-task-origin";
 const FINANCE_GROUP_LABEL = "Finance & Ledger";
 const TOOLS_GROUP_LABEL = "Tools";
 
@@ -296,6 +302,7 @@ export function AppSidebar() {
                 "head_approver_1",
             ]),
         },
+        { label: "Put Back Documents", path: "/put-back-documents", visible: hasAnyRole(["staff, RnD", "System Manager"]) },
         { label: "Recruitment Advertisement", path: "/recruitment-advertisement", visible: hasAnyRole(["staff, RnD"]) },
         { label: "ID Card Management", path: "/hr-id-card-management", visible: hasAnyRole(["staff, RnD"]) },
         { label: "Upload Director PDF", path: "/director-pdf-upload", visible: canUploadDirectorPdf },
@@ -667,6 +674,16 @@ export function AppSidebar() {
     ];
 
     const isActivePath = (path: string) => {
+        // An explicit ?from= wins, including over the prefix match (some records open under /task-registry/...).
+        const from = `/${new URLSearchParams(location.search).get("from") ?? ""}`;
+        if (TASK_LIST_PATHS.includes(from)) return path === from;
+
+        if (TASK_DETAIL_PATHS.some((re) => re.test(location.pathname))) {
+            let origin: string | null = null;
+            try { origin = sessionStorage.getItem(TASK_ORIGIN_KEY); } catch { /* storage unavailable */ }
+            return path === (origin && TASK_LIST_PATHS.includes(origin) ? origin : "/pending-task");
+        }
+
         if (path === "/dashboard") {
             return HOME_LANDING_PATHS.includes(location.pathname);
         }
@@ -699,6 +716,12 @@ export function AppSidebar() {
 
         return location.pathname.startsWith(path) && path !== "/";
     };
+
+    useEffect(() => {
+        const list = TASK_LIST_PATHS.find((p) => location.pathname === p || location.pathname.startsWith(`${p}/`) || location.pathname.startsWith(`${p}s/`));
+        if (!list || new URLSearchParams(location.search).has("from")) return;
+        try { sessionStorage.setItem(TASK_ORIGIN_KEY, list); } catch { /* storage unavailable */ }
+    }, [location.pathname, location.search]);
 
     // --- Presentation helpers ---
     const expanded = state === "expanded";
