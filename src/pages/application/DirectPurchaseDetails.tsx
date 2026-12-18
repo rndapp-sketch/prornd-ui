@@ -7,7 +7,7 @@ import { CancellationLockBanner, withCancellationLock } from "@/components/Cance
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePutBack } from "@/components/PutBack";
-import { getFileUrl } from "@/utils/fileUtils";
+import { getFileUrl, getMinioKey } from "@/utils/fileUtils";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import {
@@ -780,14 +780,12 @@ const HighlightHeading = ({
 );
 
 // --- FIELD TYPE HELPERS ---
-const MINIO_HOST = import.meta.env.VITE_MINIO_HOST || "172.16.134.179";
-const MINIO_ALT_PORT = import.meta.env.VITE_MINIO_ALT_PORT || "8081";
 const isFilePath = (val: any): boolean => {
     if (typeof val !== "string") return false;
     return (
         val.startsWith("/private/files/") ||
         val.startsWith("/files/") ||
-        val.startsWith(`http://${MINIO_HOST}:${MINIO_ALT_PORT}/`) ||
+        getMinioKey(val) !== null ||
         /\.(pdf|jpg|jpeg|png|doc|docx|xls|xlsx|zip)$/i.test(val)
     );
 };
