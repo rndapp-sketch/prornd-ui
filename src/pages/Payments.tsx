@@ -866,14 +866,28 @@ const Payments: React.FC = () => {
         setIsSubmittingPayConfirm(true);
         setPayConfirmError(null);
         try {
-            // The comment is saved against the row's own resolved doctype (Miscellaneous Commit
-            // or Recruitment Adhoc Contractual) — see requestPayConfirmation.
+            // The comment is saved against the row's resolved doctype (Miscellaneous Commit or
+            // Recruitment Adhoc Contractual — see requestPayConfirmation). The ledger's moduleId
+            // is occasionally stale/wrong for a given commit, so if that guess doesn't exist as
+            // that doctype, retry once against the other one before giving up.
             if (commit.frapAppId) {
-                await addPayConfirmComment({
-                    doctype: payConfirm.doctype,
-                    docname: commit.frapAppId,
-                    content: trimmedComment,
-                });
+                try {
+                    await addPayConfirmComment({
+                        doctype: payConfirm.doctype,
+                        docname: commit.frapAppId,
+                        content: trimmedComment,
+                    });
+                } catch (err: any) {
+                    if (err?.exc_type !== 'DoesNotExistError') throw err;
+                    const alternate = payConfirm.doctype === 'Miscellaneous Commit'
+                        ? 'Recruitment Adhoc Contractual'
+                        : 'Miscellaneous Commit';
+                    await addPayConfirmComment({
+                        doctype: alternate,
+                        docname: commit.frapAppId,
+                        content: trimmedComment,
+                    });
+                }
             }
             setPayConfirm({ open: false, commit: null, doctype: 'Miscellaneous Commit' });
             setPayConfirmComment('');
