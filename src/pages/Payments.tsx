@@ -161,7 +161,7 @@ const Payments: React.FC = () => {
 
     // Pay confirmation (with mandatory comment) — used on the Miscellaneous Commit tab
     // before opening the Payment Form, mirroring the workflow-action comment pattern.
-    const [payConfirm, setPayConfirm] = useState<{ open: boolean; commit: CommitRecord | null }>({ open: false, commit: null });
+    const [payConfirm, setPayConfirm] = useState<{ open: boolean; commit: CommitRecord | null; doctype: 'Miscellaneous Commit' | 'Recruitment Adhoc Contractual' }>({ open: false, commit: null, doctype: 'Miscellaneous Commit' });
     const [payConfirmComment, setPayConfirmComment] = useState('');
     const [isSubmittingPayConfirm, setIsSubmittingPayConfirm] = useState(false);
     const [payConfirmError, setPayConfirmError] = useState<string | null>(null);
@@ -797,11 +797,12 @@ const Payments: React.FC = () => {
     }, []);
 
     // Open the "confirm with comment" dialog before paying a Miscellaneous Commit / Recruitment tab row.
-    // The comment itself always gets saved against the Miscellaneous Commit doctype (see confirmPayWithComment).
-    const requestPayConfirmation = useCallback((commit: CommitRecord) => {
+    // The comment is saved against whichever of those two doctypes the row actually belongs to
+    // (see confirmPayWithComment) — callers must pass the row's resolved type.
+    const requestPayConfirmation = useCallback((commit: CommitRecord, doctype: 'Miscellaneous Commit' | 'Recruitment Adhoc Contractual') => {
         setPayConfirmComment('');
         setPayConfirmError(null);
-        setPayConfirm({ open: true, commit });
+        setPayConfirm({ open: true, commit, doctype });
     }, []);
 
     // Shortcut from an application page: /payments?pay=<application id> pays that application's
@@ -816,7 +817,8 @@ const Payments: React.FC = () => {
         const commit = pendingCommits.find(c => String(c.frapAppId || '') === payForApp);
         const rawMod = String(commit?.moduleId || '');
         const modName = moduleNameMap[rawMod];
-        const onMiscTab = !!commit && (!!MISC_TAB_MODULE_IDS[rawMod] || modName === 'Miscellaneous Commit' || modName === 'Recruitment Adhoc Contractual');
+        const resolvedType = MISC_TAB_MODULE_IDS[rawMod] || (modName as 'Miscellaneous Commit' | 'Recruitment Adhoc Contractual' | undefined);
+        const onMiscTab = !!commit && (resolvedType === 'Miscellaneous Commit' || resolvedType === 'Recruitment Adhoc Contractual');
         if (onMiscTab) {
             setActiveTab('misc');
             setMiscSearchQuery(payForApp);
@@ -835,7 +837,7 @@ const Payments: React.FC = () => {
             setPayShortcutNote(`A payment for ${payForApp} is already in process: see the History tab.`);
         } else {
             setPayShortcutNote(null);
-            if (onMiscTab) requestPayConfirmation(commit);
+            if (onMiscTab && resolvedType) requestPayConfirmation(commit, resolvedType);
             else initiatePaymentForCommit(commit);
         }
         const next = new URLSearchParams(searchParams);
@@ -848,7 +850,7 @@ const Payments: React.FC = () => {
 
     const cancelPayConfirmation = useCallback(() => {
         if (isSubmittingPayConfirm) return;
-        setPayConfirm({ open: false, commit: null });
+        setPayConfirm({ open: false, commit: null, doctype: 'Miscellaneous Commit' });
         setPayConfirmComment('');
         setPayConfirmError(null);
     }, [isSubmittingPayConfirm]);
@@ -864,17 +866,30 @@ const Payments: React.FC = () => {
         setIsSubmittingPayConfirm(true);
         setPayConfirmError(null);
         try {
-            // This confirm-with-comment dialog is only ever opened for Miscellaneous Commit
-            // rows (requestPayConfirmation routes Recruitment Adhoc Contractual rows straight
-            // to payment instead), so the comment always targets that doctype.
+            // The comment is saved against the row's resolved doctype (Miscellaneous Commit or
+            // Recruitment Adhoc Contractual — see requestPayConfirmation). The ledger's moduleId
+            // is occasionally stale/wrong for a given commit, so if that guess doesn't exist as
+            // that doctype, retry once against the other one before giving up.
             if (commit.frapAppId) {
-                await addPayConfirmComment({
-                    doctype: 'Miscellaneous Commit',
-                    docname: commit.frapAppId,
-                    content: trimmedComment,
-                });
+                try {
+                    await addPayConfirmComment({
+                        doctype: payConfirm.doctype,
+                        docname: commit.frapAppId,
+                        content: trimmedComment,
+                    });
+                } catch (err: any) {
+                    if (err?.exc_type !== 'DoesNotExistError') throw err;
+                    const alternate = payConfirm.doctype === 'Miscellaneous Commit'
+                        ? 'Recruitment Adhoc Contractual'
+                        : 'Miscellaneous Commit';
+                    await addPayConfirmComment({
+                        doctype: alternate,
+                        docname: commit.frapAppId,
+                        content: trimmedComment,
+                    });
+                }
             }
-            setPayConfirm({ open: false, commit: null });
+            setPayConfirm({ open: false, commit: null, doctype: 'Miscellaneous Commit' });
             setPayConfirmComment('');
             initiatePaymentForCommit(commit);
         } catch (err: any) {
@@ -882,7 +897,7 @@ const Payments: React.FC = () => {
         } finally {
             setIsSubmittingPayConfirm(false);
         }
-    }, [payConfirm.commit, payConfirmComment, addPayConfirmComment, initiatePaymentForCommit]);
+    }, [payConfirm.commit, payConfirm.doctype, payConfirmComment, addPayConfirmComment, initiatePaymentForCommit]);
 
 
     if (error) {
@@ -1394,7 +1409,7 @@ const Payments: React.FC = () => {
                                                                 <FrappeButton
                                                                     variant="primary"
                                                                     className="text-xs py-1 px-3"
-                                                                    onClick={() => requestPayConfirmation(row.commit)}
+                                                                    onClick={() => requestPayConfirmation(row.commit, row.type)}
                                                                 >
                                                                     Pay
                                                                 </FrappeButton>

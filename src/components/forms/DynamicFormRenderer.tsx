@@ -8,6 +8,7 @@ import {
   evaluateExpression,
 } from "@/utils/evalExpression";
 import { DateInputDMY } from "@/components/ui/date-input-dmy";
+import { yearRangeForField } from "@/utils/dateInput";
 import { ChildTableComponent, type ChildField } from "./ChildTableComponent";
 import { Info } from "lucide-react";
 import { DepartmentName } from "@/components/DepartmentName";
@@ -471,6 +472,8 @@ const MemoizedFormField = memo(
               disabled={isReadOnly}
               required={isMandatory}
               value={value ?? ""}
+              minYear={yearRangeForField(field.fieldname).min}
+              maxYear={yearRangeForField(field.fieldname).max}
               onChange={(iso) => handleChange(field.fieldname, iso)}
             />
           );

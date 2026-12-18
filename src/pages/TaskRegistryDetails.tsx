@@ -2282,7 +2282,22 @@ const TaskRegistryDetails: React.FC = () => {
         if (doctype === 'Advance Settlement' && name) {
             setIsAdvLoading(true);
             fetchAdvFields({ doc_name: name }).then(res => {
-                if (res?.message) { setAdvFields(res.message.fields || []); setAdvLinkOptions(res.message.link_options || {}); }
+                if (res?.message) {
+                    const { fields: apiFields, link_options, child_table_meta } = res.message;
+                    // Merge child_table_meta into Table fields as child_fields, same as AdvanceSettlementForm.tsx
+                    const fieldsWithChildren = (apiFields || []).map((field: FormField) => {
+                        if (field.fieldtype === 'Table' && field.fieldname && child_table_meta?.[field.fieldname]) {
+                            const childFields = child_table_meta[field.fieldname].fields.map((cf: any) => ({
+                                ...cf,
+                                label: cf.label || cf.fieldname || '',
+                            }));
+                            return { ...field, child_fields: childFields };
+                        }
+                        return field;
+                    });
+                    setAdvFields(fieldsWithChildren);
+                    setAdvLinkOptions(link_options || {});
+                }
             }).finally(() => setIsAdvLoading(false));
         }
     }, [doctype, name]);
@@ -2446,9 +2461,20 @@ const TaskRegistryDetails: React.FC = () => {
         if (doctype === 'Advance Settlement') {
             if (isAdvLoading) return <Spinner />;
             if (advFields.length > 0) return (
-                <RegistryPanel title="Advance Settlement">
-                    <DynamicFormRenderer fields={advFields} formData={displayData} linkOptions={advLinkOptions} {...readOnlyRendererProps} />
-                </RegistryPanel>
+                <RegistryFormView
+                    kicker="Advance Settlement"
+                    name={String(displayData?.name || name)}
+                    workflowState={displayData?.workflow_state}
+                    fields={advFields}
+                    values={displayData}
+                    linkOptions={advLinkOptions}
+                    icon={<WalletIcon />}
+                    kpis={[
+                        { icon: <WalletIcon />, k: 'Total Settlement', v: displayData?.total_amount ? `₹ ${Number(displayData.total_amount).toLocaleString('en-IN')}` : '' },
+                        { icon: <BriefcaseIcon />, k: 'Project', v: displayData?.project_code },
+                        { icon: <FileTextIcon />, k: 'Temporary Advance Ref', v: displayData?.temporary_advance_application },
+                    ]}
+                />
             );
         }
 

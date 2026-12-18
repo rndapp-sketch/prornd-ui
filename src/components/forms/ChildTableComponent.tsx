@@ -11,6 +11,7 @@ import { evaluateExpression } from '@/utils/evalExpression';
 import { getFileUrl } from '@/utils/fileUtils';
 import { getFieldMaxLength, getWarnableMaxLength, INT_MAX_LENGTH, CURRENCY_MAX_LENGTH } from '@/utils/fieldLimits';
 import { DateInputDMY } from '@/components/ui/date-input-dmy';
+import { yearRangeForField } from '@/utils/dateInput';
 import { CharLimitAlert } from '@/components/CharLimitAlert';
 
 const MAX_HOURS_PER_MONTH = 50;
@@ -305,6 +306,8 @@ export const ChildTableComponent = memo(({
                     <DateInputDMY
                         className={inputClasses}
                         value={value || ''}
+                        minYear={yearRangeForField(col.fieldname).min}
+                        maxYear={yearRangeForField(col.fieldname).max}
                         onChange={(iso) => onRowChange(tableName, rowIndex, col.fieldname, iso)}
                         disabled={isReadOnly}
                     />
