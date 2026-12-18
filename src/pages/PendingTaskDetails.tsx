@@ -82,7 +82,7 @@ import { useUserRoles } from "@/components/UserRole";
 import { POEditor } from "@/components/POEditor";
 import { DeclarationFields } from "@/components/DeclarationFields";
 import { AutocompleteEmail } from "@/components/AutocompleteEmail";
-import { getFileUrl } from "@/utils/fileUtils";
+import { getFileUrl, getMinioKey } from "@/utils/fileUtils";
 import { CancellationRequestView } from "@/components/CancellationRequestView";
 import { resolveBudgetHeadLabel } from "@/utils/resolveBudgetHeadLabel";
 import { resolveDepartmentLabel } from "@/utils/resolveDepartmentLabel";
@@ -1851,14 +1851,12 @@ const ProjectPreviewModal = ({
 );
 
 // Helper to check if a value is a file path
-const MINIO_HOST = import.meta.env.VITE_MINIO_HOST || "172.16.134.179";
-const MINIO_ALT_PORT = import.meta.env.VITE_MINIO_ALT_PORT || "8081";
 const isFilePath = (value: string) => {
     if (typeof value !== "string") return false;
     return (
         value.startsWith("/private/files/") ||
         value.startsWith("/files/") ||
-        value.startsWith(`http://${MINIO_HOST}:${MINIO_ALT_PORT}/`) ||
+        getMinioKey(value) !== null ||
         value.match(/\.(pdf|jpg|jpeg|png|doc|docx|xls|xlsx)$/i)
     );
 };

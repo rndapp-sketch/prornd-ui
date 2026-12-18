@@ -1,5 +1,14 @@
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { useState, useEffect } from "react";
+import { PDF_BUDGET_HEAD, PDF_BUDGET_HEAD_ID } from "@/constants/overheadFund";
+import {
+  fetchOverheadLedger,
+  isOverheadProjectNo,
+  type OverheadLedgerRow,
+} from "@/services/overheadLedger";
+
+// Re-exported so existing `import { PDF_BUDGET_HEAD } from "@/hooks/useProjectBudget"` keeps working.
+export { PDF_BUDGET_HEAD, PDF_BUDGET_HEAD_ID };
 
 /**
  * Hook to fetch Project Ledger data from the Go API service.
@@ -33,25 +42,6 @@ export interface HeadBalance {
   id: number;
 }
 
-/**
- * The single budget head an overhead spend is booked against. These funds have no head
- * dimension — the balance is one pool — but an overhead commit still carries a real
- * account head. Budget Head id 1 is "Overhead".
- */
-export const PDF_BUDGET_HEAD = "Overhead";
-export const PDF_BUDGET_HEAD_ID = 1;
-
-/**
- * Project number prefixes for the overhead funds surfaced as projects: `PDF{employee_id}`
- * and `DPF{dept_id}`.
- *
- * Declared here rather than imported from `@/services/overheadLedger` because that module
- * imports the budget-head constants above — going the other way would be a cycle.
- */
-const OVERHEAD_PREFIXES = ["PDF", "DPF"];
-const isOverheadProjectCode = (code: string) =>
-  OVERHEAD_PREFIXES.some((p) => code.startsWith(p));
-
 export const useProjectBudget = (projectCode: string) => {
   const [budgetData, setBudgetData] = useState<BudgetEntry[]>([]);
   const [heads, setHeads] = useState<string[]>([]);
@@ -83,11 +73,18 @@ export const useProjectBudget = (projectCode: string) => {
         // employee's earnings, or one department's fund, to anybody
         // (see docs/pdf-project-implementation.md §5.6d). Handled first so the per-head
         // fan-out below never runs for an overhead fund.
-        if (isOverheadProjectCode(projectCode)) {
-          const res = await fetch(
-            `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.overhead_fund.get_overhead_balance?project_number=${encodeURIComponent(projectCode)}`,
-            { credentials: "include", headers: { Accept: "application/json" } },
-          );
+        if (isOverheadProjectNo(projectCode)) {
+          // The ledger rows are loaded alongside the balance so pages can find an
+          // application's own commitment and payment (matched on frapAppId / refDetails).
+          // Without them every overhead application looks uncommitted: no Record Payment,
+          // no Settle Travel. A ledger failure leaves the rows empty but keeps the balance.
+          const [res, ledgerRows] = await Promise.all([
+            fetch(
+              `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.overhead_fund.get_overhead_balance?project_number=${encodeURIComponent(projectCode)}`,
+              { credentials: "include", headers: { Accept: "application/json" } },
+            ),
+            fetchOverheadLedger(projectCode).catch((): OverheadLedgerRow[] => []),
+          ]);
           const payload = await res.json();
           const d = payload?.message?.data;
           if (!d) throw new Error(payload?.message?.message || "Could not load overhead fund balance");
@@ -108,7 +105,29 @@ export const useProjectBudget = (projectCode: string) => {
           });
           setActualBalance(actual);
           setCommitableBalance(commitable);
-          setBudgetData([]);
+          setBudgetData(
+            ledgerRows.map((item, idx) => ({
+              sl: idx + 1,
+              date: item.transactionDate || "",
+              particulars: item.particulars || "",
+              ref: item.refDetails || "",
+              received: item.fundReceivedAmount || 0,
+              committed: item.commitAmount || 0,
+              payment: item.paymentAmount || 0,
+              commitableBalance: item.commitableBalance ?? 0,
+              // The backend normalises paymentBalance → balance for overhead rows.
+              actualBalance: item.balance ?? item.paymentBalance ?? 0,
+              bmr: item.bmr || "",
+              type:
+                item.transactionType === "Commitment" || item.transactionType === "COMMIT"
+                  ? "commitment"
+                  : "transaction",
+              head: PDF_BUDGET_HEAD,
+              headActualBalance: item.balance ?? item.paymentBalance,
+              transactionId: item.transactionId,
+              frapAppId: item.frapAppId,
+            })),
+          );
           setIsLoading(false);
           return;
         }

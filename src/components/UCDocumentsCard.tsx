@@ -8,7 +8,7 @@ import { GroupCard, inputCls, labelCls } from '@/components/UCRequestShared';
 import { KindIcon, Modal, UploadFormatsModal } from '@/components/UCFormatLibraryShared';
 import { ucFormatLibraryAPI } from '@/services/apiService';
 import {
-    agencyMatches, ghostBtn, iconBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat, type VerifiedCopy,
+    CA_REQUEST_DOCUMENT_TYPE, agencyMatches, ghostBtn, iconBtn, primaryBtn, type UCFilledDocumentRow, type UCFormat, type VerifiedCopy,
     type UCRequestDocLike,
 } from '@/services/ucFormatLibrary';
 import { parseFrappeError } from '@/utils/errorUtils';
@@ -51,7 +51,8 @@ const ChooseFormatModal = ({ doc, onClose, onAdded }: {
     const projectAgency: string = doc.funding_agency_name || '';
     const formats = useMemo(() => {
         const q = search.trim().toLowerCase();
-        const rows = (data?.message?.data ?? []).filter((f) => !q || [f.title, f.agency, f.scheme, f.document_type, f.original_file_name]
+        // The letter to the CA is prepared on its own card, after the Dean's approval
+        const rows = (data?.message?.data ?? []).filter((f) => f.document_type !== CA_REQUEST_DOCUMENT_TYPE).filter((f) => !q || [f.title, f.agency, f.scheme, f.document_type, f.original_file_name]
             .some((v) => (v || '').toLowerCase().includes(q)));
         const recommended = rows.filter((f) => agencyMatches(f.agency, projectAgency));
         const others = rows.filter((f) => !agencyMatches(f.agency, projectAgency));
@@ -270,7 +271,7 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
     const [error, setError] = useState('');
     const { call: removeDocument, loading: removing } = useFrappePostCall<{ message: { uc_documents: UCFilledDocumentRow[] } }>(ucFormatLibraryAPI.removeUcDocument);
 
-    const list: UCFilledDocumentRow[] = rows ?? doc.uc_documents ?? [];
+    const list: UCFilledDocumentRow[] = (rows ?? doc.uc_documents ?? []).filter((r) => r.purpose !== 'CA Request');
     if (!editable && list.length === 0) return null;
 
     const remove = async (row: UCFilledDocumentRow) => {
@@ -353,7 +354,9 @@ export const UCDocumentsCard = ({ doc, requestDoc, deptName, editable, badge, on
             {error && <p className="text-xs text-red-600 mt-3">{error}</p>}
             {editable && list.length > 0 && list.some((r) => r.fill_status !== 'Verified' || !r.filled_pdf) && (
                 <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
-                    Forward to PI is available once every document is verified and its files are created.
+                    {requestDoc.uc_type === 'Audited UC'
+                        ? 'Optional for an Audited UC, since the CA prepares the UC. Only documents with their PDF created go to the CA.'
+                        : 'Forward to PI is available once every document is verified and its files are created.'}
                 </p>
             )}
             {editable && (

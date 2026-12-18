@@ -40,6 +40,10 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
     const setSource = (s: FieldSource) => onChange({ ...field, source: s });
     const set = groupSets.find((g) => src.kind === 'group' && g.key === src.set);
 
+    const valueCls = cn(inputCls, v.overridden && 'border-amber-400 bg-amber-50/50');
+    const setText = (text: string) =>
+        onValue({ ...v, value: text, overridden: src.kind !== 'manual' && text !== (v.auto ?? ''), checked: false });
+
     return (
         <div className="space-y-4 text-sm">
             <div>
@@ -171,8 +175,10 @@ export const FieldInspector = ({ field, result, value, editable, groupSets, head
                 <div>
                     <label className={labelCls}>{src.kind === 'manual' ? 'Value' : 'Value in the document'}</label>
                     <div className="flex gap-2">
-                        <input className={cn(inputCls, v.overridden && 'border-amber-400 bg-amber-50/50')} disabled={!editable} value={v.value}
-                            onChange={(e) => onValue({ ...v, value: e.target.value, overridden: src.kind !== 'manual' && e.target.value !== (v.auto ?? ''), checked: false })} />
+                        {/* Several lines (an address): an <input> would drop the line breaks */}
+                        {/\n/.test(`${v.value}${v.auto ?? ''}`)
+                            ? <textarea rows={5} className={valueCls} disabled={!editable} value={v.value} onChange={(e) => setText(e.target.value)} />
+                            : <input className={valueCls} disabled={!editable} value={v.value} onChange={(e) => setText(e.target.value)} />}
                         {v.overridden && editable && (
                             <button title="Use the worked-out value again" onClick={() => onValue({ ...v, value: v.auto ?? '', overridden: false, checked: false })}
                                 className="px-2 rounded-lg border border-zinc-200 text-zinc-500 hover:text-[#D97757]"><RotateCcw className="w-4 h-4" /></button>

@@ -65,6 +65,11 @@ export const UC_VARIABLES: VariableDef[] = [
     { key: 'period_fy_long', label: 'Financial year, e.g. 2026-2027', group: 'UC period', format: 'text', source: 'UC Request', get: (c) => { const s = shortFy(c.doc.uc_period_from); return s ? `${s.slice(0, 4)}-${Number(s.slice(0, 4)) + 1}` : null; } },
     { key: 'uc_type', label: 'UC type', group: 'UC period', format: 'text', source: 'UC Request', get: (c) => str(c.doc.uc_type) },
     { key: 'today', label: "Today's date", group: 'UC period', format: 'date', source: 'Fixed', get: () => new Date().toISOString().slice(0, 10) },
+    // The letter to the CA (Audited UC), typed by Staff on the request
+    { key: 'ca_address', label: 'CA name and address', group: 'Letter to the CA', format: 'text', source: 'Request to CA', get: (c) => str(c.doc.ca_address) },
+    { key: 'ca_ref_no', label: 'Letter reference number', group: 'Letter to the CA', format: 'text', source: 'Request to CA', get: (c) => str(c.doc.ca_ref_no) },
+    { key: 'ca_ref_date', label: 'Letter date, e.g. 18.09.2024', group: 'Letter to the CA', format: 'text', source: 'Request to CA', get: (c) => str(c.doc.ca_ref_date)?.slice(0, 10).split('-').reverse().join('.') ?? null },
+    { key: 'ca_references', label: 'Other references (one per line)', group: 'Letter to the CA', format: 'text', source: 'Request to CA', get: (c) => str(c.doc.ca_references) },
     // Ledger figures for the period (all heads)
     { key: 'opening_balance', label: 'Opening Balance (unspent, brought forward)', group: 'Ledger (all heads)', format: 'amount', source: LEDGER, get: metric('opening') },
     { key: 'fund_received', label: 'Fund Received in the period', group: 'Ledger (all heads)', format: 'amount', source: LEDGER, get: metric('received') },
