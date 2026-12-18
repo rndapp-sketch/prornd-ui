@@ -15,7 +15,7 @@
  */
 
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
-import { PDF_BUDGET_HEAD, PDF_BUDGET_HEAD_ID } from "@/hooks/useProjectBudget";
+import { PDF_BUDGET_HEAD, PDF_BUDGET_HEAD_ID } from "@/constants/overheadFund";
 
 /**
  * The single budget head an overhead spend books against. These funds have no head
