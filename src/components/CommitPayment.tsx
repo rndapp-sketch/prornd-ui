@@ -601,6 +601,106 @@ const SyncProgress: React.FC<{
     );
 };
 
+// ---------------------------------------------------------------------------
+// DLQ / processing journey timeline (ledger commit lifecycle, incl. DLQ rejections)
+// ---------------------------------------------------------------------------
+interface DlqJourneyStep {
+    step: string;
+    label: string;
+    time: string | null;
+    message: string;
+    evidence_id?: string;
+    status?: string;
+    trigger_state?: string;
+    inferred?: boolean;
+}
+
+interface DlqDetailMessage {
+    frap_app_id: string;
+    found: boolean;
+    journey: DlqJourneyStep[];
+    not_available?: string[];
+}
+
+const JourneyTimeline: React.FC<{ frapAppId: string }> = ({ frapAppId }) => {
+    const { data, isLoading, error, mutate } = useFrappeGetCall<{ message: DlqDetailMessage }>(
+        "rndopsapp.rndopsapp.kafka.dlq_detail_api.get_dlq_message_details",
+        { frap_app_id: frapAppId, include_payload: 0 },
+        frapAppId ? undefined : null,
+        { revalidateOnFocus: false, revalidateIfStale: false },
+    );
+
+    if (!frapAppId) return null;
+
+    const detail = data?.message;
+    const journey = detail?.journey ?? [];
+
+    return (
+        <div className="mt-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+            <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Processing Journey</span>
+                <button
+                    type="button"
+                    onClick={() => mutate()}
+                    disabled={isLoading}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-300 px-2 py-0.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                    <RefreshCw className={cn("h-3 w-3", isLoading && "animate-spin")} /> Refresh
+                </button>
+            </div>
+
+            {isLoading && !detail && (
+                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Loading journey…
+                </p>
+            )}
+            {error && !isLoading && (
+                <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+                    Could not load the processing journey{error.message ? `: ${error.message}` : "."}
+                </p>
+            )}
+            {detail && !detail.found && (
+                <p className="text-xs text-zinc-500">No processing records found for this application yet.</p>
+            )}
+            {detail?.found && journey.length === 0 && (
+                <p className="text-xs text-zinc-500">No processing steps recorded yet.</p>
+            )}
+            {detail?.found && journey.length > 0 && (
+                <ol className="space-y-2">
+                    {journey.map((step, idx) => {
+                        const bad = /FAIL|ERROR|REJECT/i.test(step.status ?? "") || /rejected/i.test(step.step);
+                        return (
+                            <li key={`${step.step}-${idx}`} className="flex items-start gap-2">
+                                {bad ? (
+                                    <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-red-500" />
+                                ) : step.time ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-500" />
+                                ) : (
+                                    <Clock className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-500" />
+                                )}
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-2">
+                                        <span className={cn("text-xs font-semibold", bad ? "text-red-600" : "text-zinc-800 dark:text-zinc-100")}>
+                                            {step.label}
+                                        </span>
+                                        {step.time && <span className="text-[10px] text-zinc-400">{String(step.time)}</span>}
+                                        {step.inferred && (
+                                            <span className="rounded bg-zinc-100 px-1 text-[9px] font-semibold uppercase text-zinc-500 dark:bg-zinc-800">
+                                                inferred
+                                            </span>
+                                        )}
+                                    </div>
+                                    {step.message && <p className="text-[11px] text-zinc-500 dark:text-zinc-400 break-words">{step.message}</p>}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ol>
+            )}
+        </div>
+    );
+};
+
 const CommittedDataCard: React.FC<CommittedDataCardProps> = ({ stagingRecord, budgetHeadIds }) => {
     // Parse payload JSON
     let payloadObj: Record<string, any> = {};
@@ -684,6 +784,11 @@ const CommittedDataCard: React.FC<CommittedDataCardProps> = ({ stagingRecord, bu
             </div>
 
             <SyncProgress stagingRecord={stagingRecord} payloadObj={payloadObj} budgetHeadIds={budgetHeadIds} />
+            <JourneyTimeline
+                frapAppId={String(
+                    payloadObj.frapAppId ?? payloadObj.frap_app_id ?? stagingRecord.reference_name ?? "",
+                ).trim()}
+            />
         </div>
     );
 };
@@ -1056,15 +1161,21 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
         checkStagingRecord();
     }, [checkStagingRecord]);
 
-    // Commitable balance for the currently selected head (falls back to total committable, then actual)
-    // The display-only per-head figure is floored at 0: a head that has been committed against
-    // without any fund received (e.g. Overhead, which is shown as ₹0 in the balance list) has
-    // nothing available, not a negative amount.
-    const selectedHeadBalance = commitHead && headBalances?.[commitHead] != null
-        ? headBalances[commitHead].commitable
-        : commitHead && displayHeadBalances?.[commitHead] != null
-            ? Math.max(0, displayHeadBalances[commitHead].commitable)
-            : (commitableBalance ?? actualBalance);
+    // Per-head figures: use what the page supplied, otherwise load the project's own ledger so
+    // every commit form shows the same balance breakup without each page wiring it up.
+    const suppliedBalances = headBalances ?? displayHeadBalances;
+    const ledger = useProjectBudget(suppliedBalances ? "" : projectName || "");
+    const balanceMap: Record<string, HeadBalanceLike> = suppliedBalances ?? ledger.headBalances;
+    const selectedBalance = commitHead ? balanceMap[commitHead] : undefined;
+
+    // Commitable balance for the currently selected head — the same figure shown in the balance
+    // list below (balanceMap/ProjectBalanceList), floored at 0: a head that has been committed
+    // against without any fund received (e.g. Overhead, shown as ₹0 in the list) has nothing
+    // available, not a negative amount. Falls back to the single commitable/actual balance props
+    // only when there's no per-head map at all for this head.
+    const selectedHeadBalance = commitHead && selectedBalance != null
+        ? Math.max(0, selectedBalance.commitable)
+        : (commitableBalance ?? actualBalance);
 
     // Advance Settlement: the amount the parent advance committed on the selected head, read from
     // the ledger when the confirm dialog opens. Not found on this head → 0 (nothing is released here).
@@ -1101,13 +1212,6 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
         return () => { cancelled = true; };
     }, [advanceSettlement, showConfirmDialog, parentCommitExpected, parentAppId, projectName, commitHead, budgetHeadIds]);
 
-    // Per-head figures: use what the page supplied, otherwise load the project's own ledger so
-    // every commit form shows the same balance breakup without each page wiring it up.
-    const suppliedBalances = headBalances ?? displayHeadBalances;
-    const ledger = useProjectBudget(suppliedBalances ? "" : projectName || "");
-    const balanceMap: Record<string, HeadBalanceLike> = suppliedBalances ?? ledger.headBalances;
-    const selectedBalance = commitHead ? balanceMap[commitHead] : undefined;
-
     // "View Project Ledger": pages that own a ledger modal pass onViewLedger; every other form
     // gets one here, so the button shows wherever a commitment can be made.
     const [ownLedgerOpen, setOwnLedgerOpen] = useState(false);
@@ -1142,6 +1246,11 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
         }
         if (!commitReferenceName || !payloadFrapAppId || !projectName) {
             throw new Error("Missing document reference or project number. Reload the page and try again.");
+        }
+        if (!asDecommit && headBalances?.[budgetHead] != null && amount > headBalances[budgetHead].commitable) {
+            throw new Error(
+                `Amount ₹${amount.toLocaleString("en-IN")} exceeds the commitable balance of ₹${headBalances[budgetHead].commitable.toLocaleString("en-IN")} for "${budgetHead}".`
+            );
         }
         submittingRef.current = true;
         setIsSubmitting(true);
@@ -1182,7 +1291,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
             submittingRef.current = false;
             setIsSubmitting(false);
         }
-    }, [commitReferenceName, payloadFrapAppId, projectName, doctype, bmr, includeBillAmount, moduleId, triggerState, callGetStagingStatus, callCommit, onCommitSuccess, checkStagingRecord]);
+    }, [commitReferenceName, payloadFrapAppId, projectName, doctype, bmr, includeBillAmount, moduleId, triggerState, callGetStagingStatus, callCommit, onCommitSuccess, checkStagingRecord, headBalances]);
 
     // ── Validate & open confirmation dialog ─────────────────────────────────
     const handleSubmitClick = () => {
@@ -1208,14 +1317,11 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
             return;
         }
         if (disabled) { setSubmitError(disabledReason || "Commitment cannot be submitted yet."); return; }
-        if (headBalances && commitHead && headBalances[commitHead] != null) {
-            const headCommitable = headBalances[commitHead].commitable;
-            if (amount > headCommitable) {
-                setSubmitError(
-                    `Amount ₹${amount.toLocaleString("en-IN")} exceeds the commitable balance of ₹${headCommitable.toLocaleString("en-IN")} for "${commitHead}".`
-                );
-                return;
-            }
+        if (commitHead && selectedHeadBalance != null && amount > selectedHeadBalance) {
+            setSubmitError(
+                `Amount ₹${amount.toLocaleString("en-IN")} exceeds the commitable balance of ₹${selectedHeadBalance.toLocaleString("en-IN")} for "${commitHead}".`
+            );
+            return;
         }
         setShowConfirmDialog(true);
     };
@@ -1437,10 +1543,9 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
     const amountExceedsSubmit =
         !isNaN(parsedCommitAmount) &&
         parsedCommitAmount > 0 &&
-        headBalances != null &&
         commitHead !== "" &&
-        headBalances[commitHead] != null &&
-        parsedCommitAmount > headBalances[commitHead].commitable;
+        selectedHeadBalance != null &&
+        parsedCommitAmount > selectedHeadBalance;
 
     return (
         <>
@@ -1535,7 +1640,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                     {amountExceedsSubmit && (
                         <p className="flex items-center gap-1 mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
                             <AlertCircle className="w-3 h-3 flex-shrink-0" />
-                            Exceeds available ₹{headBalances![commitHead].commitable.toLocaleString("en-IN")}
+                            Exceeds available ₹{selectedHeadBalance!.toLocaleString("en-IN")}
                         </p>
                     )}
                 </div>

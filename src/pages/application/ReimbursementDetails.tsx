@@ -1,5 +1,4 @@
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
-import { useCancellationFrozen } from "@/components/CancellationLock";
 import BudgetHeadBalance from "@/components/BudgetHeadBalance";
 import React, { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -31,7 +30,6 @@ import { useUserRoles } from "../../components/UserRole";
 import { ProjectLedgerModal } from "../../components/ProjectLedgerModal";
 import { DeclarationFields } from "@/components/DeclarationFields";
 import { CommitPayment } from "@/components/CommitPayment";
-import { ProcessPaymentButton } from "@/components/ProcessPaymentButton";
 import { FloatingActivityLogButton } from "@/components/FloatingActivityLogButton";
 import { ActivityLog } from "@/components/ActivityLog";
 import ViewProjectButton from "@/components/ViewProjectButton";
@@ -631,8 +629,6 @@ const ReimbursementDetails: React.FC = () => {
   const [isLedgerOpen, setIsLedgerOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const activityLogContainerRef = useRef<HTMLDivElement>(null);
-  // A pending/approved cancellation freezes the application: no payments either.
-  const cancellationFrozen = useCancellationFrozen("Reimbursement", id);
   const [isCommittedForGate, setIsCommittedForGate] = useState<boolean | null>(null);
 
   const projectTitle = projectNo || data?.project_number || "";
@@ -656,7 +652,7 @@ const ReimbursementDetails: React.FC = () => {
     fetchBudgetHeads();
   }, []);
 
-  const { budgetData, heads: budgetHeads, actualBalance, commitableBalance } = useProjectBudget(projectTitle);
+  const { heads: budgetHeads, actualBalance, commitableBalance } = useProjectBudget(projectTitle);
 
   // Account head chosen when the PI approved: pre-select it in the commitment form.
   // It is stored as the Budget Head id/name; map it to the label the dropdown lists.
@@ -675,11 +671,6 @@ const ReimbursementDetails: React.FC = () => {
     return () => { cancelled = true; };
   }, [rawAccountHead, listHit, budgetHeadList.length]);
   const accountHeadLabel = listHit?.name || fetchedHeadLabel || rawAccountHead;
-
-  const linkedCommitment = budgetData.find(
-    (e) => (e.ref === (id || "") || e.frapAppId === (id || "")) && e.type === "commitment",
-  );
-  const isCommitted = !!linkedCommitment;
 
   const { data: cancellationStatus } = useFrappeGetCall<{
     message: {
@@ -1524,30 +1515,6 @@ const ReimbursementDetails: React.FC = () => {
                   onCommitSuccess={() => window.location.reload()}
                   onStagingStatusChange={(status) => setIsCommittedForGate(status)}
                 />
-
-                {!cancellationFrozen && isCommitted && (
-                <div className="psd-card p-4">
-                  <h3 className="text-[12px] font-bold uppercase tracking-wider text-[var(--psd-heading)] mb-3 border-l-[3px] border-[var(--psd-accent)] pl-2.5">
-                    Record Payment
-                  </h3>
-                  {isCommitted ? (
-                    <div className="space-y-4">
-                      <div className="bg-[var(--psd-info-bg)] p-3 rounded-xl border border-[var(--psd-info)]/20 flex flex-col gap-1">
-                        <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold uppercase tracking-wide">
-                          Linked Commitment
-                        </p>
-                        <div className="flex justify-between items-end">
-                          <p className="text-sm font-medium text-blue-900 dark:text-blue-200">{linkedCommitment?.head}</p>
-                          <p className="text-lg font-bold text-blue-700 dark:text-blue-300">
-                            ₹ {linkedCommitment?.committed.toLocaleString("en-IN")}
-                          </p>
-                        </div>
-                      </div>
-                      <ProcessPaymentButton appId={id || ""} />
-                    </div>
-                  ) : null}
-                </div>
-                )}
               </>
             )}
 

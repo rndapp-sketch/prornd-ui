@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { DateInputDMY } from "@/components/ui/date-input-dmy";
+import { PROJECT_STAFF_YEAR_RANGE, dateBlockingMessage, validateIsoDate, DEFAULT_YEAR_RANGE } from "@/utils/dateInput";
 import { useNavigate } from "react-router-dom";
 import { useFrappeGetDocList, useFrappePostCall } from "frappe-react-sdk";
-import { ArrowLeft, Briefcase, FileText, Paperclip, CalendarDays, ChevronDown, Landmark, Loader2, Phone, User, UserPlus, FolderKanban } from "lucide-react";
+import { ArrowLeft, Briefcase, FileText, Paperclip, ChevronDown, Landmark, Loader2, Phone, User, UserPlus, FolderKanban } from "lucide-react";
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { commonAPI, projectStaffDetailsAPI } from "@/services/apiService";
 
@@ -87,66 +89,16 @@ const noClipboard = {
     onContextMenu: block,
 };
 
-// ISO (YYYY-MM-DD, what Frappe stores) <-> dd/mm/yy (what the user sees and types).
-const isoToDisplay = (iso: string) => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : iso;
-};
-
-const displayToIso = (text: string) => {
-    const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(text.trim());
-    if (!m) return "";
-    const [d, mo] = [Number(m[1]), Number(m[2])];
-    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-    const dt = new Date(y, mo - 1, d);
-    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return "";
-    return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-};
-
-// Typed dd/mm/yy text plus a calendar button; reports ISO via onChange ("" while incomplete/invalid).
-const DateField = ({ value, onChange }: { value: string; onChange: (iso: string) => void }) => {
-    const [text, setText] = useState(isoToDisplay(value));
-    const picker = useRef<HTMLInputElement>(null);
-    const invalid = text.trim() !== "" && !displayToIso(text);
-    return (
-        <div className="relative">
-            <input
-                className={`${inputCls} pr-9 ${invalid ? "border-red-400" : ""}`}
-                value={text}
-                placeholder="dd/mm/yy"
-                inputMode="numeric"
-                onChange={(e) => {
-                    setText(e.target.value);
-                    onChange(displayToIso(e.target.value));
-                }}
-                onBlur={() => {
-                    const iso = displayToIso(text);
-                    if (iso) setText(isoToDisplay(iso));
-                }}
-            />
-            <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => picker.current?.showPicker?.()}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800"
-            >
-                <CalendarDays className="h-4 w-4" />
-            </button>
-            <input
-                ref={picker}
-                type="date"
-                tabIndex={-1}
-                value={value}
-                onChange={(e) => {
-                    onChange(e.target.value);
-                    setText(isoToDisplay(e.target.value));
-                }}
-                className="pointer-events-none absolute right-0 top-full h-0 w-0 opacity-0"
-            />
-            {invalid && <span className="text-[11px] text-red-600">Use dd/mm/yy</span>}
-        </div>
-    );
-};
+// Employment dates use the shared strict dd/mm/yyyy input (4-digit year, 2000-2100).
+const DateField = ({ value, onChange }: { value: string; onChange: (iso: string) => void }) => (
+    <DateInputDMY
+        value={value}
+        onChange={onChange}
+        minYear={PROJECT_STAFF_YEAR_RANGE.min}
+        maxYear={PROJECT_STAFF_YEAR_RANGE.max}
+        className={`${inputCls} w-full`}
+    />
+);
 
 // Searchable dropdown: filters as you type, lists every option, accepts only listed values.
 const SearchSelect = ({
@@ -339,10 +291,17 @@ export default function ProjectStaffCreate() {
             if (!(v[k] ?? "").trim()) errs[k] = `${label} is required`;
         });
         if ((v.bank_account_number ?? "") !== bankConfirm) errs.bank_confirm = "Account numbers do not match";
+        // Date of birth is a native date input, which accepts years like 0216: check it here
+        if (v.ps_date_of_birth) {
+            const dobError = validateIsoDate(v.ps_date_of_birth, DEFAULT_YEAR_RANGE);
+            if (dobError) errs.ps_date_of_birth = `Date of Birth: ${dobError}`;
+        }
+        const typedDateProblem = dateBlockingMessage();
+        if (typedDateProblem) errs.ps_joining_date = errs.ps_joining_date || typedDateProblem;
         setErrors(errs);
         setFormError("");
         if (Object.keys(errs).length) {
-            setFormError("Please fill all required fields");
+            setFormError(typedDateProblem || errs.ps_date_of_birth || "Please fill all required fields");
             return;
         }
         const data: Values = {};
@@ -352,6 +311,11 @@ export default function ProjectStaffCreate() {
         if (!data.erp_mail && data.ps_email_id) data.erp_mail = data.ps_email_id;
         if (data.ifsc_code) data.ifsc_code = data.ifsc_code.toUpperCase();
         if (data.ps_ta !== "Yes") delete data.ps_ta_amount;
+        const invalidDate = dateBlockingMessage(data);
+        if (invalidDate) {
+            setFormError(invalidDate);
+            return;
+        }
 
         setSaving(true);
         try {

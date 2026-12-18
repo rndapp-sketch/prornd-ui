@@ -9,6 +9,7 @@ import {
     type FormField,
     type LinkOption,
 } from "@/components/forms/DynamicFormRenderer";
+import { dateBlockingMessage } from "@/utils/dateInput";
 import { CommentModal } from "@/components/CommentModal";
 import { FloatingActivityLogButton } from "@/components/FloatingActivityLogButton";
 import { ActivityStream, type ActivityStreamHandle } from "@/components/ActivityStream";
@@ -409,6 +410,11 @@ const ProjectStaffJoiningForm: React.FC = () => {
     }, [fetchPSDWorkflowActions]);
 
     const handleWorkflowAction = (action: string) => {
+        const dateProblem = dateBlockingMessage();
+        if (dateProblem) {
+            alert(dateProblem);
+            return;
+        }
         if (!savedDocName) {
             alert("Please save the form before performing this action.");
             return;
@@ -495,6 +501,11 @@ const ProjectStaffJoiningForm: React.FC = () => {
             alert("First Name and Last Name are required.");
             return;
         }
+        const typedDateProblem = dateBlockingMessage();
+        if (typedDateProblem) {
+            alert(typedDateProblem);
+            return;
+        }
 
         setSaving(true);
         try {
@@ -503,6 +514,13 @@ const ProjectStaffJoiningForm: React.FC = () => {
                 table_ymed: normalizeRows(formData.table_ymed),
             });
             if (savedDocName) prepared.name = savedDocName;
+
+            // Dates go out as ISO only; nothing with a year outside 1900-2100 may be sent
+            const invalidDate = dateBlockingMessage(prepared);
+            if (invalidDate) {
+                alert(invalidDate);
+                return;
+            }
 
             const res = await saveData({ data: prepared });
             if (res?.message?.status === "success") {
