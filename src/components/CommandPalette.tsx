@@ -9,7 +9,8 @@ import {
     FolderIcon,
     CreditCardIcon,
     XIcon,
-    ArrowRightIcon
+    ArrowRightIcon,
+    ArchiveIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useFrappeAuth } from 'frappe-react-sdk';
@@ -38,6 +39,8 @@ const SEARCH_ITEMS: SearchItem[] = [
     // Dashboards
     { id: 'dashboard', label: 'Dashboard', description: 'Main dashboard view', icon: LayoutDashboardIcon, path: '/dashboard', category: 'navigation', keywords: ['home', 'main'] },
     { id: 'pi-home', label: 'PI Home', description: 'Principal Investigator homepage', icon: LayoutDashboardIcon, path: '/pihomepage', category: 'navigation', keywords: ['principal', 'investigator'], allowedRoles: ['Permanent Employee'] },
+    { id: 'my-legacy-projects', label: 'My Old Project Excel', description: 'Your Proman and R&D OPS projects from before Pragati', icon: ArchiveIcon, path: '/my-legacy-projects', category: 'navigation', keywords: ['legacy', 'old', 'proman', 'rndops', 'excel', 'archive'], allowedRoles: ['Permanent Employee'] },
+    { id: 'legacy-excel-upload', label: 'Legacy Excel Explorer', description: 'Browse, upload and organise Proman / R&D OPS project Excel folders', icon: ArchiveIcon, path: '/tools/legacy-excel-upload', category: 'navigation', keywords: ['legacy', 'upload', 'proman', 'rndops', 'excel', 'migration', 'tools'], allowedRoles: ['staff, RnD', 'System Manager'] },
     { id: 'home', label: 'Home', description: 'Home page', icon: LayoutDashboardIcon, path: '/home', category: 'navigation', keywords: ['landing'] },
     { id: 'overview', label: 'Overview', description: 'Institution project overview', icon: LayoutDashboardIcon, path: '/director-dashboard?view=Director', category: 'navigation', keywords: ['director', 'dean', 'ado', 'hos', 'overview'], allowedRoles: OVERVIEW_ROLES },
     { id: 'department-overview', label: 'Departments', description: 'Department-wise project overview', icon: LayoutDashboardIcon, path: '/director-dashboard?view=Department', category: 'navigation', keywords: ['department', 'director', 'dean', 'overview'], allowedRoles: OVERVIEW_ROLES },
