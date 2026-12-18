@@ -403,7 +403,7 @@ On `UC Request` itself:
 | Field | Purpose |
 |---|---|
 | `uc_period_kind` (Select: Financial year / Since inception / Custom) | how the period was chosen (picked by the PI, editable by Staff) |
-| `uc_period_from` / `uc_period_to` (Date) | the UC period. For a financial year this is 1 April – 31 March. For since inception, `from` is empty. |
+| `uc_period_from` / `uc_period_to` (Date) | the UC period. For a financial year this is 1 April – 31 March. For since inception, `from` is the sanctioned letter date (the project start date if there is none). |
 | `uc_documents` (Table → `UC Filled Document`) | one row per format document (UC, Statement of Expenditure, …) |
 | `head_mapping` (JSON) | per template and group set, which group each head was mapped to for this UC (§11.2), e.g. `{"<template>": {"budget_type": {"7": "Recurring"}, "agency_rows": {"7": "Consumables"}}}`. Frozen with the snapshot. The next UC of the same project reads it to pre-select. |
 | `staff_prepared_uc` (existing Attach) | one combined PDF of all the documents, which the PI prints and signs |

@@ -8,7 +8,7 @@ import { ucRequestAPI, prepareFormDataForApi } from '@/services/apiService';
 import { GlobalLoader } from '@/components/ui/global-loader';
 import { ErrorModal } from '../../components/ErrorModal';
 import { parseFrappeError } from '../../utils/errorUtils';
-import { checkUcPeriod } from '@/utils/ucPeriod';
+import { checkUcPeriod, withInceptionStart } from '@/utils/ucPeriod';
 import {
     UC_TYPES, GroupCard, UCProjectDetails, UCSanctionDetails, UCAttachmentRows, UCPeriodFields, labelCls, inputCls,
     type FundSanctionOption, type UCAttachmentRow,
@@ -65,7 +65,7 @@ const UCRequestForm: React.FC = () => {
             try {
                 if (editDocName) {
                     const doc = await fetchDocument({ doctype: 'UC Request', name: editDocName });
-                    setFormData(doc?.message || {});
+                    setFormData(withInceptionStart(doc?.message || {}));
                     // Only the sanction list — the saved values stay as entered
                     if (doc?.message?.project_id) {
                         const res = await fetchProjectDetails({ project: doc.message.project_id });
@@ -204,7 +204,7 @@ const UCRequestForm: React.FC = () => {
                         <UCSanctionDetails
                             data={formData}
                             sanctions={sanctions}
-                            onChange={(values) => setFormData(prev => ({ ...prev, ...values }))}
+                            onChange={(values) => setFormData(prev => withInceptionStart({ ...prev, ...values }))}
                         />
                     </GroupCard>
 
@@ -233,8 +233,8 @@ const UCRequestForm: React.FC = () => {
                                 {formData.uc_type && (
                                     <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
                                         {formData.uc_type === 'Audited UC'
-                                            ? 'After Dean approval, Audited UCs go offline for CA audit and to the Registrar for signature.'
-                                            : 'After HoS approval, the UC goes offline to the Registrar and then the Dean for signature.'}
+                                            ? 'After Staff, HoS and Dean approval, the CA audits the UC. You then check the CA’s copy before the final HoS, Registrar and Dean approvals.'
+                                            : 'After HoS approval, the UC goes to the Registrar (offline) and then to the Dean for approval.'}
                                     </p>
                                 )}
                             </div>

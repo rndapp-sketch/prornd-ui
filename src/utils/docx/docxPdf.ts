@@ -19,6 +19,9 @@ const CLOSE = '\uE001';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Escaped, with a value's own line breaks (e.g. an address) kept. */
+const escLines = (s: string) => esc(s).replace(/\r?\n/g, '<br/>');
+
 /** The filled document as static HTML (values in place of their anchors). */
 export function renderFilledHtml(model: DocxModel, fields: UCFieldDef[], values: FilledValues): string {
     const byRun = new Map<number, { s: number; e: number; text: string }[]>();
@@ -43,13 +46,13 @@ export function renderFilledHtml(model: DocxModel, fields: UCFieldDef[], values:
             (run.id >= 0 ? byRun.get(run.id) || [] : []).sort((a, b) => b.s - a.s).forEach((ed) => {
                 text = text.slice(0, ed.s) + OPEN + ed.text + CLOSE + text.slice(Math.max(ed.s, ed.e));
             });
-            let inner = esc(text).split(OPEN).join('<span class="v">').split(CLOSE).join('</span>');
+            let inner = escLines(text).split(OPEN).join('<span class="v">').split(CLOSE).join('</span>');
             if (run.bold) inner = `<b>${inner}</b>`;
             if (run.italic) inner = `<i>${inner}</i>`;
             if (run.underline) inner = `<u>${inner}</u>`;
             html += inner;
         }
-        (byPara.get(p.pid) || []).forEach((v) => { html += `<span class="v">${esc(v)}</span>`; });
+        (byPara.get(p.pid) || []).forEach((v) => { html += `<span class="v">${escLines(v)}</span>`; });
         const cls = p.textbox ? ' class="tb"' : '';
         return `<p${cls} style="text-align:${p.align || 'left'}">${html || '&nbsp;'}</p>`;
     };

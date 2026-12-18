@@ -37,6 +37,8 @@ export interface UCFormat {
 export interface UCFilledDocumentRow {
     name: string;
     document_title: string;
+    /** "CA Request": the letter asking the CA to audit (Audited UC), not part of the UC. */
+    purpose?: 'UC' | 'CA Request' | null;
     source: 'Library' | 'PI Upload' | 'Staff Upload';
     uc_format_template: string | null;
     format_version: number | null;
@@ -80,11 +82,15 @@ export interface UCRequestDocLike {
     uc_documents?: UCFilledDocumentRow[];
 }
 
+/** The letter that asks the CA to audit an Audited UC. */
+export const CA_REQUEST_DOCUMENT_TYPE = 'CA Audit Request';
+
 export const UC_FORMAT_DOCUMENT_TYPES = [
     'UC',
     'UC - Recurring',
     'UC - Non-Recurring',
     'Statement of Expenditure',
+    CA_REQUEST_DOCUMENT_TYPE,
     'Other',
 ] as const;
 
@@ -121,6 +127,7 @@ export const guessDocumentType = (fileName: string): string => {
     const low = fileName.toLowerCase().replace(/[\s_]+/g, ' ');
     const uc = /utili[sz]ation|\buc\b/.test(low);
     const soe = /statement of (expenditure|accounts)|\bsoe\b/.test(low);
+    if (/\baudit(ed)?\b|chartered accountant/.test(low)) return CA_REQUEST_DOCUMENT_TYPE;
     if (uc && soe) return 'UC';
     if (soe) return 'Statement of Expenditure';
     if (/non[ -]?recurring|\bnr\b/.test(low)) return 'UC - Non-Recurring';

@@ -369,6 +369,10 @@ export const ucRequestAPI = {
     updateStaffSection: `${API_BASE}.uc_request.uc_request.update_uc_request_staff_section`,
     attachDirectorPdf: `${API_BASE}.uc_request.uc_request.attach_registrar_signed_uc`,
     getPendingDirectorUploads: `${API_BASE}.uc_request.uc_request.get_pending_registrar_uploads`,
+    // Audited UC: the request letter to the CA, and the CA's copies
+    getCaAddresses: `${API_BASE}.uc_request.uc_request.get_ca_addresses`,
+    saveCaRequest: `${API_BASE}.uc_request.uc_request.save_ca_request`,
+    replaceCaCopy: `${API_BASE}.uc_request.uc_request.replace_ca_copy`,
 };
 
 // Loan Settlement API endpoints (settling a project loan out of an incoming Fund Received)
