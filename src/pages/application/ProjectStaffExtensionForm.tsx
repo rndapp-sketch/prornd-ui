@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DateInputDMY } from "@/components/ui/date-input-dmy";
+import { PROJECT_STAFF_YEAR_RANGE, dateBlockingMessage } from "@/utils/dateInput";
 import { usePutBackNotice } from "@/hooks/usePutBackNotice";
 import "@/pages/dashboards/projectStaffDashboard.css";
 import { openIssuedOrder } from "@/utils/extensionOrderPrint";
@@ -663,6 +664,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
   });
 
   const handleSave = async () => {
+    const dateProblem = dateBlockingMessage(buildPayload());
+    if (dateProblem) { showToast("error", dateProblem); return; }
     if (!extensionPeriod) { showToast("error", "Please select the period of extension."); return; }
     // Applicant (Draft) — enforce window + service cap + duration limit.
     if (isEditable) {
@@ -703,6 +706,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
   };
 
   const handleActionConfirm = async (comment: string, actionToRun: string) => {
+    const dateProblem = dateBlockingMessage();
+    if (dateProblem) { showToast("error", dateProblem); setPendingAction(null); return; }
     if (!docName) {
       showToast("error", "Please Save as draft before submitting");
       return;
@@ -1026,6 +1031,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
 
   const handleSaveTenures = async () => {
     if (!editDocName) return;
+    const dateProblem = dateBlockingMessage(tenureDraft);
+    if (dateProblem) { showToast("error", dateProblem); return; }
     for (const [idx, t] of tenureDraft.entries()) {
       if (!t.joining_date || !t.term_completion_date) {
         showToast("error", `Term ${idx + 1}: both dates are required.`);
@@ -1730,6 +1737,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
                                 {(["joining_date", "term_completion_date"] as const).map((field) => (
                                   <td key={field} className="px-4 py-2">
                                     <DateInputDMY
+                                      minYear={PROJECT_STAFF_YEAR_RANGE.min}
+                                      maxYear={PROJECT_STAFF_YEAR_RANGE.max}
                                       value={t[field] ?? ""}
                                       onChange={(iso) => updateTenureDraft(idx, field, iso)}
                                       disabled={savingTenures}
@@ -1833,6 +1842,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
                         </label>
                         {canEdit ? (
                           <DateInputDMY
+                            minYear={PROJECT_STAFF_YEAR_RANGE.min}
+                            maxYear={PROJECT_STAFF_YEAR_RANGE.max}
                             value={lastExtensionDate}
                             onChange={(iso) => setLastExtensionDate(iso)}
                             disabled={isBusy}
@@ -2224,6 +2235,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
                             </label>
                             {canEditStaffFields ? (
                               <DateInputDMY
+                                minYear={PROJECT_STAFF_YEAR_RANGE.min}
+                                maxYear={PROJECT_STAFF_YEAR_RANGE.max}
                                 value={finalNewJoiningDate}
                                 onChange={(iso) => setFinalNewJoiningDate(iso)}
                                 disabled={isBusy}
@@ -2253,6 +2266,8 @@ const ProjectStaffExtensionForm: React.FC = () => {
                             </label>
                             {canEditStaffFields ? (
                               <DateInputDMY
+                                minYear={PROJECT_STAFF_YEAR_RANGE.min}
+                                maxYear={PROJECT_STAFF_YEAR_RANGE.max}
                                 value={finalNewCompletionDate}
                                 onChange={(iso) => setFinalNewCompletionDate(iso)}
                                 disabled={isBusy}
