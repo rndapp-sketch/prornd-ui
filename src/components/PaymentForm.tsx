@@ -9,6 +9,24 @@ import { parseFrappeError } from '../utils/errorUtils';
 // Payment Particular is a Data column in Frappe — max 140 characters
 const PAYMENT_PARTICULAR_MAX_LENGTH = 140;
 
+// Confirms a docname genuinely exists as the given doctype — used to sanity-check a
+// moduleId-based doctype guess before routing a payment submission to a doctype-specific
+// endpoint, since the ledger's moduleId can be stale.
+const verifyDoctype = async (doctype: string, name: string | null): Promise<boolean> => {
+    if (!name) return false;
+    try {
+        const res = await fetch(
+            `${FRAPPE_BASE_URL}/api/method/frappe.client.get_value?doctype=${encodeURIComponent(doctype)}&filters=${encodeURIComponent(JSON.stringify({ name }))}&fieldname=name`,
+            { credentials: 'include' },
+        );
+        if (!res.ok) return false;
+        const json = await res.json();
+        return !!json?.message?.name;
+    } catch {
+        return false;
+    }
+};
+
 interface PaymentFormProps {
     docName?: string; // If provided, we are editing an existing payment
     commitData?: CommitRecord; // If provided (and no docName), we are creating a new payment from this commit
@@ -131,10 +149,22 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ docName, commitData, r
     const handleSubmit = async (data: any) => {
         setSubmitting(true);
         try {
-            // Route to the correct payment endpoint based on module
-            // Advance Settlement (moduleId=8) has a dedicated Kafka-publishing endpoint
-            const isAdvanceSettlement = commitData?.moduleId && String(commitData.moduleId) === '8';
-            const isSalaryPayment = commitData?.moduleId && String(commitData.moduleId) === '11';
+            // Route to the correct payment endpoint based on module.
+            // The ledger's moduleId can be stale (see Payments.tsx's pay-confirmation retry fix
+            // for the same failure mode), and here a wrong guess would post to the wrong
+            // specialized endpoint/payload shape instead of a clean error — so before trusting
+            // it, confirm the application actually exists as that doctype and fall back to the
+            // generic payment endpoint otherwise.
+            const candidateName = docName || commitData?.frapAppId || null;
+            const moduleIdStr = commitData?.moduleId ? String(commitData.moduleId) : '';
+            let isAdvanceSettlement = moduleIdStr === '8';
+            let isSalaryPayment = moduleIdStr === '11';
+            if (isAdvanceSettlement && !(await verifyDoctype('Advance Settlement', candidateName))) {
+                isAdvanceSettlement = false;
+            }
+            if (isSalaryPayment && !(await verifyDoctype('Recruitment Adhoc Contractual', candidateName))) {
+                isSalaryPayment = false;
+            }
             const paymentEndpoint = isAdvanceSettlement
                 ? `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.doctype.advance_settlement.advance_settlement.submit_advance_settlement_payment`
                 : `${FRAPPE_BASE_URL}/api/method/rndopsapp.rndopsapp.commitPayment.submit_payment_data`;
