@@ -1177,16 +1177,18 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
         ? Math.max(0, selectedBalance.commitable)
         : (commitableBalance ?? actualBalance);
 
-    // Advance Settlement: the amount the parent advance committed on the selected head, read from
-    // the ledger when the confirm dialog opens. Not found on this head → 0 (nothing is released here).
-    const [advanceCommitted, setAdvanceCommitted] = useState<number | "loading">("loading");
+    // Settlement (TA DA / Advance): the amount the parent travel/advance committed on the selected
+    // head, read from the ledger while the form is shown. Not found on this head → 0 (nothing is
+    // released here). A failed read stays "error": treating it as 0 would wrongly refuse the settlement.
+    const [advanceCommitted, setAdvanceCommitted] = useState<number | "loading" | "error">("loading");
+    const [advanceLookupAttempt, setAdvanceLookupAttempt] = useState(0);
     useEffect(() => {
-        if (!advanceSettlement || !showConfirmDialog) return;
+        if (!advanceSettlement || stagingStatus === "loading" || stagingStatus === "found") return;
         if (!parentCommitExpected || !parentAppId || !projectName || !commitHead) { setAdvanceCommitted(0); return; }
         let cancelled = false;
         setAdvanceCommitted("loading");
         (async () => {
-            type Row = { frapAppId?: string | null; transactionType?: string | null; commitAmount?: number | null };
+            type Row = { frapAppId?: string | null; transactionType?: string | null; commitAmount?: number | null; status?: string | null };
             let rows: Row[] = [];
             try {
                 if (isOverheadProjectNo(projectName)) {
@@ -1197,20 +1199,39 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                         const res = await fetch(
                             `/ledger-api/commit-payment-transactions?projectNumber=${encodeURIComponent(projectName)}&accountHeadId=${encodeURIComponent(headId)}`,
                         );
-                        const data = res.ok ? await res.json() : [];
+                        if (!res.ok) throw new Error(`Ledger request failed (${res.status})`);
+                        const data = await res.json();
                         rows = Array.isArray(data) ? data : [];
                     }
                 }
             } catch {
-                rows = [];
+                if (!cancelled) setAdvanceCommitted("error");
+                return;
             }
-            const parentRows = rows.filter((r) => r.frapAppId === parentAppId && (Number(r.commitAmount) || 0) > 0);
+            // Voided commitments are already out of the head's committed total, so they release nothing.
+            const parentRows = rows.filter(
+                (r) =>
+                    r.frapAppId === parentAppId &&
+                    (Number(r.commitAmount) || 0) > 0 &&
+                    r.status !== "CANCELLED" &&
+                    r.status !== "REJECTED",
+            );
             const commitRow =
                 parentRows.find((r) => r.transactionType === "COMMIT" || r.transactionType === "Commitment") ?? parentRows[0];
             if (!cancelled) setAdvanceCommitted(Number(commitRow?.commitAmount) || 0);
         })();
         return () => { cancelled = true; };
-    }, [advanceSettlement, showConfirmDialog, parentCommitExpected, parentAppId, projectName, commitHead, budgetHeadIds]);
+    }, [advanceSettlement, stagingStatus, advanceLookupAttempt, parentCommitExpected, parentAppId, projectName, commitHead, budgetHeadIds]);
+
+    // The most that may be committed. A settlement replaces the parent's commitment, so that amount
+    // is freed and only the difference needs new balance: limit = available + parent's commitment.
+    // Undefined while the parent's commitment is unknown.
+    const settlementParent = settlementParentLabel || "Advance";
+    const commitLimit: number | undefined = !advanceSettlement
+        ? selectedHeadBalance
+        : selectedHeadBalance != null && typeof advanceCommitted === "number"
+            ? selectedHeadBalance + advanceCommitted
+            : undefined;
 
     // "View Project Ledger": pages that own a ledger modal pass onViewLedger; every other form
     // gets one here, so the button shows wherever a commitment can be made.
@@ -1317,9 +1338,15 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
             return;
         }
         if (disabled) { setSubmitError(disabledReason || "Commitment cannot be submitted yet."); return; }
-        if (commitHead && selectedHeadBalance != null && amount > selectedHeadBalance) {
+        if (advanceSettlement && typeof advanceCommitted !== "number") {
+            setSubmitError(`The ${settlementParent.toLowerCase()} commitment has not been read from the ledger yet. Please try again.`);
+            return;
+        }
+        if (commitHead && commitLimit != null && amount > commitLimit) {
             setSubmitError(
-                `Amount ₹${amount.toLocaleString("en-IN")} exceeds the commitable balance of ₹${selectedHeadBalance.toLocaleString("en-IN")} for "${commitHead}".`
+                advanceSettlement
+                    ? `Amount ₹${amount.toLocaleString("en-IN")} exceeds the settlement limit of ₹${commitLimit.toLocaleString("en-IN")} for "${commitHead}" by ₹${(amount - commitLimit).toLocaleString("en-IN")}.`
+                    : `Amount ₹${amount.toLocaleString("en-IN")} exceeds the commitable balance of ₹${commitLimit.toLocaleString("en-IN")} for "${commitHead}".`
             );
             return;
         }
@@ -1544,8 +1571,8 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
         !isNaN(parsedCommitAmount) &&
         parsedCommitAmount > 0 &&
         commitHead !== "" &&
-        selectedHeadBalance != null &&
-        parsedCommitAmount > selectedHeadBalance;
+        commitLimit != null &&
+        parsedCommitAmount > commitLimit;
 
     return (
         <>
@@ -1611,6 +1638,44 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                     )}
                 </div>
 
+                {/* Settlement limit: the parent's commitment is released, so it counts towards the limit */}
+                {advanceSettlement && parentCommitExpected && commitHead && (
+                    <div className="rounded-lg border border-[var(--psd-border)] bg-[var(--psd-bg)] px-3 py-2.5 text-xs">
+                        {advanceCommitted === "error" ? (
+                            <div className="flex items-start justify-between gap-2 text-red-600 dark:text-red-400">
+                                <span>Could not read the {settlementParent.toLowerCase()} commitment from the ledger.</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setAdvanceLookupAttempt((n) => n + 1)}
+                                    className="shrink-0 font-semibold underline"
+                                >
+                                    Retry
+                                </button>
+                            </div>
+                        ) : advanceCommitted === "loading" || commitLimit == null ? (
+                            <span className="flex items-center gap-1.5 text-[var(--psd-body)]">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                Reading the {settlementParent.toLowerCase()} commitment…
+                            </span>
+                        ) : (
+                            <div className="space-y-1">
+                                <div className="flex justify-between gap-2 text-[var(--psd-body)]">
+                                    <span>Available to commit</span>
+                                    <span className="font-semibold tabular-nums">{inr(selectedHeadBalance)}</span>
+                                </div>
+                                <div className="flex justify-between gap-2 text-[var(--psd-body)]">
+                                    <span>Already committed for this {settlementParent.toLowerCase()}</span>
+                                    <span className="font-semibold tabular-nums">+ {inr(advanceCommitted)}</span>
+                                </div>
+                                <div className="flex justify-between gap-2 border-t border-dashed border-[var(--psd-border)] pt-1 font-bold text-[var(--psd-heading)]">
+                                    <span>Settlement limit</span>
+                                    <span className="tabular-nums">{inr(commitLimit)}</span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 {/* Amount */}
                 <div>
                     <label className="block text-[10.5px] font-bold text-[var(--psd-body)] uppercase tracking-wide mb-1">
@@ -1640,7 +1705,9 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                     {amountExceedsSubmit && (
                         <p className="flex items-center gap-1 mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
                             <AlertCircle className="w-3 h-3 flex-shrink-0" />
-                            Exceeds available ₹{selectedHeadBalance!.toLocaleString("en-IN")}
+                            {advanceSettlement
+                                ? `Exceeds the settlement limit of ₹${commitLimit!.toLocaleString("en-IN")} by ₹${(parsedCommitAmount - commitLimit!).toLocaleString("en-IN")}`
+                                : `Exceeds available ₹${commitLimit!.toLocaleString("en-IN")}`}
                         </p>
                     )}
                 </div>
@@ -1689,7 +1756,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                 {/* Submit Button */}
                 <button
                     onClick={handleSubmitClick}
-                    disabled={disabled || isSubmitting || !commitHead || !commitAmount || amountExceedsSubmit}
+                    disabled={disabled || isSubmitting || !commitHead || !commitAmount || amountExceedsSubmit || (advanceSettlement && typeof advanceCommitted !== "number")}
                     className="psd-focus w-full flex items-center justify-center gap-2 bg-[var(--psd-primary)] hover:opacity-90 text-white px-4 h-9 rounded-lg text-[13px] font-semibold transition-opacity shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     {isSubmitting ? (
@@ -1714,7 +1781,7 @@ export const CommitPayment: React.FC<CommitPaymentProps> = ({
                     isSubmitting={isSubmitting}
                     advanceSettlement={
                         advanceSettlement
-                            ? { committed: advanceCommitted, parentLabel: settlementParentLabel, blockOverCommit: blockSettlementOverCommit }
+                            ? { committed: typeof advanceCommitted === "number" ? advanceCommitted : "loading", parentLabel: settlementParentLabel, blockOverCommit: blockSettlementOverCommit }
                             : undefined
                     }
                 />
