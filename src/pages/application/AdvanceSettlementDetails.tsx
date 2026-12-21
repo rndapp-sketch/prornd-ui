@@ -814,6 +814,7 @@ const AdvanceSettlementDetails: React.FC = () => {
                     budgetHeadIds={budgetHeadIdMap}
                     parentAppId={data.temporary_advance_application}
                     advanceSettlement
+                    blockSettlementOverCommit
                     displayHeadBalances={headBalances}
                     onCommitSuccess={() => window.location.reload()}
                     onStagingStatusChange={(status) => setIsCommittedForGate(status)}
