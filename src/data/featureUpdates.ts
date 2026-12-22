@@ -32,6 +32,25 @@ export interface FeatureUpdate {
 
 export const featureUpdates: FeatureUpdate[] = [
     {
+        id: "legacy-records",
+        title: "Legacy Project Records & Excel Explorer",
+        date: "2026-12-22",
+        status: "live",
+        accent: "amber",
+        tags: ["Legacy Records", "For PIs", "For R&D Staff", "Proman", "R&D OPS", "Excel"],
+        summary: "Old project workbooks from the Proman and R&D OPS systems can now be opened inside PRAGATI, next to the project they belong to. PIs can browse their own old projects, and R&D staff can manage the legacy Excel files.",
+        highlights: [
+            "For PIs: My Old Project Excel (in the sidebar for permanent employees) lists your own old Proman and R&D OPS projects, with a filter to show only projects that have an Excel file. Open any workbook to view it without leaving PRAGATI, or download it",
+            "For PIs: the Legacy Records tab on a project's details page shows the old project number, old PI, status and title, and opens the old Excel workbook sheet by sheet. The tab appears only for projects that have a legacy record",
+            "For R&D staff: Legacy Excel Explorer (Tools menu) is a file-manager view of the Proman and R&D OPS Excel folders, with a breadcrumb, department pane, sortable table, right-click menu and keyboard shortcuts",
+            "For R&D staff: upload updated or missing workbooks by drag and drop, with a prompt to replace or skip files that already exist, and create new department or employee folders. Folders created in the tool can be renamed; the original legacy folders cannot",
+            "For R&D staff: a legacy file can be deleted from the Explorer, but it is kept in history",
+            "For PIs and R&D staff: files of migrated projects show their Pragati project number and Ref, linking straight to the project, and search accepts them too",
+            "For PIs and R&D staff: the Legacy Records tab now uses the full page width, and the sheet grid is taller so more rows are visible at once",
+        ],
+        note: "Only projects that could be matched to an old record show the Legacy Records tab. Old workbooks with no project number in the file name cannot be matched yet.",
+    },
+    {
         id: "delegate-account-access",
         title: "Delegate Account Access & Switch Account",
         date: "2026-11-27",
