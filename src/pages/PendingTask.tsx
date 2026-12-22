@@ -72,6 +72,10 @@ interface FlattenedTask {
     project_type: ProjectCategory;
     depositSlip?: string;
     ucType?: string;
+    /** Actionable by this user specifically (e.g. they're the named head approver) —
+     * never hidden by the "My Modules" declutter filter, even if the doctype isn't
+     * one of their usual ones. */
+    exemptFromMyModules?: boolean;
 }
 
 type ProjectTypeTab = ProjectCategory;
@@ -431,7 +435,10 @@ const PendingTask: React.FC = () => {
     }, [prByName, prByNo]);
 
     // Personalised modules; the on/off state is shared with the sidebar badge.
-    const { myModuleNames, active: myModulesOn, setEnabled: setMyModulesEnabled } = useMyModules();
+    // R&D Staff-only: other roles (head approver, HoS, ADO, …) see every pending task
+    // regardless of this toggle or its persisted on/off state.
+    const { myModuleNames, active: myModulesOnRaw, setEnabled: setMyModulesEnabled } = useMyModules(isStaffRnD);
+    const myModulesOn = isStaffRnD && myModulesOnRaw;
 
     const { data, isLoading, error } = useFrappeGetCall<CategorizedPendingTaskResponse>(
         "rndopsapp.rndopsapp.doctype.module_registry.module_registry.get_categorized_pending_task",
@@ -456,10 +463,19 @@ const PendingTask: React.FC = () => {
             // HoS users: also include records from mod_vis=0 groups if status is "Pending HoS Approval"
             const shouldIncludeGroup = !!record.mod_vis || record.doctype === "Advance Settlement";
             const isHosPendingRecord = record.status === "Pending HoS Approval";
-            // Include if: normal group OR HoS user with a HoS-specific record
-            if (!shouldIncludeGroup && !(isHosRnd && isHosPendingRecord)) return;
+            // get_pending_task already scopes "Pending Head Approval" Project Registration rows
+            // to exactly the named head_approver on the backend (module_registry.py) — trust that
+            // directly rather than re-deriving it from the separate head-approver-projects fetch
+            // below, which can disagree with the backend (stale cache, user-id vs email mismatch,
+            // etc.) and would otherwise hide a record the backend already correctly scoped to this
+            // user. A head approver's own assigned project is actionable regardless of mod_vis —
+            // that role isn't meant to see the whole module, just the project(s) routed to them
+            // (mirrors the HoS carve-out above).
+            const isOwnHeadApprovalRecord = isHeadApprover && record.doctype === "Project Registration" && record.status === "Pending Head Approval";
+            // Include if: normal group OR HoS user with a HoS-specific record OR the head approver's own project
+            if (!shouldIncludeGroup && !(isHosRnd && isHosPendingRecord) && !isOwnHeadApprovalRecord) return;
 
-            if (isHeadApprover && record.doctype === "Project Registration" && allowedProjectNames && !allowedProjectNames.has(record.name) && !(isHosRnd && isHosPendingRecord)) {
+            if (isHeadApprover && record.doctype === "Project Registration" && allowedProjectNames && !allowedProjectNames.has(record.name) && !(isHosRnd && isHosPendingRecord) && !isOwnHeadApprovalRecord) {
                 return;
             }
             if (isPermanentEmployee && record.doctype === "Leave Module" && record.status === "Pending PI Approval" && allowedLeaveNames && !allowedLeaveNames.has(record.name)) {
@@ -506,6 +522,7 @@ const PendingTask: React.FC = () => {
                 depositSlip: record.deposit_slip,
                 ucType: record.uc_type,
                 project_type,
+                exemptFromMyModules: isOwnHeadApprovalRecord,
             });
         }));
         return tasks;
@@ -619,7 +636,7 @@ const PendingTask: React.FC = () => {
         [allTasks]);
 
     const tabCounts = React.useMemo(() => {
-        const scoped = myModulesOn ? visibleTasks.filter(t => myModuleNames.includes(t.doctype)) : visibleTasks;
+        const scoped = myModulesOn ? visibleTasks.filter(t => myModuleNames.includes(t.doctype) || t.exemptFromMyModules) : visibleTasks;
         return {
             Research: scoped.filter(t => t.project_type === 'Research').length,
             Consultancy: scoped.filter(t => t.project_type === 'Consultancy').length,
@@ -630,13 +647,13 @@ const PendingTask: React.FC = () => {
 
     // Module names scoped to current project type tab
     const moduleNames = React.useMemo(() => {
-        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype)));
+        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype) || t.exemptFromMyModules));
         const uniqueModules = new Set(baseTasks.map(task => task.doctype));
         return Array.from(uniqueModules).sort();
     }, [visibleTasks, selectedProjectType, myModulesOn, myModuleNames]);
 
     const moduleCounts = React.useMemo(() => {
-        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype)));
+        const baseTasks = visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype) || t.exemptFromMyModules));
         const counts: Record<string, number> = {};
         baseTasks.forEach(task => { counts[task.doctype] = (counts[task.doctype] ?? 0) + 1; });
         return counts;
@@ -646,7 +663,7 @@ const PendingTask: React.FC = () => {
         let tasks = visibleTasks.filter(t => t.project_type === selectedProjectType);
 
         if (myModulesOn) {
-            tasks = tasks.filter(task => myModuleNames.includes(task.doctype));
+            tasks = tasks.filter(task => myModuleNames.includes(task.doctype) || task.exemptFromMyModules);
         }
         if (selectedModule !== 'all') {
             tasks = tasks.filter(task => task.doctype === selectedModule);
@@ -880,11 +897,11 @@ const PendingTask: React.FC = () => {
                             onChange={handleModuleChange}
                             modules={moduleNames}
                             counts={moduleCounts}
-                            totalCount={visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype))).length}
+                            totalCount={visibleTasks.filter(t => t.project_type === selectedProjectType && (!myModulesOn || myModuleNames.includes(t.doctype) || t.exemptFromMyModules)).length}
                             allValue="all"
                         />
 
-                        {myModuleNames.length > 0 && (
+                        {isStaffRnD && myModuleNames.length > 0 && (
                             <button
                                 type="button"
                                 role="switch"
