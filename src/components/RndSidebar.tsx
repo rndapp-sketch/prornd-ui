@@ -186,9 +186,15 @@ export function AppSidebar() {
             const isHosPending = record.status === "Pending HoS Approval";
             // PI-only approvals appear in Pending Application / PI Inbox, not Pending Tasks.
             if (record.status === "Pending PI Approval" || record.status === "Pending Other PI") return;
-            if (myModulesOn && !myModuleNames.includes(record.doctype)) return;
-            if (!shouldIncludeGroup && !(isHosRnd && isHosPending)) return;
-            if (isHeadApprover && record.doctype === "Project Registration" && allowedProjectNames && !allowedProjectNames.has(record.name) && !(isHosRnd && isHosPending)) return;
+            // get_pending_task already scopes "Pending Head Approval" rows to exactly the named
+            // head_approver on the backend — trust that directly rather than the separate
+            // head-approver-projects fetch below, which can disagree with the backend (stale
+            // cache, user-id vs email mismatch) and would otherwise hide a record the backend
+            // already correctly scoped to this user.
+            const isOwnHeadApproval = isHeadApprover && record.doctype === "Project Registration" && record.status === "Pending Head Approval";
+            if (myModulesOn && !myModuleNames.includes(record.doctype) && !isOwnHeadApproval) return;
+            if (!shouldIncludeGroup && !(isHosRnd && isHosPending) && !isOwnHeadApproval) return;
+            if (isHeadApprover && record.doctype === "Project Registration" && allowedProjectNames && !allowedProjectNames.has(record.name) && !(isHosRnd && isHosPending) && !isOwnHeadApproval) return;
             if (isPermanentEmployee && record.doctype === "Leave Module" && allowedLeaveNames) {
                 if (record.status === "Pending PI Approval" && !allowedLeaveNames.has(record.name)) return;
             }
