@@ -32,6 +32,7 @@ const MINIO_PATH_PREFIXES = [
     "proprietary_purchase",
     "standerdized_purchase",
     "direct_purchase",
+    "AMC",
 ];
 
 const FILE_API_METHOD = "rndopsapp.rndopsapp.file_api.get_file";
