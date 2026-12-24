@@ -3,6 +3,33 @@ import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { CrispOrb } from '@/components/ui/crisp-orb';
 
+/**
+ * Which loading animation to show.
+ *   'crazy'   - the animated PRAGATI SVG (public/pragati-loader-crazy.svg)   [default]
+ *   'classic' - the previous glowing orb + letter-by-letter PRAGATI word
+ *
+ * Revert to the classic one without a code change, any of:
+ *   - in a build:   VITE_LOADER_STYLE=classic   (.env)
+ *   - in a browser: localStorage.setItem('pragati-loader-style', 'classic')  (then reload)
+ *                   localStorage.removeItem('pragati-loader-style') to go back to the default
+ * Or change DEFAULT_LOADER_STYLE below.
+ */
+type LoaderStyle = 'crazy' | 'classic';
+const DEFAULT_LOADER_STYLE: LoaderStyle = 'crazy';
+const LOADER_STYLE_KEY = 'pragati-loader-style';
+const LOADER_SVG_URL = `${import.meta.env.BASE_URL}pragati-loader-crazy.svg`;
+
+const getLoaderStyle = (): LoaderStyle => {
+    let chosen: string | null | undefined;
+    try {
+        chosen = localStorage.getItem(LOADER_STYLE_KEY);
+    } catch {
+        /* storage blocked: fall through to the build setting */
+    }
+    chosen = chosen || import.meta.env.VITE_LOADER_STYLE;
+    return chosen === 'classic' || chosen === 'crazy' ? chosen : DEFAULT_LOADER_STYLE;
+};
+
 const DEFAULT_DELAY = 650;
 const DEFAULT_MIN_DURATION = 3000;
 
@@ -160,6 +187,9 @@ export const GlobalLoaderHost: React.FC = () => {
         };
     }, [isLoading, delay]);
 
+    // Read once per mount so the animation can't change in the middle of a load.
+    const [loaderStyle] = useState<LoaderStyle>(getLoaderStyle);
+
     if (!showLoader) return null;
 
     return createPortal(
@@ -173,8 +203,20 @@ export const GlobalLoaderHost: React.FC = () => {
                 classNameRef.current
             )}
         >
-            <CrispOrb size={160} color="#4A6CF7" dotSize={1.35} dots={1.5} />
-            <PragatiWord />
+            {loaderStyle === 'crazy' ? (
+                // <object>, not <img>: the SVG's own script picks a random starting scene.
+                <object
+                    type="image/svg+xml"
+                    data={LOADER_SVG_URL}
+                    aria-label="Loading PRAGATI"
+                    className="pointer-events-none aspect-video w-[min(80vw,720px)]"
+                />
+            ) : (
+                <>
+                    <CrispOrb size={160} color="#4A6CF7" dotSize={1.35} dots={1.5} />
+                    <PragatiWord />
+                </>
+            )}
         </div>,
         document.body
     );
