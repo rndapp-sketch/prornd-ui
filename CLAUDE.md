@@ -6,6 +6,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a React + TypeScript + Vite frontend application for an R&D Operations Management System (ProRnD) for IIT Guwahati. The application is built to work as a frontend for a **Frappe/ERPNext backend** and manages the complete lifecycle of research projects, funding, staff management, and financial operations.
 
+## What's New: update it with every major change (required)
+
+This applies to every AI assistant and every contributor working in this repo. When you add a new feature, or change an existing one in a way users will notice, add or update an entry in [src/data/featureUpdates.ts](src/data/featureUpdates.ts) **as part of the same task, without being asked**. The page at `/whats-new` is built from that file. The task is not finished until the entry is done.
+
+**Needs an entry:** a new page, form, report, tab, button or workflow step; a changed workflow, permission or visible behaviour; a notable improvement or a fix users were waiting for.
+
+**Needs no entry:** refactors, renames, formatting, dependency or config changes, tests, docs, and minor styling or bug fixes users would not notice.
+
+**How to write it:**
+
+- If the feature already has an entry, update that entry (highlights, `date`, `time`, `status`) instead of adding a duplicate.
+- Otherwise add a new object at the top of the `featureUpdates` array, following the `FeatureUpdate` interface in the same file.
+- `id`: unique kebab-case. `date`: the current date as `YYYY-MM-DD`. `time`: `HH:mm` IST, only if known.
+- `status`: `"live"`, `"frontend-only"` (the backend is not ready yet) or `"in-progress"`. Do not mark something `"live"` if it depends on backend work that is not deployed.
+- `tags`: include who it is for, such as `"For PIs"` or `"For R&D Staff"`.
+- `summary` and `highlights`: plain language for staff and PIs, not developers. Say what they can now do and where to find it. No file names, API names or code terms.
+- `note`: optional, for limits users should know about.
+- Describe only what the code actually does.
+
+At the end of the task, tell the person which entry you added or updated, or why none was needed.
+
 ## Development Commands
 
 ### Setup and Development
