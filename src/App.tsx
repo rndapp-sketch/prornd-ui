@@ -3,6 +3,7 @@
 import { PersistentPopups } from "@/components/PersistentPopups";
 import { DomainReminder } from "@/components/DomainReminder";
 import { AnnouncementBell } from "@/components/AnnouncementBell";
+import { HeaderCalendar } from "@/components/HeaderCalendar";
 import { CurrencyRatesButton } from "@/components/CurrencyRatesModal";
 import { FRAPPE_BASE_URL, frappeUrl } from "@/utils/frappeUrl";
 import {
@@ -356,6 +357,9 @@ function AppContent() {
 
                         {/* Announcements (Announcement Pragati) */}
                         <AnnouncementBell user={currentUser} />
+
+                        {/* Calendar, for every signed-in user */}
+                        <HeaderCalendar />
 
                         {/* Currency rates (role-gated) */}
                         <CurrencyRatesButton user={currentUser} />
