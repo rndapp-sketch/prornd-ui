@@ -907,6 +907,8 @@ interface QuickActionsProps {
     /** Overhead fund project (PDF per employee, DPF per department) — a fund with no
      *  sanction and no funding agency, not a sponsored project. */
     isOverheadProject?: boolean;
+    /** Opened from Co-Projects: a Co-PI can apply for a loan here and nothing else. */
+    loanOnly?: boolean;
 }
 
 const QuickActions = ({
@@ -918,12 +920,13 @@ const QuickActions = ({
     hasSanction = false,
     hasFunds = false,
     isOverheadProject = false,
+    loanOnly = false,
 }: QuickActionsProps) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
 
-    const defaultSubtab = searchParams.get("subtab") || "Reimbursement";
-    const defaultApp = searchParams.get("app");
+    const defaultSubtab = loanOnly ? "Loan" : searchParams.get("subtab") || "Reimbursement";
+    const defaultApp = loanOnly ? "Loan Request" : searchParams.get("app");
 
     const [activeTab, setActiveTab] = useState(defaultSubtab);
     const [selectedApplication, setSelectedApplication] = useState<
@@ -1247,7 +1250,8 @@ const QuickActions = ({
 
     // Lock all groups except Loan, Recruitment and UC Request when project has no available
     // fund balance — a UC is typically raised exactly when the fund is used up.
-    const isModuleLocked = !hasFunds;
+    // Loans are never locked, so a Co-PI has nothing to be told about.
+    const isModuleLocked = !hasFunds && !loanOnly;
     // A PDF project has no Loan tab (loans aren't possible against a personal fund), so
     // it must not be offered as an unlocked group or used as the locked-state fallback.
     const unlockedGroups = isOverheadProject
@@ -1270,7 +1274,7 @@ const QuickActions = ({
         }
     }, [isModuleLocked, isOverheadProject]);
 
-    const groups = [
+    const allGroups = [
         {
             title: "Reimbursement",
             icon: IndianRupeeIcon,
@@ -1346,6 +1350,7 @@ const QuickActions = ({
         //   ],
         // },
     ];
+    const groups = loanOnly ? allGroups.filter((g) => g.title === "Loan") : allGroups;
 
     // Frappe SDK hooks for fetching data
     const { call: fetchReimbursements } = useFrappePostCall<{ message: any[] }>(
@@ -2017,7 +2022,13 @@ const QuickActions = ({
                                     : item.docstatus === 2
                                         ? "Cancelled"
                                         : "Draft"),
-                        }));
+                        }))
+                        // A Co-PI does not see drafts the PI has not submitted yet
+                        .filter((item: any) =>
+                            !loanOnly ||
+                            item.workflow_state !== "Draft" ||
+                            (item.owner || "").toLowerCase() === (quickActionsCurrentUser || "").toLowerCase(),
+                        );
                     data = await attachLoanSettlementStatus(data, projectNo || projectName);
                 } catch (fetchError) {
                     data = [];
@@ -2137,7 +2148,7 @@ const QuickActions = ({
         } finally {
             setIsLoading(false);
         }
-    }, [selectedApplication, projectName, projectNo, fetchReimbursements, quickActionsCurrentUser]);
+    }, [selectedApplication, projectName, projectNo, fetchReimbursements, quickActionsCurrentUser, loanOnly]);
 
     useEffect(() => {
         fetchApplicationData();
@@ -2797,6 +2808,7 @@ const QuickActions = ({
                                                     {/* Settles from a new Fund Received, with this loan pre-selected. */}
                                                     {selectedApplication === "Loan Request" &&
                                                         hasSanction &&
+                                                        !loanOnly &&
                                                         (item.loan_settlement_status === "Unsettled" ||
                                                             item.loan_settlement_status === "Partially Settled") && (
                                                             <button
@@ -4525,6 +4537,8 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
 
     const [searchParams, setSearchParams] = useSearchParams();
     const isCoProjectView = searchParams.get("coProject") === "1";
+    // A Co-PI gets the tab for loans only, and an overhead fund takes no loans.
+    const hideApplications = hideActions || (isCoProjectView && isOverheadProject);
     const setProjectTabParam = (tabId: string) => {
         if (embedded) return;
         const nextParams = new URLSearchParams(searchParams);
@@ -4536,16 +4550,16 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
     useEffect(() => {
         if (embedded) return;
         const tabParam = searchParams.get("tab");
-        if ((isCoProjectView || hideActions) && tabParam === "quick-actions") {
+        if (hideApplications && tabParam === "quick-actions") {
             setActiveTab("overview");
             return;
         }
         if (tabParam) {
             setActiveTab(tabParam);
-        } else if ((isCoProjectView || hideActions) && activeTab === "quick-actions") {
+        } else if (hideApplications && activeTab === "quick-actions") {
             setActiveTab("overview");
         }
-    }, [activeTab, embedded, hideActions, isCoProjectView, searchParams]);
+    }, [activeTab, embedded, hideApplications, searchParams]);
 
     const handleAddFunds = () =>
         navigate(
@@ -4608,10 +4622,10 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
             inactiveClass: "border-[#FED7AA] bg-[#FFF7ED]/65 text-[#C2410C] hover:bg-[#FFF7ED] dark:border-[#F97316]/30 dark:bg-[#F97316]/10 dark:text-[#FED7AA]",
             iconClass: "text-[#EA580C] dark:text-[#FDBA74]",
         },
-        ...(!embedded && !isCoProjectView && !hideActions
+        ...(!embedded && !hideApplications
             ? [{
                 id: "quick-actions",
-                label: "Applications",
+                label: isCoProjectView ? "Loan" : "Applications",
                 icon: ZapIcon,
                 activeClass: "bg-[#7C3AED] border-[#7C3AED] text-white shadow-sm",
                 inactiveClass: "border-[#DDD6FE] bg-[#F5F3FF]/65 text-[#6D28D9] hover:bg-[#F5F3FF] dark:border-[#8B5CF6]/30 dark:bg-[#8B5CF6]/10 dark:text-[#DDD6FE]",
@@ -7650,6 +7664,7 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                     )}
                                     hasFunds={commitableBalance > 0 || actualBalance > 0}
                                     isOverheadProject={isOverheadProject}
+                                    loanOnly={isCoProjectView}
                                 />
                             )}
 
@@ -7711,7 +7726,7 @@ const ProjectDetailsOverview: React.FC<ProjectDetailsProps> = ({
                                         icon: UnlockIcon, color: "purple",
                                         done: hasFundReceived, active: hasFundReceived,
                                         description: "With an approved fund balance, all application modules are now unlocked: Travel, TA/DA Settlement, Reimbursement, Direct Purchase, Temporary Advance, Honorarium, and more.",
-                                        action: (!hideActions && hasFundReceived ? () => { setActiveTab("quick-actions"); setProjectTabParam("quick-actions"); } : null) as (() => void) | null,
+                                        action: (!hideActions && !isCoProjectView && hasFundReceived ? () => { setActiveTab("quick-actions"); setProjectTabParam("quick-actions"); } : null) as (() => void) | null,
                                         actionLabel: "Go to Applications",
                                     },
                                 ];
