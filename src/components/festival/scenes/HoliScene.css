@@ -1,0 +1,78 @@
+/* Movement for HoliScene.tsx. Lengths inside the SVGs are in the units of the Person drawing. */
+
+/* One drop of the pichkari's jet: a fifth of the loop in flight along a shallow arc, then hidden. */
+.fs-holi-drop { animation: fs-holi-drop 2.4s linear infinite; }
+@keyframes fs-holi-drop {
+  0% { transform: translate(0px, 0px) rotate(-15deg) scale(0.6); opacity: 1; }
+  5% { transform: translate(13.5px, -2.4px) rotate(-5deg) scale(0.75); opacity: 1; }
+  10% { transform: translate(27px, -2.3px) rotate(6deg) scale(0.9); opacity: 1; }
+  15% { transform: translate(40.5px, 0.3px) rotate(16deg) scale(1.05); opacity: 1; }
+  20% { transform: translate(54px, 5.3px) rotate(25deg) scale(1.2); opacity: 1; }
+  20.5%, 100% { transform: translate(54px, 5.3px) rotate(25deg) scale(1.2); opacity: 0; }
+}
+
+/* Where the jet lands: the gate opens only while water arrives, the drops inside fly off again and again. */
+.fs-holi-gate { animation: fs-holi-gate 2.4s linear infinite; }
+@keyframes fs-holi-gate {
+  0%, 19% { opacity: 0; }
+  22%, 56% { opacity: 1; }
+  64%, 100% { opacity: 0; }
+}
+.fs-holi-spray { animation: fs-holi-spray 0.4s ease-out infinite; }
+@keyframes fs-holi-spray {
+  0% { transform: translate(0px, 0px) scale(0.5); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.1); opacity: 0; }
+}
+
+/* A thrown handful of gulal: leaves the hand small and dense, opens into a soft cloud and settles. */
+.fs-holi-cloud, .fs-holi-grain { position: absolute; border-radius: 50%; opacity: 0; animation: fs-holi-cloud 3.6s infinite; }
+.fs-holi-grain { animation-name: fs-holi-grain; }
+@keyframes fs-holi-cloud {
+  0% { transform: translate(0, 0) scale(0.15); opacity: 0; animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); }
+  4% { opacity: 1; }
+  30% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 0.9; animation-timing-function: ease-in; }
+  62%, 100% { transform: translate(calc(var(--dx) * 1.15), calc(var(--dy) + 9cqh)) scale(1.35); opacity: 0; }
+}
+@keyframes fs-holi-grain {
+  0% { transform: translate(0, 0); opacity: 0; animation-timing-function: cubic-bezier(0.1, 0.7, 0.4, 1); }
+  3% { opacity: 1; }
+  24% { transform: translate(var(--dx), var(--dy)); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  46%, 100% { transform: translate(calc(var(--dx) * 1.25), calc(var(--dy) + 40cqh)); opacity: 0; }
+}
+
+/* Powder left behind by the child who runs across the login page. */
+.fs-holi-trail { position: absolute; border-radius: 50%; opacity: 0; animation: fs-holi-trail 1.6s linear infinite; }
+@keyframes fs-holi-trail {
+  0% { transform: translate(0, 0) scale(0.2); opacity: 0; }
+  12% { opacity: 0.9; }
+  100% { transform: translate(-52cqh, 10cqh) scale(1.5); opacity: 0; }
+}
+
+/* The colours in the bucket and the balloons on the ground give a little. */
+.fs-holi-wobble { transform-box: fill-box; transform-origin: 50% 100%; animation: fs-holi-wobble 1.3s ease-in-out infinite alternate; }
+@keyframes fs-holi-wobble { from { transform: scale(1, 1) rotate(-3deg); } to { transform: scale(1.06, 0.95) rotate(3deg); } }
+
+/* The dance step: one foot stays under the body while the other is put out to the side, in turn. (Person's own
+   step brings the legs together so far that they look like one.) The first rule is the left leg, which
+   comes after the plaits if there are any; the second is the right leg. */
+.fs-holi-dance .fest-bob { --lift: -1px !important; }
+.fs-holi-dance .fest-bob > .fest-swing:first-of-type, .fs-holi-dance .fest-bob > g[stroke-dasharray] + .fest-swing { --a: 2deg !important; --b: 15deg !important; }
+.fs-holi-dance .fest-bob > .fest-swing:first-of-type + .fest-swing, .fs-holi-dance .fest-bob > g[stroke-dasharray] + .fest-swing + .fest-swing { --a: -15deg !important; --b: -2deg !important; }
+
+/* narrow login pages have room for fewer children */
+@container (max-width: 1000px) {
+  .fs-holi-far { display: none; }
+}
+@container (max-width: 670px) {
+  .fs-holi-mid { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-holi-drop, .fs-holi-gate, .fs-holi-spray, .fs-holi-cloud, .fs-holi-grain, .fs-holi-trail, .fs-holi-wobble { animation: none; }
+  .fs-holi-drop { transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(var(--s)); }
+  .fs-holi-spray { transform: translate(calc(var(--dx) * 0.7), calc(var(--dy) * 0.7)); }
+  .fs-holi-cloud { transform: translate(var(--dx), var(--dy)); opacity: 0.85; }
+  .fs-holi-grain { transform: translate(var(--dx), var(--dy)); opacity: 1; }
+  .fs-holi-late, .fs-holi-trail { display: none; }
+}

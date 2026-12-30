@@ -36,7 +36,123 @@
     </noscript>
   </head>
   <body>
+    <!-- PRAGATI loading screen. Lives here, ahead of every stylesheet and the app bundle, so it is
+         the first thing drawn. React drives it through window.pragatiLoader (see global-loader.tsx).
+         If you edit a scene, rename the pragati-loader-2 folder: browsers keep these files for a year. -->
+    <style>
+      #pragati-loader { position: fixed; inset: 0; z-index: 9999; background: linear-gradient(to bottom right, rgba(255, 255, 255, .5), rgba(255, 255, 255, .3), rgba(255, 255, 255, .45)); transition: opacity .2s; }
+      .dark #pragati-loader { background: linear-gradient(to bottom right, rgba(24, 24, 27, .6), rgba(24, 24, 27, .4), rgba(24, 24, 27, .55)); }
+      /* frosted glass, only once there is a page behind it: blurring a blank page just costs speed */
+      #pragati-loader.over-page { -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); }
+      #pragati-loader[hidden] { display: none; }
+      /* The animation plays in a box in the middle of the screen: 840x594 on a 1920px-wide window,
+         smaller on laptops. Pieces that fly past the box fade out at its edges. */
+      #pragati-loader img {
+        position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        width: min(92vw, clamp(520px, 44vw, 840px), 127vh); height: auto; aspect-ratio: 1040 / 736; max-width: none;
+        --soft-edge: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANAAAACTCAYAAAD/aJe2AAAFS0lEQVR4Xu3aaa/bVBiFUTMUyvj//yfQFuiA9pVfdHB906i7HxyxlnTkIUmLKj8c+yTbBny2r/ZPZvulBlzdh237MuPbJaCvt+2u8c2N902QcGUJ6P0z492N146f+SigxHEciezs/JxbX0+EcHUJIaFkvF3259y6PXs9EuHTxR+ZOXLxJ4qcy3ix7M+5T50XEI8gAf29x5NA1nHr/NxhzQz2bEDf7QElohn3nJsg4coSTEKZ8dfhOOfXc5kYjvE8HZ/NQGswieb7bXvazrh1LCAeQQJKIBl/Lvvrca7lHJ/Fk1u8ZwOa27QE83IPKNFkrMdnrwmIR5CA3uzxJKCMOc4Ekv1ZLDvOPPnsv1EdZ6D1+WeN5oc9nkRzaz9/OVxdbtFe76Ekluxnwsj+uih2jCczT17P5++agRJRgpnx48n+ei7/EXB1uTVLNBmv9nhm0ezWzJPZ5z+vP7cKtz7vzKzz07Y9xTLbdX/OJTi4utyyJZw/DvGkh+Mzz7rcnZnnroBS4zwDJaDEkvHzHlCCmf11KyAeQQKaxbBPzTzzXVHimdu702eg+WJ0VuHmGWhu3xJNxi97PGdbAfEIEtDcZc1z//wSJ+Z7njWe3Paljenk7meguYWbW7bMOL/uIR23iQ2uLs8+z80883Od+XJ1lrtP339cdn7ux6UzZU2l88uF+fXCbFMnXN08x6y/61yv6dk//sA6/vN7Tz+9gYKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKAgICgICAoCgoKAoCAgKAgICgKCgoCgICAoCAgKAoKCgKDw7eGzH/bjbNfxfj/O9rj/bj+XbQZc3XrNnl3TufbnOl87iGnkyQQ0H8gf/Hbbtr+3bftr27Y/t217s78v782MNbPW2We+v/q/HOzX9W/btv2+bR9t/9i27dW2ba/3az8NpIU0kTYmvqeQ1oBmBskbM/LBF/t7vtnD+Wr/559q8wdm5C/IEBCPINd24kksx23OZSSgjLw3Y7qYTj4KKFEcZ6DMPsd4bs1WAuIRJIjMMjPbzHY9l/1c/xl3zUBrQPlAZqfEkzEzz8QzM896q5dav3uEfz3+93J9zwwzt2uzzfmzW7h85uYt3NkMlOedYzxnz0n5S3/Yb/ng6vI//nnGyQxza//uZ6AEtM4sx3jm3m995skfntu2jJfLMxVcWa7hhDPPN7NYNsfH1+YZaPqYFbpnV+HunXlyy5Z4ss04LovDFR0ngVkEm5Xns+NPrsLNLVze+KlnnqzOZSSa2Z8VO7i6+apmVtZmkWCO59l+PV5X4W7OQLeeeTLDTCjZX0fO+2UDjyABzIwyt2Xr48vx3AR31yJCrKtt62rcrMqt2/V1AfEI5m5rFsTm+f5sO9Gsrz07A63x5AMJIqXOLxCyne+F1nOzP7MXXNlMEPODgHU7vzQ4e2099/RF6lzw2X6pAVd3/K1ncwx8rn8AZ9sKbDJPEs8AAAAASUVORK5CYII=); /* fades the outer 9% */
+        -webkit-mask: var(--soft-edge) center / 100% 100% no-repeat;
+        mask: var(--soft-edge) center / 100% 100% no-repeat;
+      }
+    </style>
+    <div id="pragati-loader" role="status" aria-label="Loading PRAGATI" hidden></div>
+    <script>
+      (function () {
+        var FOLDER = "/pragati-loader-2/";
+        var SECONDS = [3.7, 3.2, 3.3, 3.2, 3.45, 3.2, 3.1, 3, 3.7, 3.1, 3.35]; // length of s1.svg to s11.svg
+        var box = document.getElementById("pragati-loader");
+        var holds = 0, run = 0, since = 0, current = null, opens = {}, timer, hideTimer, scene = 0;
+        try { scene = (Number(localStorage.getItem("pragati-scene")) || 0) % 11; } catch (e) {}
+
+        // An SVG's clock starts when it is opened and is shared by every copy of the same address,
+        // so a scene that plays again in this tab needs an address of its own.
+        function url(i) {
+          return FOLDER + "s" + (i + 1) + ".svg" + (opens[i] ? "?again=" + opens[i] : "");
+        }
+        function prefetch(i) {
+          if (window.fetch) fetch(url(i)).catch(function () {});
+        }
+        // Each scene plays once and holds on the logo until the next one takes over.
+        function play(endsAt, id) {
+          var i = scene, img = new Image();
+          scene = (i + 1) % 11;
+          try { localStorage.setItem("pragati-scene", scene); } catch (e) {}
+          img.alt = "";
+          img.onload = function () {
+            var opened = performance.now();
+            timer = setTimeout(function () {
+              if (id !== run) return;
+              if (current) current.remove();
+              current = img;
+              box.appendChild(img);
+              var end = opened + SECONDS[i] * 1000;
+              // fetch the next scene late, so it does not compete with the app bundle on a slow line
+              timer = setTimeout(function () {
+                if (id !== run) return;
+                prefetch(scene);
+                timer = setTimeout(function () { play(end, id); }, end - performance.now() - 30);
+              }, end - performance.now() - 1500);
+            }, Math.max(0, endsAt - opened));
+          };
+          img.onerror = function () {
+            if (id === run) timer = setTimeout(function () { play(0, id); }, 500);
+          };
+          img.src = url(i) + (document.documentElement.classList.contains("dark") ? "#darkonce" : "#once");
+          opens[i] = (opens[i] || 0) + 1;
+        }
+
+        // show() and hide() are counted: the screen stays up until everyone who asked for it is done.
+        window.pragatiLoader = {
+          // when it came on screen (Date.now()), or 0 if it is not showing
+          visibleSince: function () { return since; },
+          show: function () {
+            holds++;
+            clearTimeout(hideTimer);
+            box.style.opacity = 1;
+            if (since) return;
+            since = Date.now();
+            box.hidden = false;
+            play(0, ++run);
+          },
+          hide: function () {
+            holds = Math.max(0, holds - 1);
+            if (holds) return;
+            clearTimeout(hideTimer);
+            // a short grace period, so one page handing over to the next does not blink
+            hideTimer = setTimeout(function () {
+              box.style.opacity = 0;
+              hideTimer = setTimeout(function () {
+                since = 0;
+                run++;
+                clearTimeout(timer);
+                box.hidden = true;
+                box.textContent = "";
+                current = null;
+                prefetch(scene);
+              }, 200);
+            }, 120);
+          }
+        };
+
+        // Cover the first load, unless the classic loader is chosen (see global-loader.tsx).
+        var style = "";
+        try { style = localStorage.getItem("pragati-loader-style") || ""; } catch (e) {}
+        if ((style || "__PRAGATI_LOADER_STYLE__") !== "classic") window.pragatiLoader.show();
+      })();
+    </script>
     <div id="root"></div>
+    <script>
+      // Let go of the first-load screen as soon as anything is drawn in #root. That includes the recovery
+      // message below and the "Could not load your profile" screen, which must never be left covered.
+      (function () {
+        var box = document.getElementById("pragati-loader"), booting = window.pragatiLoader.visibleSince() > 0;
+        new MutationObserver(function (_, observer) {
+          observer.disconnect();
+          box.classList.add("over-page");
+          if (booting) window.pragatiLoader.hide();
+        }).observe(document.getElementById("root"), { childList: true });
+      })();
+    </script>
     <script>
       // Last-resort watchdog: if the app bundle never renders anything (failed/stale script,
       // fatal boot error), show a recovery message instead of a blank white page.

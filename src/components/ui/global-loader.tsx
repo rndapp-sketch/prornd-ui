@@ -5,7 +5,7 @@ import { CrispOrb } from '@/components/ui/crisp-orb';
 
 /**
  * Which loading animation to show.
- *   'crazy'   - the animated PRAGATI SVG (public/pragati-loader-crazy.svg)   [default]
+ *   'crazy'   - the animated PRAGATI logo, 11 scenes (index.html, public/pragati-loader)   [default]
  *   'classic' - the previous glowing orb + letter-by-letter PRAGATI word
  *
  * Revert to the classic one without a code change, any of:
@@ -17,7 +17,16 @@ import { CrispOrb } from '@/components/ui/crisp-orb';
 type LoaderStyle = 'crazy' | 'classic';
 const DEFAULT_LOADER_STYLE: LoaderStyle = 'crazy';
 const LOADER_STYLE_KEY = 'pragati-loader-style';
-const LOADER_SVG_URL = `${import.meta.env.BASE_URL}pragati-loader-crazy.svg`;
+
+declare global {
+    interface Window {
+        /**
+         * The animated PRAGATI loading screen. Defined inline in index.html so it can draw before this
+         * bundle has loaded. show() and hide() are counted, so every show() needs its own hide().
+         */
+        pragatiLoader?: { visibleSince: () => number; show: () => void; hide: () => void };
+    }
+}
 
 const getLoaderStyle = (): LoaderStyle => {
     let chosen: string | null | undefined;
@@ -163,16 +172,20 @@ export const GlobalLoaderHost: React.FC = () => {
 
     const [showLoader, setShowLoader] = useState(false);
     const shownAtRef = useRef<number | null>(null);
+    // Read once per mount so the animation can't change in the middle of a load.
+    const [loaderStyle] = useState<LoaderStyle>(getLoaderStyle);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout> | undefined;
 
         if (isLoading) {
-            // Only show loader after delay - prevents flash on quick loads
+            // Still up from the first page load: carry straight on, and count the time already shown
+            const alreadyUpSince = loaderStyle === 'crazy' ? window.pragatiLoader?.visibleSince() : 0;
+            // Otherwise only show loader after delay - prevents flash on quick loads
             timer = setTimeout(() => {
-                shownAtRef.current = Date.now();
+                shownAtRef.current ??= alreadyUpSince || Date.now();
                 setShowLoader(true);
-            }, delay);
+            }, alreadyUpSince ? 0 : delay);
         } else if (shownAtRef.current !== null) {
             // Loading finished: keep the loader up until it has been visible for minDuration
             const remaining = minDurationRef.current - (Date.now() - shownAtRef.current);
@@ -185,12 +198,17 @@ export const GlobalLoaderHost: React.FC = () => {
         return () => {
             if (timer) clearTimeout(timer);
         };
-    }, [isLoading, delay]);
+    }, [isLoading, delay, loaderStyle]);
 
-    // Read once per mount so the animation can't change in the middle of a load.
-    const [loaderStyle] = useState<LoaderStyle>(getLoaderStyle);
+    const showAnimated = showLoader && loaderStyle === 'crazy';
+    useEffect(() => {
+        const loader = window.pragatiLoader;
+        if (!showAnimated || !loader) return;
+        loader.show();
+        return () => loader.hide();
+    }, [showAnimated]);
 
-    if (!showLoader) return null;
+    if (!showLoader || loaderStyle === 'crazy') return null;
 
     return createPortal(
         <div
@@ -203,20 +221,8 @@ export const GlobalLoaderHost: React.FC = () => {
                 classNameRef.current
             )}
         >
-            {loaderStyle === 'crazy' ? (
-                // <object>, not <img>: the SVG's own script picks a random starting scene.
-                <object
-                    type="image/svg+xml"
-                    data={LOADER_SVG_URL}
-                    aria-label="Loading PRAGATI"
-                    className="pointer-events-none aspect-video w-[min(80vw,720px)]"
-                />
-            ) : (
-                <>
-                    <CrispOrb size={160} color="#4A6CF7" dotSize={1.35} dots={1.5} />
-                    <PragatiWord />
-                </>
-            )}
+            <CrispOrb size={160} color="#4A6CF7" dotSize={1.35} dots={1.5} />
+            <PragatiWord />
         </div>,
         document.body
     );

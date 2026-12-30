@@ -32,15 +32,45 @@ export interface FeatureUpdate {
 
 export const featureUpdates: FeatureUpdate[] = [
     {
+        id: "festival-decorations",
+        title: "PRAGATI Dresses Up for Festivals",
+        date: "2026-12-30",
+        status: "live",
+        accent: "orange",
+        tags: ["Festivals", "Republic Day", "For Everyone"],
+        summary: "PRAGATI now celebrates Republic Day, Independence Day, New Year, Bihu, Holi, Diwali and Christmas with greetings, decorations and small animated scenes.",
+        highlights: [
+            "On Republic Day, a children's parade marches by with a drummer, balloons and a saffron, white and green flypast. It appears from 24 to 26 January",
+            "A greeting card appears at the top of your home page, dashboard and profile. Close it with the cross and it stays closed for that festival",
+            "The sign-in page, the top bar and your profile picture get matching decorations, which go away by themselves when the festival is over",
+        ],
+    },
+    {
+        id: "pragati-loading-screen",
+        title: "New PRAGATI Loading Screen",
+        date: "2026-12-26",
+        status: "live",
+        accent: "sky",
+        tags: ["Loading Screen", "For Everyone"],
+        summary: "PRAGATI now shows its animated logo as soon as you open it, instead of a blank page while the app loads.",
+        highlights: [
+            "The PRAGATI logo comes alive in 11 different scenes, such as a globe, a rollercoaster and a climb up the stairs. Each load starts with the next scene",
+            "It plays in the middle of the screen, and the same animation appears while pages load inside the app, in your light or dark theme",
+        ],
+    },
+    {
         id: "legacy-records",
         title: "Legacy Project Records & Excel Explorer",
-        date: "2026-12-22",
+        date: "2026-12-30",
         status: "live",
         accent: "amber",
         tags: ["Legacy Records", "For PIs", "For R&D Staff", "Proman", "R&D OPS", "Excel"],
         summary: "Old project workbooks from the Proman and R&D OPS systems can now be opened inside PRAGATI, next to the project they belong to. PIs can browse their own old projects, and R&D staff can manage the legacy Excel files.",
         highlights: [
             "For PIs: My Old Project Excel (in the sidebar for permanent employees) lists your own old Proman and R&D OPS projects, with a filter to show only projects that have an Excel file. Open any workbook to view it without leaving PRAGATI, or download it",
+            "For PIs: on My Old Project Excel, the Proman and R&D OPS tabs now show the total sanctioned amount for all listed projects and for each category. The totals change when you tick or untick the Excel file filter, or search",
+            "For PIs: open a project on My Old Project Excel to see Received, Used (paid), Committed unpaid and Balance for each budget head in the selected Excel file, above the sheet. Select a head to see its total receipts, refunds, payments and credits",
+            "For PIs: a sheet that cannot be totalled reliably shows the reason instead of an amount",
             "For PIs: the Legacy Records tab on a project's details page shows the old project number, old PI, status and title, and opens the old Excel workbook sheet by sheet. The tab appears only for projects that have a legacy record",
             "For R&D staff: Legacy Excel Explorer (Tools menu) is a file-manager view of the Proman and R&D OPS Excel folders, with a breadcrumb, department pane, sortable table, right-click menu and keyboard shortcuts",
             "For R&D staff: upload updated or missing workbooks by drag and drop, with a prompt to replace or skip files that already exist, and create new department or employee folders. Folders created in the tool can be renamed; the original legacy folders cannot",
@@ -48,7 +78,7 @@ export const featureUpdates: FeatureUpdate[] = [
             "For PIs and R&D staff: files of migrated projects show their Pragati project number and Ref, linking straight to the project, and search accepts them too",
             "For PIs and R&D staff: the Legacy Records tab now uses the full page width, and the sheet grid is taller so more rows are visible at once",
         ],
-        note: "Only projects that could be matched to an old record show the Legacy Records tab. Old workbooks with no project number in the file name cannot be matched yet.",
+        note: "Only projects that could be matched to an old record show the Legacy Records tab. Old workbooks with no project number in the file name cannot be matched yet. Received, Used and Balance are read from the old Excel ledgers and may differ from the sanctioned amount on record.",
     },
     {
         id: "delegate-account-access",

@@ -32,6 +32,7 @@ import { useUserRoles } from "@/components/UserRole";
 import { studentAPI } from "@/services/apiService";
 import { cn } from "@/lib/utils";
 import AccountSwitchCard from "@/components/AccountSwitchCard";
+import { FestivalAccent, FestivalAvatarDecor } from "@/components/festival/FestivalDecor";
 import { useActingProfile } from "@/hooks/useActingProfile";
 import "@/pages/dashboards/projectStaffDashboard.css";
 
@@ -521,7 +522,7 @@ export default function Profile() {
                 <fieldset disabled={locked} className="m-0 min-w-0 space-y-3 border-0 p-0 disabled:[&_input]:cursor-not-allowed disabled:[&_input]:opacity-70 disabled:[&_select]:opacity-70 disabled:[&_textarea]:opacity-70">
                 {/* Identity */}
                 <div className="psd-hero psd-card relative overflow-hidden rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)]">
-                    <div className="h-[3px] bg-gradient-to-r from-[#6842D9] via-[#4775E8] to-[#F47721]" />
+                    <FestivalAccent className="h-[3px]" base="bg-gradient-to-r from-[#6842D9] via-[#4775E8] to-[#F47721]" />
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
                         <div className="flex min-w-0 items-center gap-3">
                             <div className="relative shrink-0">
@@ -539,6 +540,7 @@ export default function Profile() {
                                         initials
                                     )}
                                 </div>
+                                <FestivalAvatarDecor />
                                 <input
                                     ref={fileInputRef}
                                     type="file"
