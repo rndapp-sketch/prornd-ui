@@ -59,6 +59,8 @@ export const usePutBack = (
     doctype: string,
     docname: string | undefined,
     onDone?: () => void,
+    /** Name of a level where the usual one would mislead; must be stable for a given document. */
+    labelFor: (state: string) => string = putBackLabel,
 ) => {
     const { currentUser } = useFrappeAuth();
     const { data, mutate } = useFrappeGetCall<{
@@ -150,7 +152,7 @@ export const usePutBack = (
         )
         .sort((a, b) => rank(b) - rank(a))
         // Draft and Pending PI Approval both read "PI" — list each level once.
-        .filter((st, i, arr) => arr.findIndex((o) => putBackLabel(o) === putBackLabel(st)) === i);
+        .filter((st, i, arr) => arr.findIndex((o) => labelFor(o) === labelFor(st)) === i);
 
     const confirm = async (comment: string) => {
         if (!target || !docname) return;
@@ -201,7 +203,7 @@ export const usePutBack = (
                         className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[12px] font-semibold text-left transition-colors disabled:cursor-not-allowed text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20"
                     >
                         <RotateCcw className="h-3.5 w-3.5" />
-                        Put to {putBackLabel(st)}
+                        Put to {labelFor(st)}
                     </button>
                 ))}
             </>
@@ -212,7 +214,7 @@ export const usePutBack = (
             isOpen={!!target}
             onClose={() => setTarget(null)}
             onSubmit={confirm}
-            action={`Put to ${target ? putBackLabel(target) : ""}`}
+            action={`Put to ${target ? labelFor(target) : ""}`}
             isLoading={loading}
         />
     );

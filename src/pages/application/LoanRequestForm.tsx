@@ -39,6 +39,18 @@ interface FormDataResponse {
     };
 }
 
+interface ApplicantContext {
+    allowed: boolean;
+    message?: string;
+    applied_as?: 'PI' | 'Co-PI';
+    project_pi?: string;
+    project_pi_name?: string;
+    copi_pdf_enabled?: boolean;
+    pdf_balance?: number | null;
+}
+
+const isPdfAccount = (accountType?: string) => /^\s*PDF\b/i.test(accountType || '');
+
 // --- UI COMPONENTS ---
 const GroupCard = ({
     icon: Icon,
@@ -136,6 +148,18 @@ const LoanRequestForm: React.FC = () => {
     const { call: fetchDocument } = useFrappePostCall<{ message: any }>('frappe.client.get');
     const { call: saveForm } = useFrappePostCall<{ message: any }>(loanRequestAPI.save);
     const { call: submitDocument } = useFrappePostCall<{ message: any }>(loanRequestAPI.submit);
+
+    // How the logged-in user applies on this project. Skipped when they edit someone else's
+    // draft (a delegate or the R&D office): the server works it out from the draft's owner.
+    const contextProject = formData.project_name || projectParam;
+    const ownApplication = !formData.owner || formData.owner === currentUser;
+    const { data: applicantResult } = useFrappeGetCall<{ message: ApplicantContext }>(
+        loanRequestAPI.getApplicantContext,
+        { project: contextProject },
+        dataLoaded && contextProject && ownApplication ? `loan-applicant-${currentUser}-${contextProject}` : null,
+    );
+    const applicant = applicantResult?.message;
+    const isCoPi = applicant?.applied_as === 'Co-PI';
 
     // Budget Heads actually sanctioned/received against the selected project, used to
     // narrow the Account Head dropdown down from the global Budget Head list.
@@ -363,9 +387,13 @@ const LoanRequestForm: React.FC = () => {
         fields.filter(f => GROUP_A_FIELDS.has(f.fieldname))
               .map(f => READ_ONLY_A.has(f.fieldname) ? { ...f, read_only: 1 } : f),
     [fields]);
+    const hidePdfAccount = isCoPi && !applicant?.copi_pdf_enabled;
     const groupB = useMemo(() =>
-        fields.filter(f => GROUP_B_FIELDS.has(f.fieldname)),
-    [fields]);
+        fields.filter(f => GROUP_B_FIELDS.has(f.fieldname))
+              .map(f => hidePdfAccount && f.fieldname === 'loan_account_type'
+                  ? { ...f, options: (f.options || '').split('\n').filter(o => !isPdfAccount(o)).join('\n') }
+                  : f),
+    [fields, hidePdfAccount]);
     const groupC = useMemo(() => fields.filter(f => GROUP_C_FIELDS.has(f.fieldname)), [fields]);
     const groupD = useMemo(() => fields.filter(f => GROUP_D_FIELDS.has(f.fieldname)), [fields]);
 
@@ -382,6 +410,11 @@ const LoanRequestForm: React.FC = () => {
 
     if (loading) return <GlobalLoader isLoading={true} />;
 
+    const cannotApply = applicant?.allowed === false;
+    const lendsFromOwnPdf = isCoPi && isPdfAccount(formData.loan_account_type);
+    const pdfBalance = applicant?.pdf_balance;
+    const exceedsPdfBalance = lendsFromOwnPdf && pdfBalance != null && (formData.loan_amount || 0) > pdfBalance;
+
     return (
         <div className="bg-claude-bg dark:bg-zinc-900 min-h-screen">
             <main className="flex-1 p-0 w-full overflow-hidden">
@@ -393,7 +426,7 @@ const LoanRequestForm: React.FC = () => {
                 >
                     <FrappeButton
                         onClick={handleSave}
-                        disabled={isSaving || isSubmitting}
+                        disabled={isSaving || isSubmitting || cannotApply}
                         className="bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 shadow-sm"
                     >
                         <Save className="w-4 h-4" />
@@ -401,7 +434,7 @@ const LoanRequestForm: React.FC = () => {
                     </FrappeButton>
                     <FrappeButton
                         onClick={handleSubmit}
-                        disabled={isSaving || isSubmitting || !formData.agreement_no_1 || !formData.agreement_no_2}
+                        disabled={isSaving || isSubmitting || cannotApply || exceedsPdfBalance || !formData.agreement_no_1 || !formData.agreement_no_2}
                         className="bg-[#D97757] text-white hover:bg-[#c66a4e] shadow-sm"
                     >
                         <Send className="w-4 h-4" />
@@ -410,6 +443,20 @@ const LoanRequestForm: React.FC = () => {
                 </PageHeader>
 
                 <div className="mt-6 space-y-5">
+                    {cannotApply && (
+                        <div className="p-4 text-sm font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl dark:text-red-300 dark:bg-red-900/20 dark:border-red-800">
+                            {applicant?.message}
+                        </div>
+                    )}
+                    {isCoPi && (
+                        <div className="p-4 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-xl dark:text-blue-200 dark:bg-blue-900/20 dark:border-blue-800">
+                            <p className="font-semibold">You are applying as a Co-PI of this project.</p>
+                            <p className="mt-1">
+                                The request goes to the PI, {applicant?.project_pi_name || applicant?.project_pi}, first
+                                and then to the R&amp;D office.
+                            </p>
+                        </div>
+                    )}
                     {/* GROUP A — Applicant Details & Project Number */}
                     <GroupCard icon={UserIcon} label="Applicant Details & Project" badge="A">
                         {/* Applicant read-only info strip */}
@@ -427,6 +474,28 @@ const LoanRequestForm: React.FC = () => {
                     {/* GROUP B — Loan Details */}
                     <GroupCard icon={IndianRupeeIcon} label="Loan Details" badge="B">
                         <DynamicFormRenderer fields={groupB} {...commonRendererProps} />
+                        {isCoPi && !applicant?.copi_pdf_enabled && (
+                            <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+                                Lending from your own PDF is not available to Co-PIs yet.
+                            </p>
+                        )}
+                        {lendsFromOwnPdf && applicant?.copi_pdf_enabled && (
+                            <div className="mt-4 p-3 text-sm bg-amber-50 border border-amber-200 rounded-lg text-amber-800 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-300">
+                                <p>
+                                    This loan is lent from <strong>your own PDF</strong>, and repayments go back to it.
+                                </p>
+                                <p className="mt-1">
+                                    {pdfBalance != null
+                                        ? <>Available balance: <strong>₹ {pdfBalance.toLocaleString('en-IN')}</strong></>
+                                        : 'Your PDF balance could not be read. It is checked again when you submit.'}
+                                </p>
+                                {exceedsPdfBalance && (
+                                    <p className="mt-1 font-semibold text-red-600 dark:text-red-400">
+                                        The loan amount is more than your available balance.
+                                    </p>
+                                )}
+                            </div>
+                        )}
                     </GroupCard>
 
                     {/* GROUP C — Account Head Fund Breakup */}

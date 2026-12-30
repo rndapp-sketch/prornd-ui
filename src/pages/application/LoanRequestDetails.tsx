@@ -50,19 +50,24 @@ const MAIN_STAGES = [
     'Approved',
 ];
 
+// A Co-PI's loan goes to the project's PI before the R&D office.
+const PI_STAGE = 'Pending PI Approval';
+const COPI_STAGES = [MAIN_STAGES[0], PI_STAGE, ...MAIN_STAGES.slice(1)];
+
 type StageStatus = 'completed' | 'in-progress' | 'pending' | 'rejected';
 
-function buildTimelineStages(currentState: string): { label: string; status: StageStatus }[] {
+function buildTimelineStages(currentState: string, isCoPiLoan: boolean): { label: string; status: StageStatus }[] {
     const isApproved = currentState === 'Approved';
     const isRejected = currentState === 'Rejected';
     const isPutBack = currentState === 'Put Back';
     const normalizedState = isPutBack ? 'Pending Staff Approval' : currentState;
-    const currentIdx = MAIN_STAGES.findIndex(s => s === normalizedState);
+    const mainStages = isCoPiLoan || currentState === PI_STAGE ? COPI_STAGES : MAIN_STAGES;
+    const currentIdx = mainStages.findIndex(s => s === normalizedState);
 
-    return MAIN_STAGES.map((stage, idx) => {
+    return mainStages.map((stage, idx) => {
         if (isApproved) return { label: stage, status: 'completed' };
         if (isRejected) {
-            if (idx < MAIN_STAGES.length - 1) return { label: stage, status: idx < currentIdx ? 'completed' : idx === currentIdx ? 'rejected' : 'pending' };
+            if (idx < mainStages.length - 1) return { label: stage, status: idx < currentIdx ? 'completed' : idx === currentIdx ? 'rejected' : 'pending' };
             return { label: 'Rejected', status: 'rejected' };
         }
         if (idx < currentIdx) return { label: stage, status: 'completed' };
@@ -118,8 +123,8 @@ const InfoRow = ({ label, value, isDept }: { label: string; value: string; isDep
 );
 
 // --- WORKFLOW TIMELINE ---
-const WorkflowTimeline: React.FC<{ currentState: string }> = ({ currentState }) => {
-    const stages = buildTimelineStages(currentState);
+const WorkflowTimeline: React.FC<{ currentState: string; isCoPiLoan: boolean }> = ({ currentState, isCoPiLoan }) => {
+    const stages = buildTimelineStages(currentState, isCoPiLoan);
 
     const iconForStatus = (status: StageStatus) => {
         if (status === 'completed') return <CheckCircle2 className="w-4 h-4 text-white" />;
@@ -378,6 +383,7 @@ const LoanRequestDetails: React.FC = () => {
     };
 
     const workflowState = formData.workflow_state || 'Draft';
+    const isCoPiLoan = formData.applied_as === 'Co-PI';
     const isDraft = workflowState === 'Draft' || !formData.workflow_state;
 
     if (loading) return <GlobalLoader isLoading={true} />;
@@ -417,12 +423,33 @@ const LoanRequestDetails: React.FC = () => {
                             </button>
                         </>
                     )}
+                    {id && !isDraft && (
+                        <LoanRequestActionButtons
+                            docname={id}
+                            onActionComplete={handleRefresh}
+                            isCoPiLoan={isCoPiLoan}
+                            onBeforeAction={async (action) => {
+                                if (action === 'Deposit Loan') {
+                                    if (!bmrValues.bmr.trim()) {
+                                        alert('BMR No. is required before depositing.');
+                                        return null;
+                                    }
+                                    if (!bmrValues.bmr_date) {
+                                        alert('BMR Date is required before depositing.');
+                                        return null;
+                                    }
+                                    return { bmr: bmrValues.bmr.trim(), bmr_date: bmrValues.bmr_date };
+                                }
+                                return {};
+                            }}
+                        />
+                    )}
                 </PageHeader>
                 <CancellationLockBanner doctype="Loan Request" name={id} />
 
                 {/* Workflow Timeline */}
                 <div className="mt-6">
-                    <WorkflowTimeline currentState={workflowState} />
+                    <WorkflowTimeline currentState={workflowState} isCoPiLoan={isCoPiLoan} />
                 </div>
 
                 {/* BMR Fields — only at Pending @ Staff (Deposit Loan) for staff, RnD */}
@@ -462,30 +489,6 @@ const LoanRequestDetails: React.FC = () => {
                     </div>
                 )}
 
-                {/* Action Buttons */}
-                {id && !isDraft && (
-                    <div className="mt-4">
-                        <LoanRequestActionButtons
-                            docname={id!}
-                            onActionComplete={handleRefresh}
-                            onBeforeAction={async (action) => {
-                                if (action === 'Deposit Loan') {
-                                    if (!bmrValues.bmr.trim()) {
-                                        alert('BMR No. is required before depositing.');
-                                        return null;
-                                    }
-                                    if (!bmrValues.bmr_date) {
-                                        alert('BMR Date is required before depositing.');
-                                        return null;
-                                    }
-                                    return { bmr: bmrValues.bmr.trim(), bmr_date: bmrValues.bmr_date };
-                                }
-                                return {};
-                            }}
-                        />
-                    </div>
-                )}
-
                 {/* Main Content */}
                 <div className="mt-5 grid grid-cols-1 lg:grid-cols-4 gap-5">
                     {/* Form Groups — 3 cols */}
@@ -498,6 +501,10 @@ const LoanRequestDetails: React.FC = () => {
                                     <InfoRow label="Department" value={formData.applicant_department} isDept />
                                     <InfoRow label="Designation" value={formData.applicant_designation} />
                                     <InfoRow label="Project No." value={formData.project_number} />
+                                    {formData.applied_as && <InfoRow label="Applied As" value={formData.applied_as} />}
+                                    {isCoPiLoan && (
+                                        <InfoRow label="Project PI" value={formData.project_pi_name || formData.project_pi} />
+                                    )}
                                 </div>
                             )}
                             <DynamicFormRenderer fields={groupA} {...rendererProps} />
@@ -506,6 +513,12 @@ const LoanRequestDetails: React.FC = () => {
                         {/* GROUP B */}
                         <GroupCard icon={IndianRupeeIcon} label="Loan Details" badge="B">
                             <DynamicFormRenderer fields={groupB} {...rendererProps} />
+                            {formData.lender_employee_id && (
+                                <p className="mt-4 p-3 text-sm bg-amber-50 border border-amber-200 rounded-lg text-amber-800 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-300">
+                                    Lent from the PDF of <strong>{fetchedApplicantName || formData.applicant_webmail}</strong>{' '}
+                                    (employee ID {formData.lender_employee_id}). Repayments go back to the same PDF.
+                                </p>
+                            )}
                         </GroupCard>
 
                         {/* GROUP C */}

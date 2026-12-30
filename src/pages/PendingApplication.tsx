@@ -46,6 +46,9 @@ const getAppRoute = (app: PendingApplicationRecord) => {
         // Back with the project's PI for Verify & Print
         case "UC Request":
             return `/uc-request/${app.name}`;
+        // A Co-PI's loan, with the project's PI for approval
+        case "Loan Request":
+            return `/loan-request/${app.name}`;
         case "TA DA Settlement":
             return `/ta-da-settlement?edit=${encodeURIComponent(app.name)}`;
         case "Project Registration":
