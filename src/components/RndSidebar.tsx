@@ -62,6 +62,7 @@ import { useUnreadCount } from "@/hooks/useUnreadCount";
 import { HelpModule } from "./HelpModule";
 import { usePutBackCount, usePutBackNotice } from "@/hooks/usePutBackNotice";
 import { useRecruitmentAdvertisementPending } from "@/hooks/useRecruitmentAdvertisementPending";
+import { usePendingPdfUploads } from "@/hooks/usePendingPdfUploads";
 import "@/pages/dashboards/projectStaffDashboard.css";
 import { isProjectStaffApplicant } from "@/hooks/useProjectStaffApplicant";
 
@@ -118,6 +119,7 @@ export function AppSidebar() {
     const isRndStaffRole = roles?.includes("staff, RnD") ?? false;
     // Approved recruitments not yet published (staff, RnD only), split by project type
     const recruitmentPending = useRecruitmentAdvertisementPending(isRndStaffRole && !!currentUser);
+    const pdfUploadsPending = usePendingPdfUploads(canUploadDirectorPdf && !!currentUser);
     const isHosRnd = roles?.includes("Hos, RnD (Head of Section, RnD)") ?? false;
     const isAdoRnd = roles?.includes("Ado_RnD") ?? false;
     const isDoRnd = roles?.includes("Dean, RnD") ?? false;
@@ -260,10 +262,23 @@ export function AppSidebar() {
             ["workflow_state", "=", "Submitted"],
             ["docstatus", "=", 1]
         ],
-        fields: ["name"],
+        fields: ["name", "project_number__"],
         limit: 500,
     }, currentUser && isHrUser ? undefined : null);
     const pendingIdCardCount = isHrUser ? (pendingIdCardList?.length ?? 0) : 0;
+    // Same split as the ID Card Management tabs: the letter ending the project number's first segment is the type.
+    const pendingIdCardSplit = (() => {
+        const split = { research: 0, consultancy: 0, others: 0 };
+        if (!isHrUser) return split;
+        (pendingIdCardList ?? []).forEach((c: any) => {
+            const prefix = String(c.project_number__ || "").trim().split("-")[0];
+            const type = prefix.charAt(prefix.length - 1).toUpperCase();
+            if (type === "R") split.research++;
+            else if (type === "C") split.consultancy++;
+            else split.others++;
+        });
+        return split;
+    })();
 
     // Fetch returned ID Card requests for project staff (Draft state with HR remarks)
     const isProjectStaff = roles?.includes("project staff") ?? false;
@@ -963,28 +978,43 @@ export function AppSidebar() {
                                                             onClick={() => handleSubMenuItemClick(subItem)}
                                                             className={subButtonClass(isActivePath(subItem.path))}
                                                         >
-                                                            {subItem.label === "Recruitment Advertisement" ? (
-                                                                <div className="flex w-full min-w-0 items-center gap-2">
-                                                                    <span className="min-w-0 flex-1 !whitespace-normal [overflow-wrap:normal] [word-break:normal]">{subItem.label}</span>
-                                                                    {(recruitmentPending.research > 0 || recruitmentPending.consultancy > 0) && (
-                                                                        <span className="ml-auto flex shrink-0 flex-col items-center gap-1 whitespace-nowrap">
-                                                                            {recruitmentPending.research > 0 && (
-                                                                                <span title={`${recruitmentPending.research} Research pending`} className="inline-flex h-[18px] min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#6842D9] px-1.5 text-[10px] font-bold leading-none text-white">
-                                                                                    {recruitmentPending.research > 99 ? "99+" : recruitmentPending.research}
-                                                                                </span>
-                                                                            )}
-                                                                            {recruitmentPending.consultancy > 0 && (
-                                                                                <span title={`${recruitmentPending.consultancy} Consultancy pending`} className="inline-flex h-[18px] min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#0DA875] px-1.5 text-[10px] font-bold leading-none text-white">
-                                                                                    {recruitmentPending.consultancy > 99 ? "99+" : recruitmentPending.consultancy}
-                                                                                </span>
-                                                                            )}
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                            ) : (
-                                                                <span className="min-w-0 flex-1 break-words">{subItem.label}</span>
-                                                            )}
-                                                            {subItem.label === "Recruitment Advertisement" ? null : (() => {
+                                                            {(() => {
+                                                                // Research / Consultancy pending counts, shown as two stacked badges
+                                                                const split =
+                                                                    subItem.label === "Recruitment Advertisement" ? recruitmentPending
+                                                                    : subItem.label === "ID Card Management" ? pendingIdCardSplit
+                                                                    : subItem.label === "Upload Director PDF" ? pdfUploadsPending.director
+                                                                    : subItem.label === "Faculty Admission PDF Upload" ? pdfUploadsPending.facultyAdmission
+                                                                    : null;
+                                                                if (!split) return <span className="min-w-0 flex-1 break-words">{subItem.label}</span>;
+                                                                // Recruitment Advertisement has always shown only Research and Consultancy
+                                                                const others = subItem.label === "Recruitment Advertisement" ? 0 : split.others;
+                                                                return (
+                                                                    <div className="flex w-full min-w-0 items-center gap-2">
+                                                                        <span className="min-w-0 flex-1 !whitespace-normal [overflow-wrap:normal] [word-break:normal]">{subItem.label}</span>
+                                                                        {(split.research > 0 || split.consultancy > 0 || others > 0) && (
+                                                                            <span className="ml-auto flex shrink-0 flex-col items-center gap-1 whitespace-nowrap">
+                                                                                {split.research > 0 && (
+                                                                                    <span title={`${split.research} Research pending`} className="inline-flex h-[18px] min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#6842D9] px-1.5 text-[10px] font-bold leading-none text-white">
+                                                                                        {split.research > 99 ? "99+" : split.research}
+                                                                                    </span>
+                                                                                )}
+                                                                                {split.consultancy > 0 && (
+                                                                                    <span title={`${split.consultancy} Consultancy pending`} className="inline-flex h-[18px] min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#0DA875] px-1.5 text-[10px] font-bold leading-none text-white">
+                                                                                        {split.consultancy > 99 ? "99+" : split.consultancy}
+                                                                                    </span>
+                                                                                )}
+                                                                                {others > 0 && (
+                                                                                    <span title={`${others} pending, no Research/Consultancy project number`} className="inline-flex h-[18px] min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#71717A] px-1.5 text-[10px] font-bold leading-none text-white">
+                                                                                        {others > 99 ? "99+" : others}
+                                                                                    </span>
+                                                                                )}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })()}
+                                                            {["Recruitment Advertisement", "ID Card Management", "Upload Director PDF", "Faculty Admission PDF Upload"].includes(subItem.label) ? null : (() => {
                                                                 const subBadge = getBadge(subItem.label);
                                                                 return subBadge ? <NavBadge {...subBadge} /> : null;
                                                             })()}
