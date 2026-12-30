@@ -1,13 +1,14 @@
 import { FRAPPE_BASE_URL } from "@/utils/frappeUrl";
 import { useRef, useState, useMemo, useEffect } from "react";
 import { getFileUrl } from "@/utils/fileUtils";
-import { useFrappeGetCall } from "frappe-react-sdk";
+import { useFrappeGetCall, useFrappeGetDocList } from "frappe-react-sdk";
+import { Link } from "react-router-dom";
 import {
     FileTextIcon,
+    ExternalLinkIcon,
     UploadIcon,
     EyeIcon,
     RefreshCwIcon,
-    DownloadIcon,
     SearchIcon,
     CheckCircle2Icon,
     ClockIcon,
@@ -22,6 +23,8 @@ import { topUpFellowshipAPI } from "@/services/apiService";
 type TopUpDoc = {
     name: string;
     project_code?: string;
+    project_no?: string;
+    project_number?: string;
     project_title?: string;
     pi_webmail?: string;
     coordinating_pi_webmail?: string;
@@ -56,7 +59,26 @@ const TopUpFellowshipFacultyAdmission = () => {
         message: { status: string; data: TopUpDoc[] };
     }>(topUpFellowshipAPI.getPendingFacultyAdmissionUploads, {});
 
-    const allDocs: TopUpDoc[] = data?.message?.data ?? [];
+    const listedDocs: TopUpDoc[] = data?.message?.data ?? [];
+
+    // The pending-uploads list does not carry the project number, so read it from the documents themselves.
+    const { data: projectRows } = useFrappeGetDocList<Pick<TopUpDoc, "name" | "project_code" | "project_no" | "project_number">>(
+        DOCTYPE,
+        {
+            fields: ["name", "project_code", "project_no", "project_number"],
+            filters: [["name", "in", listedDocs.map((d) => d.name)]],
+            limit: 0,
+        },
+        listedDocs.length ? undefined : null,
+    );
+    const allDocs: TopUpDoc[] = useMemo(() => {
+        const byName = new Map((projectRows ?? []).map((r) => [r.name, r]));
+        return listedDocs.map((d) => {
+            const r = byName.get(d.name);
+            const number = d.project_no || d.project_number || r?.project_no || r?.project_number || d.project_code || r?.project_code;
+            return { ...d, project_code: number || undefined };
+        });
+    }, [listedDocs, projectRows]);
     const uploadedCount = allDocs.filter((d) => d.faculty_admission_pdf?.trim()).length;
     const pendingCount = allDocs.length - uploadedCount;
 
@@ -316,11 +338,6 @@ const TableRow = ({ doc, onDone }: { doc: TopUpDoc; onDone: () => void }) => {
 
     const uploaded = !!(doc.faculty_admission_pdf?.trim());
 
-    const onDownload = () => {
-        const url = `${FRAPPE_BASE_URL}/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(DOCTYPE)}&name=${encodeURIComponent(doc.name)}&format=Standard&no_letterhead=0`;
-        window.open(url, "_blank");
-    };
-
     const onView = () => {
         if (doc.faculty_admission_pdf) window.open(getFileUrl(doc.faculty_admission_pdf), "_blank");
     };
@@ -433,14 +450,6 @@ const TableRow = ({ doc, onDone }: { doc: TopUpDoc; onDone: () => void }) => {
             {/* Actions */}
             <td className="px-3 py-2.5 whitespace-nowrap">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                        onClick={onDownload}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-[#4A6CF7] hover:bg-[#3B5CF5] text-white transition-colors"
-                        title="Download PDF for Faculty Admission"
-                    >
-                        <DownloadIcon className="w-3 h-3" /> Download
-                    </button>
-
                     <input
                         ref={inputRef}
                         type="file"
@@ -466,6 +475,17 @@ const TableRow = ({ doc, onDone }: { doc: TopUpDoc; onDone: () => void }) => {
                         >
                             <EyeIcon className="w-3 h-3" /> View
                         </button>
+                    )}
+
+                    {/* Once the signed PDF is uploaded, link to the form so it can be forwarded to HoS */}
+                    {uploaded && (
+                        <Link
+                            to={`/top-up-fellowship/${encodeURIComponent(doc.name)}`}
+                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-[#4A6CF7] hover:bg-[#3B5CF5] text-white transition-colors"
+                            title="Open the Top Up Fellowship form"
+                        >
+                            <ExternalLinkIcon className="w-3 h-3" /> Open Form
+                        </Link>
                     )}
 
                     {errMsg && (
