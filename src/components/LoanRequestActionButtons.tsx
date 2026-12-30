@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { withCancellationLock } from "./CancellationLock";
 import { useFrappeGetCall, useFrappePostCall } from "frappe-react-sdk";
 import { usePutBack, putBackLabel } from "@/components/PutBack";
 import { cn } from "@/lib/utils";
 import { loanRequestAPI } from "@/services/apiService";
-import { ChevronRight, RotateCcw, CheckCircle2, XCircle } from "lucide-react";
+import { ChevronDown, ChevronRight, CheckCircle2, XCircle } from "lucide-react";
 import { ErrorModal } from "./ErrorModal";
 import { parseFrappeError } from "../utils/errorUtils";
 
@@ -12,6 +13,8 @@ interface LoanRequestActionButtonsProps {
     docname: string;
     onActionComplete: () => void;
     onBeforeAction?: (action: string) => Promise<Record<string, any> | null>;
+    /** Raised by a Co-PI, so its first level is the Co-PI and not the PI. */
+    isCoPiLoan?: boolean;
 }
 
 // --- COMMENT MODAL (same pattern as other modules) ---
@@ -72,36 +75,37 @@ const CommentModal = ({
     );
 };
 
-// --- ACTION BUTTON STYLE BY TYPE ---
-const getActionStyle = (action: string): string => {
+const categorise = (action: string) => {
     const a = action.toLowerCase();
-    if (a === "forward")
-        return "bg-[#D97757] hover:bg-[#c66a4e] text-white border-[#c66a4e]";
-    if (a.includes("put back") || a === "putback")
-        return "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/20 dark:hover:bg-amber-900/30 dark:text-amber-300 dark:border-amber-700";
-    if (a === "approve")
-        return "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700";
-    if (a === "reject")
-        return "bg-red-600 hover:bg-red-700 text-white border-red-700";
-    if (a === "submit" || a === "deposit loan")
-        return "bg-[#D97757] hover:bg-[#c66a4e] text-white border-[#c66a4e]";
-    return "bg-white hover:bg-zinc-50 text-zinc-700 border-zinc-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700";
+    if (["forward", "approve", "submit", "deposit loan"].includes(a)) return "forward";
+    if (a.includes("reject")) return "reject";
+    return "neutral";
 };
 
-const getActionIcon = (action: string) => {
-    const a = action.toLowerCase();
-    if (a === "forward") return <ChevronRight className="w-4 h-4" />;
-    if (a.includes("put back")) return <RotateCcw className="w-4 h-4" />;
-    if (a === "approve") return <CheckCircle2 className="w-4 h-4" />;
-    if (a === "reject") return <XCircle className="w-4 h-4" />;
-    return null;
+const ITEM_STYLE = {
+    forward: {
+        icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+        cls: "text-[#D97757] hover:bg-orange-50 dark:hover:bg-orange-900/20",
+    },
+    neutral: {
+        icon: <ChevronRight className="h-3.5 w-3.5" />,
+        cls: "text-[#3F3F46] dark:text-[#E4E4E7] hover:bg-zinc-50 dark:hover:bg-zinc-700",
+    },
+    reject: {
+        icon: <XCircle className="h-3.5 w-3.5" />,
+        cls: "text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20",
+    },
 };
+
+// A Co-PI's loan starts with the Co-PI, so sending it back to Draft is not "Put to PI".
+const coPiLoanLabel = (state: string) => (state === "Draft" ? "Co-PI" : putBackLabel(state));
 
 // --- MAIN COMPONENT ---
 const LoanRequestActionButtons = ({
     docname,
     onActionComplete,
     onBeforeAction,
+    isCoPiLoan = false,
 }: LoanRequestActionButtonsProps) => {
     const { data, isLoading: actionsLoading } = useFrappeGetCall<{
         message: string[];
@@ -115,13 +119,41 @@ const LoanRequestActionButtons = ({
         'rndopsapp.rndopsapp.api.add_project_comment',
     );
 
-    const putBack = usePutBack("Loan Request", docname, onActionComplete);
+    const putBack = usePutBack(
+        "Loan Request", docname, onActionComplete, isCoPiLoan ? coPiLoanLabel : putBackLabel,
+    );
+
+    const [dropdownOpen, setDropdownOpen] = useState(false);
+    const [dropdownPos, setDropdownPos] = useState({ top: 0, right: 0 });
+    const toggleBtnRef = useRef<HTMLButtonElement>(null);
+    const dropdownPortalRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!dropdownOpen) return;
+        const handleOutside = (e: MouseEvent) => {
+            const target = e.target as Node;
+            if (!toggleBtnRef.current?.contains(target) && !dropdownPortalRef.current?.contains(target)) {
+                setDropdownOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, [dropdownOpen]);
+
+    const handleToggleDropdown = () => {
+        if (!dropdownOpen && toggleBtnRef.current) {
+            const rect = toggleBtnRef.current.getBoundingClientRect();
+            setDropdownPos({ top: rect.bottom + window.scrollY + 4, right: window.innerWidth - rect.right });
+        }
+        setDropdownOpen((o) => !o);
+    };
 
     const [modalOpen, setModalOpen] = useState(false);
     const [selectedAction, setSelectedAction] = useState("");
     const [errorModal, setErrorModal] = useState<{ open: boolean; title: string; message: string }>({ open: false, title: "Action Failed", message: "" });
 
     const handleActionClick = (action: string) => {
+        setDropdownOpen(false);
         setSelectedAction(action);
         setModalOpen(true);
     };
@@ -168,39 +200,62 @@ const LoanRequestActionButtons = ({
     const canPutBack = putBack.hasPutBack && actions.length > 0;
     if (actionsLoading || !actions.length) return null;
 
+    // "Put to ..." covers the workflow's own Put Back and says where it goes
+    const visibleActions = actions.filter((a) => !(canPutBack && /^put\s*back$/i.test(a)));
+    const groups = (["forward", "neutral", "reject"] as const)
+        .map((type) => ({ type, items: visibleActions.filter((a) => categorise(a) === type) }))
+        .filter((g) => g.items.length > 0);
+
     return (
         <>
-            <div className="flex gap-2 flex-wrap p-4 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm">
-                <p className="w-full text-xs font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
-                    Available Actions
-                </p>
-                {actions.map((action) => (
-                    <button
-                        key={action}
-                        onClick={() => handleActionClick(action)}
-                        disabled={!!actionLoading}
-                        className={cn(
-                            "inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm transition-all duration-200 border",
-                            "focus:outline-none focus:ring-2 focus:ring-offset-1",
-                            "disabled:opacity-50 disabled:cursor-not-allowed",
-                            getActionStyle(action),
-                        )}
-                    >
-                        {getActionIcon(action)}
-                        {actionLoading ? "Processing..." : action}
-                    </button>
-                ))}
-                {canPutBack && putBack.states.map((st) => (
-                    <button
-                        key={`pb-${st}`}
-                        onClick={() => putBack.begin(st)}
-                        disabled={putBack.loading}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm transition-all duration-200 border border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-400 dark:hover:bg-amber-900/20 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        Put to {putBackLabel(st)}
-                    </button>
-                ))}
-            </div>
+            <button
+                ref={toggleBtnRef}
+                onClick={handleToggleDropdown}
+                disabled={!!actionLoading}
+                className={cn(
+                    "inline-flex items-center gap-2 h-9 px-4 text-xs font-bold uppercase tracking-wide rounded-lg shadow-sm transition-all disabled:opacity-50",
+                    dropdownOpen
+                        ? "bg-[#D97757] text-white border border-[#c66a4e]"
+                        : "bg-[#FFF7ED] dark:bg-[#D97757]/15 text-[#D97757] border border-[#D97757]/40 hover:bg-[#D97757] hover:text-white dark:hover:bg-[#D97757]/30",
+                )}
+            >
+                {actionLoading ? "Processing…" : "Actions"}
+                <ChevronDown className={cn("h-3.5 w-3.5 transition-transform duration-150", dropdownOpen && "rotate-180")} />
+            </button>
+
+            {dropdownOpen && createPortal(
+                <div
+                    ref={dropdownPortalRef}
+                    style={{ position: "absolute", top: dropdownPos.top, right: dropdownPos.right, zIndex: 9999 }}
+                    className="min-w-[210px] bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-2xl overflow-hidden"
+                >
+                    <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-900/60 border-b border-zinc-100 dark:border-zinc-700">
+                        <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
+                            Workflow Actions
+                        </span>
+                    </div>
+                    {groups.map(({ type, items }, gi) => (
+                        <Fragment key={type}>
+                            {gi > 0 && <div className="h-px bg-zinc-100 dark:bg-zinc-700 mx-3" />}
+                            {items.map((action) => (
+                                <button
+                                    key={action}
+                                    onClick={() => handleActionClick(action)}
+                                    className={cn(
+                                        "w-full flex items-center gap-2.5 px-4 py-2.5 text-[12px] font-semibold text-left transition-colors",
+                                        ITEM_STYLE[type].cls,
+                                    )}
+                                >
+                                    {ITEM_STYLE[type].icon}
+                                    {action}
+                                </button>
+                            ))}
+                        </Fragment>
+                    ))}
+                    {canPutBack && putBack.menu(() => setDropdownOpen(false), groups.length > 0)}
+                </div>,
+                document.body,
+            )}
             {putBack.modal}
             <CommentModal
                 isOpen={modalOpen}

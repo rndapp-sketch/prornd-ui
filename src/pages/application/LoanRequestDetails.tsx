@@ -423,6 +423,27 @@ const LoanRequestDetails: React.FC = () => {
                             </button>
                         </>
                     )}
+                    {id && !isDraft && (
+                        <LoanRequestActionButtons
+                            docname={id}
+                            onActionComplete={handleRefresh}
+                            isCoPiLoan={isCoPiLoan}
+                            onBeforeAction={async (action) => {
+                                if (action === 'Deposit Loan') {
+                                    if (!bmrValues.bmr.trim()) {
+                                        alert('BMR No. is required before depositing.');
+                                        return null;
+                                    }
+                                    if (!bmrValues.bmr_date) {
+                                        alert('BMR Date is required before depositing.');
+                                        return null;
+                                    }
+                                    return { bmr: bmrValues.bmr.trim(), bmr_date: bmrValues.bmr_date };
+                                }
+                                return {};
+                            }}
+                        />
+                    )}
                 </PageHeader>
                 <CancellationLockBanner doctype="Loan Request" name={id} />
 
@@ -465,30 +486,6 @@ const LoanRequestDetails: React.FC = () => {
                                 />
                             </div>
                         </div>
-                    </div>
-                )}
-
-                {/* Action Buttons */}
-                {id && !isDraft && (
-                    <div className="mt-4">
-                        <LoanRequestActionButtons
-                            docname={id!}
-                            onActionComplete={handleRefresh}
-                            onBeforeAction={async (action) => {
-                                if (action === 'Deposit Loan') {
-                                    if (!bmrValues.bmr.trim()) {
-                                        alert('BMR No. is required before depositing.');
-                                        return null;
-                                    }
-                                    if (!bmrValues.bmr_date) {
-                                        alert('BMR Date is required before depositing.');
-                                        return null;
-                                    }
-                                    return { bmr: bmrValues.bmr.trim(), bmr_date: bmrValues.bmr_date };
-                                }
-                                return {};
-                            }}
-                        />
                     </div>
                 )}
 
