@@ -1,0 +1,54 @@
+/* Movement for NewYearScene.tsx. Lengths inside the SVGs are in the units of the Person drawing. */
+
+/* The star at the tip of a sparkler: two sets of rays that grow and shrink in turn, and sparks that fly off. */
+.fs-ny-rays { transform-origin: 0 0; animation: fs-ny-rays 0.22s ease-in-out infinite alternate; }
+@keyframes fs-ny-rays { from { transform: rotate(0deg) scale(0.65); } to { transform: rotate(16deg) scale(1.1); } }
+.fs-ny-spark { animation: fs-ny-spark 0.8s ease-out infinite; }
+@keyframes fs-ny-spark {
+  0% { transform: translate(0px, 0px); opacity: 1; }
+  60% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)); opacity: 0; }
+}
+
+/* A jump, with a squash on landing. The shadow stays on the ground and shrinks. */
+.fs-ny-jump { transform-origin: 50% 100%; animation: fs-ny-jump 1s infinite; }
+@keyframes fs-ny-jump {
+  0%, 100% { transform: translateY(0) scale(1.04, 0.95); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
+  50% { transform: translateY(-13cqh) scale(1, 1); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+}
+.fs-ny-shade { animation: fs-ny-shade 1s ease-in-out infinite; }
+@keyframes fs-ny-shade { 0%, 100% { transform: scale(1); opacity: 0.4; } 50% { transform: scale(0.65); opacity: 0.2; } }
+/* the figure's own shadow would jump too; the legs (its first two parts) kick out in the air */
+.fs-ny-jump svg > ellipse { opacity: 0; }
+.fs-ny-jump .fest-bob > g:nth-of-type(1) { --a: 17deg !important; }
+.fs-ny-jump .fest-bob > g:nth-of-type(2) { --a: -17deg !important; }
+
+/* The rocket whose fuse is lit cannot wait. */
+.fs-ny-tremble { transform-origin: 30px 66px; animation: fs-ny-tremble 0.12s linear infinite alternate; }
+@keyframes fs-ny-tremble { from { transform: rotate(-0.9deg); } to { transform: rotate(0.9deg); } }
+
+.fs-ny-glow { animation: fs-ny-glow 0.9s ease-in-out infinite alternate; }
+@keyframes fs-ny-glow { from { opacity: 0.65; } to { opacity: 1; } }
+/* the login page is lighter than the card, so the glow is fainter there */
+.fs-ny-wide { display: contents; }
+.fs-ny-wide .fs-ny-glow { animation-name: fs-ny-faint; }
+@keyframes fs-ny-faint { from { opacity: 0.3; } to { opacity: 0.55; } }
+
+/* A short, wide sign-in window has no room to lift the feature tiles (festival.css), so the children stand
+   beside them: right of where the tiles end. */
+@media (max-height: 699px) and (min-width: 1024px) {
+  .fs-ny-wide .fs-ny-boy { left: min(4.6vw + 564px, 49.6vw + 4px) !important; }
+  .fs-ny-wide .fs-ny-rocket { left: calc(min(4.6vw + 564px, 49.6vw + 4px) + 46cqh) !important; }
+}
+
+/* below laptop width the form is in the middle, so the children stand on either side of it */
+@media (max-width: 1023px) {
+  .fs-ny-wide .fs-ny-rocket { left: calc(min(100cqw, 100vw) - 100cqh) !important; } /* a phone can be narrower than the stage */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-ny-rays, .fs-ny-spark, .fs-ny-jump, .fs-ny-shade, .fs-ny-tremble, .fs-ny-glow { animation: none; }
+  .fs-ny-shade { opacity: 0.4; }
+  .fs-ny-wide .fs-ny-glow { opacity: 0.45; }
+  .fs-ny-spark { transform: translate(calc(var(--dx) * 0.7), calc(var(--dy) * 0.7)); }
+}

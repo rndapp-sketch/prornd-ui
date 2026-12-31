@@ -1,0 +1,31 @@
+/* The stage and the shared movements for the festival scenes. Sizes inside a stage use cqw / cqh
+   (1% of the stage's width / height), so a scene fits both the greeting card and the login page. */
+.fest-stage { position: relative; width: 100%; height: 100%; container-type: size; pointer-events: none; }
+.fest-actor { position: absolute; bottom: 0; }
+
+/* crossing the stage: --from and --to are lengths, e.g. -30cqh and 100cqw */
+.fest-cross { animation: fest-cross linear infinite; }
+.fest-patrol { animation: fest-patrol linear infinite; }
+
+.fest-swing { animation: fest-swing ease-in-out infinite alternate; }
+.fest-bob { animation: fest-bob ease-in-out infinite alternate; }
+.fest-eyes { transform-box: fill-box; transform-origin: center; animation: fest-eyes 4s linear infinite; }
+
+@keyframes fest-cross { from { transform: translateX(var(--from)); } to { transform: translateX(var(--to)); } }
+/* there and back, turning round at each end */
+@keyframes fest-patrol {
+  0% { transform: translateX(var(--from)) scaleX(1); }
+  48% { transform: translateX(var(--to)) scaleX(1); }
+  50% { transform: translateX(var(--to)) scaleX(-1); }
+  98% { transform: translateX(var(--from)) scaleX(-1); }
+  100% { transform: translateX(var(--from)) scaleX(1); }
+}
+@keyframes fest-swing { from { transform: rotate(var(--a)); } to { transform: rotate(var(--b)); } }
+@keyframes fest-bob { from { transform: translateY(0) rotate(var(--tilt-a, 0deg)); } to { transform: translateY(var(--lift, -3px)) rotate(var(--tilt-b, 0deg)); } }
+@keyframes fest-eyes { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fest-cross, .fest-patrol, .fest-swing, .fest-bob, .fest-eyes { animation: none; }
+  .fest-swing { transform: rotate(var(--a)); }
+  .fest-cross, .fest-patrol { transform: translateX(var(--rest, 20cqw)); }
+}

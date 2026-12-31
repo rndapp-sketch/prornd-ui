@@ -1,0 +1,57 @@
+/* Magh Bihu scene. Everybody is placed from the middle of the fire (--fire), at an offset in cqh. */
+.fs-magh-scene { position: absolute; inset: 0; --fire: 50cqw; }
+.fs-magh-wide { --fire: max(32cqw, 245cqh); }
+.fs-magh-at { position: absolute; bottom: 5cqh; left: calc(var(--fire) + var(--x)); }
+.fs-magh-ground { width: 130cqw; }
+.fs-magh-wide .fs-magh-ground { width: 80cqw; }
+.fs-magh-star { position: absolute; left: calc(var(--fire) + var(--x)); }
+.fs-magh-at > * { transform: translateX(-50%); }
+
+/* The dance step: one foot stays under the body while the other is put out to the side, in turn. (Person's own
+   step brings the legs together so far that they look like one.) The first rule is the left leg, which
+   comes after the plaits if there are any; the second is the right leg. */
+.fs-magh-dance .fest-bob { --lift: -1px !important; }
+.fs-magh-dance .fest-bob > .fest-swing:first-of-type, .fs-magh-dance .fest-bob > g[stroke-dasharray] + .fest-swing { --a: 2deg !important; --b: 15deg !important; }
+.fs-magh-dance .fest-bob > .fest-swing:first-of-type + .fest-swing, .fs-magh-dance .fest-bob > g[stroke-dasharray] + .fest-swing + .fest-swing { --a: -15deg !important; --b: -2deg !important; }
+
+.fs-magh-flame { animation: fs-magh-flame 1.2s ease-in-out infinite; }
+.fs-magh-lick { opacity: 0; animation: fs-magh-lick 1.6s ease-in infinite; }
+.fs-magh-ember { opacity: 0; animation: fs-magh-ember 3s linear infinite; }
+.fs-magh-glow { animation: fs-magh-glow 2.4s ease-in-out infinite alternate; }
+.fs-magh-steam { opacity: 0; animation: fs-magh-steam 2.4s ease-in-out infinite; }
+
+@keyframes fs-magh-flame {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); }
+  25% { transform: scale(0.94, 1.09) skewX(4deg); }
+  50% { transform: scale(1.04, 0.94) skewX(-2deg); }
+  75% { transform: scale(0.96, 1.06) skewX(-5deg); }
+}
+@keyframes fs-magh-lick {
+  0% { opacity: 0; transform: translate(0, 0) scale(1); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx), -26px) scale(0.3); }
+}
+@keyframes fs-magh-ember {
+  0% { opacity: 0; transform: translate(0, 0); }
+  10% { opacity: 1; }
+  40% { transform: translate(var(--dx), -28px); }
+  70% { opacity: 0.9; transform: translate(calc(var(--dx) * 0.4), -52px); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.5), -76px); }
+}
+@keyframes fs-magh-glow { from { opacity: 0.65; transform: scale(0.94); } to { opacity: 1; transform: scale(1.04); } }
+@keyframes fs-magh-steam {
+  0% { opacity: 0; transform: translateY(3px); }
+  40% { opacity: 0.8; }
+  100% { opacity: 0; transform: translateY(-7px); }
+}
+
+/* narrower windows get a smaller circle round the fire instead of a crowded one */
+@container (max-width: 680px) { .fs-magh-large { display: none; } }
+@container (max-width: 1250px) { .fs-magh-wide .fs-magh-large { display: none; } .fs-magh-wide { --fire: max(30cqw, 180cqh); } }
+@container (max-width: 700px) { .fs-magh-wide .fs-magh-medium { display: none; } .fs-magh-wide { --fire: 50cqw; } .fs-magh-wide .fs-magh-ground { width: 130cqw; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-magh-flame, .fs-magh-glow { animation: none; }
+  .fs-magh-lick, .fs-magh-steam { display: none; }
+  .fs-magh-ember { animation: none; opacity: 0.9; transform: translate(calc(var(--dx) * 2), var(--rest-y)); }
+}

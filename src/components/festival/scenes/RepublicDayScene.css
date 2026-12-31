@@ -1,0 +1,17 @@
+/* Movement for RepublicDayScene.tsx. Lengths inside the SVGs are in the units of the Person drawing. */
+
+/* the balloons swing about the hand that holds them (0, 0) */
+.fs-rep-sway { transform-origin: 0 0; animation: fs-rep-sway 2.4s ease-in-out infinite alternate; }
+@keyframes fs-rep-sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+
+/* narrow login pages have room for fewer children */
+@container (max-width: 1250px) {
+  .fs-rep-far { display: none !important; }
+}
+@container (max-width: 745px) {
+  .fs-rep-mid { display: none !important; } /* the figures' own style says display: block */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-rep-sway { animation: none; }
+}
