@@ -6,6 +6,7 @@ import {
     FileSpreadsheetIcon,
     Loader2Icon,
 } from "lucide-react";
+import LegacyLedgerFigures from "@/components/LegacyLedgerFigures";
 import { cn } from "@/lib/utils";
 import { frappeUrl } from "@/utils/frappeUrl";
 
@@ -93,10 +94,12 @@ const formatCell = (value: string | number | boolean | null) => {
  * Owns its own selection and sheet fetch so both call sites stay a one-liner; the only
  * thing that varies between them is `source`.
  */
-const LegacyWorkbookViewer: React.FC<{ files: LegacyFile[]; source: LegacySource }> = ({
-    files,
-    source,
-}) => {
+const LegacyWorkbookViewer: React.FC<{
+    files: LegacyFile[];
+    source: LegacySource;
+    /** Show the amounts per budget head above the grid. Needs a .psd-root page. */
+    showLedgerFigures?: boolean;
+}> = ({ files, source, showLedgerFigures = false }) => {
     const [selectedPath, setSelectedPath] = useState<string>("");
     const [activeSheet, setActiveSheet] = useState(0);
     const [isDownloading, setIsDownloading] = useState(false);
@@ -194,6 +197,10 @@ const LegacyWorkbookViewer: React.FC<{ files: LegacyFile[]; source: LegacySource
                     Download
                 </button>
             </div>
+
+            {showLedgerFigures && workbook && !isSheetLoading && !sheetError && (
+                <LegacyLedgerFigures key={selectedPath} sheets={workbook.sheets} />
+            )}
 
             {workbook && workbook.sheets.length > 1 && (
                 <div className="flex gap-1 overflow-x-auto border-b border-[#D4D4D8] bg-white p-1.5 dark:border-[#52525B] dark:bg-[#18181B]">

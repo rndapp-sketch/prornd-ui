@@ -2,6 +2,8 @@
 
 import { PersistentPopups } from "@/components/PersistentPopups";
 import { DomainReminder } from "@/components/DomainReminder";
+import { YearEndFarewell } from "@/components/YearEndFarewell";
+import { FestivalAccent, FestivalAvatarDecor, FestivalBanner, FestivalGarland, FestivalLoginScene, FestivalPageParticles } from "@/components/festival/FestivalDecor";
 import { AnnouncementBell } from "@/components/AnnouncementBell";
 import { CurrencyRatesButton } from "@/components/CurrencyRatesModal";
 import { FRAPPE_BASE_URL, frappeUrl } from "@/utils/frappeUrl";
@@ -38,6 +40,7 @@ import { useRef, useEffect, useState } from "react";
 import CommandPalette, { useCommandPalette } from "@/components/CommandPalette";
 import { safeStorage } from "@/lib/safeStorage";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
+import { useFestival } from "@/hooks/useFestival";
 import { useEyeComfort, DEFAULT_EYE_LEVEL, DEFAULT_EYE_BORDER } from "@/hooks/useEyeComfort";
 import { Button } from "@/components/ui/button";
 import {
@@ -184,6 +187,9 @@ function AppContent() {
     location.pathname === "/" ||
     location.pathname === "/login" ||
     location.pathname.startsWith("/salary-module/register");
+  const festival = useFestival();
+  // Where the festival greeting card appears: the page each role lands on, and the profile
+  const showFestivalBanner = /^\/(home|pihomepage|profile|[a-z-]+-dashboard)\/?$/.test(location.pathname);
   const {
     isOpen: isCommandPaletteOpen,
     openPalette,
@@ -274,6 +280,7 @@ function AppContent() {
     <div className="App bg-[#FAFAF9] dark:bg-[#18181B] min-h-screen">
       <GlobalLoaderHost />
       <DomainReminder />
+      <YearEndFarewell />
       <GlobalLoader isLoading={showGlobalLoader} />
 
       <SWRConfig
@@ -286,7 +293,12 @@ function AppContent() {
       >
         <PersistentPopups />
         {isPublicPage ? (
-          <Outlet />
+          <>
+            <FestivalGarland className="fixed inset-x-0 top-0 z-[60]" />
+            <FestivalPageParticles greet={location.pathname === "/" || location.pathname === "/login"} />
+            {(location.pathname === "/" || location.pathname === "/login") && <FestivalLoginScene />}
+            <Outlet />
+          </>
         ) : (
           // Width vars live on the provider: the layout spacer next to the fixed sidebar reads
           // them from here, so they must match the sidebar or it overlaps the content.
@@ -301,7 +313,8 @@ function AppContent() {
               {/* ── Premium Enterprise Navbar ── */}
               <header className="enterprise-navbar">
                 {/* 2px indigo accent line at very top */}
-                <div className="h-[2px] bg-gradient-to-r from-[#4A6CF7] via-[#2563EB] to-transparent" />
+                <FestivalAccent className="h-[2px]" base="bg-gradient-to-r from-[#4A6CF7] via-[#2563EB] to-transparent" />
+                <FestivalGarland className="absolute inset-x-0 top-full" />
 
                 <div className="flex h-[3.25rem] items-center justify-between px-5">
                   {/* Left: Sidebar toggle + divider */}
@@ -421,6 +434,7 @@ function AppContent() {
                                       <UserIcon className="h-3.5 w-3.5 text-white" />
                                     </div>
                                   )}
+                                  <FestivalAvatarDecor />
                                   {/* Online dot */}
                                   <span className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ${acting.isActing ? "bg-amber-500" : "bg-emerald-500"} border-[1.5px] border-[#FAFAF9] dark:border-[#18181B]`} />
                                 </div>
@@ -495,8 +509,11 @@ function AppContent() {
               </header>
 
               {/* Main Content Area */}
-              <main className="flex-1 px-5 py-3 lg:px-7 lg:py-4">
+              <main className={`flex-1 px-5 py-3 lg:px-7 lg:py-4${festival?.elements.Garland ? " !pt-7" : ""}`}>
                 <div className="mx-auto w-full max-w-[1600px]">
+                  {currentUser && showFestivalBanner && (
+                    <FestivalBanner name={actualUserData?.full_name?.split(" ")[0]} />
+                  )}
                   <Outlet />
                 </div>
               </main>

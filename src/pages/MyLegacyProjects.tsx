@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useFrappeGetCall } from "frappe-react-sdk";
 import {
     AlertCircleIcon,
+    ArrowLeftIcon,
     ArchiveIcon,
     ChevronDownIcon,
     ChevronRightIcon,
@@ -13,6 +15,7 @@ import {
     XIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import "@/pages/dashboards/projectStaffDashboard.css";
 import LegacyWorkbookViewer from "@/components/LegacyWorkbookViewer";
 import type { LegacyFile } from "@/components/LegacyWorkbookViewer";
 
@@ -56,8 +59,7 @@ interface MyLegacyProjectsResponse {
     systems: LegacySystem[];
 }
 
-const cardClasses =
-    "rounded-xl border border-[#E4E4E7] dark:border-[#3F3F46] bg-white dark:bg-[#27272A] shadow-sm";
+const cardClasses = "psd-card !rounded-xl";
 
 const formatDate = (value?: string | null) => {
     if (!value) return "";
@@ -82,7 +84,7 @@ const formatAmount = (value?: string | number | null) => {
 };
 
 const Badge = ({ children }: { children: React.ReactNode }) => (
-    <span className="rounded-full border border-[#C7D2FE] bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#1E3A8A] dark:border-[#4A6CF7]/30 dark:bg-[#4A6CF7]/15 dark:text-[#C7D2FE]">
+    <span className="rounded-full border border-[var(--psd-primary)]/35 bg-[var(--psd-primary-light)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--psd-primary)]">
         {children}
     </span>
 );
@@ -101,13 +103,13 @@ const SummaryCard = ({
     compact?: boolean;
 }) => (
     <div className={cn(cardClasses, "flex items-center gap-3 p-4")}>
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EEF2FF] text-[#4A6CF7] dark:bg-[#4A6CF7]/15 dark:text-[#93C5FD]">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--psd-primary-light)] text-[var(--psd-primary)]">
             <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0">
             <div
                 className={cn(
-                    "font-extrabold text-[#18181B] dark:text-[#E4E4E7]",
+                    "font-extrabold text-[var(--psd-heading)]",
                     // Currency totals run long — give them a smaller size so a crore-scale
                     // figure still fits the card next to the plain counts.
                     compact ? "text-[15px]" : "text-[20px]",
@@ -115,15 +117,76 @@ const SummaryCard = ({
             >
                 {value}
             </div>
-            <div className="text-[11px] font-bold uppercase tracking-wide text-[#71717A] dark:text-[#A1A1AA]">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--psd-body)]">
                 {label}
             </div>
             {note && (
-                <div className="mt-0.5 text-[10px] font-medium text-[#A1A1AA]">{note}</div>
+                <div className="mt-0.5 text-[10px] font-medium text-[var(--psd-muted)]">{note}</div>
             )}
         </div>
     </div>
 );
+
+/** Sanctioned amounts added up; a project without one counts as nothing. */
+const sanctionedTotal = (projects: LegacyProject[]) =>
+    projects.reduce((sum, project) => {
+        const amount = Number(project.totalSanctionedAmount);
+        return Number.isFinite(amount) ? sum + amount : sum;
+    }, 0);
+
+/** A category filter showing its sanctioned total. A bucket with no amounts says so, not ₹0. */
+const CategoryCard = ({
+    label,
+    projects,
+    selected,
+    onClick,
+}: {
+    label: string;
+    projects: LegacyProject[];
+    selected: boolean;
+    onClick: () => void;
+}) => {
+    const total = sanctionedTotal(projects);
+
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            aria-pressed={selected}
+            className={cn(
+                "flex flex-col justify-between gap-2 rounded-xl border-2 p-3 text-left shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--psd-primary)]/50",
+                selected
+                    ? "border-[var(--psd-primary)] bg-[var(--psd-primary-light)]"
+                    : "border-[var(--psd-border)] bg-[var(--psd-surface)] hover:border-[var(--psd-primary)]",
+            )}
+        >
+            <span className="flex items-start justify-between gap-2">
+                <span className="text-[12px] font-bold text-[var(--psd-heading)]">
+                    {label}
+                </span>
+                <span
+                    className={cn(
+                        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                        selected
+                            ? "bg-[var(--psd-primary)] text-white"
+                            : "bg-[var(--psd-bg)] text-[var(--psd-body)]",
+                    )}
+                >
+                    {projects.length} {projects.length === 1 ? "project" : "projects"}
+                </span>
+            </span>
+            {total > 0 ? (
+                <span className="text-[19px] font-extrabold tabular-nums text-[#0A8A60] dark:text-emerald-300">
+                    {formatAmount(total)}
+                </span>
+            ) : (
+                <span className="text-[13px] font-semibold text-[var(--psd-body)]">
+                    No amount recorded
+                </span>
+            )}
+        </button>
+    );
+};
 
 /**
  * Total sanctioned value of this system's *approved* projects.
@@ -141,12 +204,7 @@ const approvedTotal = (system: LegacySystem) => {
 
     if (!system.db_configured || system.db_error) return null;
 
-    const total = approved.reduce((sum, project) => {
-        const amount = Number(project.totalSanctionedAmount);
-        return Number.isFinite(amount) ? sum + amount : sum;
-    }, 0);
-
-    return { total, count: approved.length };
+    return { total: sanctionedTotal(approved), count: approved.length };
 };
 
 /**
@@ -165,7 +223,7 @@ const CATEGORIES = [
     { key: "research", label: "Research Projects" },
     { key: "startup", label: "Start-up Grant" },
     { key: "training", label: "Training & Short-term Courses" },
-    { key: "pdf", label: "Professional Development Fund" },
+    { key: "pdf", label: "Professional Development Fund (PDF)" },
     { key: "others", label: "Others" },
 ] as const;
 
@@ -244,9 +302,9 @@ const matchesSearch = (project: LegacyProject, terms: string[]) => {
 };
 
 const EmptyState = ({ label }: { label: string }) => (
-    <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-[#D4D4D8] bg-[#FAFAF9] p-4 text-center dark:border-[#52525B] dark:bg-[#18181B]">
-        <ArchiveIcon className="mb-2 h-5 w-5 text-[#A1A1AA]" />
-        <p className="text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">{label}</p>
+    <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-[var(--psd-border)] bg-[var(--psd-bg)] p-4 text-center">
+        <ArchiveIcon className="mb-2 h-5 w-5 text-[var(--psd-muted)]" />
+        <p className="text-[12px] font-medium text-[var(--psd-body)]">{label}</p>
     </div>
 );
 
@@ -254,10 +312,10 @@ const DetailItem = ({ label, value }: { label: string; value?: React.ReactNode }
     if (!value) return null;
     return (
         <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wide text-[#71717A] dark:text-[#A1A1AA]">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--psd-body)]">
                 {label}
             </div>
-            <div className="mt-0.5 break-words text-[12px] text-[#27272A] dark:text-[#E4E4E7]">
+            <div className="mt-0.5 break-words text-[12px] text-[var(--psd-heading)]">
                 {value}
             </div>
         </div>
@@ -276,31 +334,31 @@ const ProjectRow: React.FC<{ project: LegacyProject; sourceSystem: string }> = (
             <button
                 type="button"
                 onClick={() => setIsOpen((open) => !open)}
-                className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FAFAF9] dark:hover:bg-[#18181B]"
+                className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--psd-primary-light)]/40"
             >
-                <Chevron className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#71717A]" />
+                <Chevron className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--psd-body)]" />
                 <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-extrabold text-[#18181B] dark:text-[#E4E4E7]">
+                    <div className="text-[13px] font-extrabold text-[var(--psd-heading)]">
                         {project.projectTitle || (
-                            <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                            <span className="text-[var(--psd-body)]">
                                 Untitled legacy project
                             </span>
                         )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-[#4A6CF7]">
+                        <span className="font-mono text-[11px] font-bold text-[var(--psd-primary)]">
                             {project.projectNumber}
                         </span>
                         {project.projectStatus && <Badge>{project.projectStatus}</Badge>}
                         {!project.has_metadata && <Badge>file only</Badge>}
-                        <span className="flex items-center gap-1 text-[11px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                        <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--psd-body)]">
                             <FileSpreadsheetIcon className="h-3 w-3 text-[#059669]" />
                             {project.files.length}
                         </span>
                     </div>
                 </div>
                 {project.totalSanctionedAmount ? (
-                    <div className="flex-shrink-0 text-[12px] font-bold text-[#047857] dark:text-[#A7F3D0]">
+                    <div className="flex-shrink-0 text-[12px] font-bold text-[#0A8A60] dark:text-emerald-300">
                         {formatAmount(project.totalSanctionedAmount)}
                     </div>
                 ) : null}
@@ -345,6 +403,7 @@ const ProjectRow: React.FC<{ project: LegacyProject; sourceSystem: string }> = (
                         <LegacyWorkbookViewer
                             files={project.files}
                             source={{ kind: "user", sourceSystem }}
+                            showLedgerFigures
                         />
                     )}
                 </div>
@@ -358,6 +417,7 @@ const MyLegacyProjects: React.FC = () => {
         "rndopsapp.legacy.my_api.get_my_legacy_projects",
     );
 
+    const navigate = useNavigate();
     const payload = data?.message;
     const systems = useMemo(() => payload?.systems ?? [], [payload]);
     const [activeSystem, setActiveSystem] = useState<string>("");
@@ -385,7 +445,7 @@ const MyLegacyProjects: React.FC = () => {
 
     if (isLoading) {
         return (
-            <div className="flex items-center gap-2 p-6 text-sm text-[#71717A] dark:text-[#A1A1AA]">
+            <div className="flex items-center gap-2 p-6 text-sm text-[var(--psd-body)]">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading your legacy projects&hellip;
             </div>
         );
@@ -413,13 +473,30 @@ const MyLegacyProjects: React.FC = () => {
     const showAmountFootnote = approvedBySystem.some((entry) => entry.approved !== null);
 
     return (
-        <div className="space-y-5 p-4 sm:p-6">
-            <header>
-                <h1 className="flex items-center gap-2 text-[18px] font-extrabold text-[#18181B] dark:text-[#E4E4E7]">
-                    <ArchiveIcon className="h-5 w-5 text-[#B45309] dark:text-[#FCD34D]" />
-                    My Old Project Excel
-                </h1>
-                <p className="mt-1 text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
+        <div className="psd-root min-h-screen w-full space-y-2.5 pb-4 font-sans">
+            <header className="psd-hero relative flex items-center justify-between gap-3 overflow-hidden rounded-lg border-[2.5px] border-transparent [background:linear-gradient(var(--psd-surface),var(--psd-surface))_padding-box,linear-gradient(135deg,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)_border-box] px-3 py-2">
+                <div className="relative z-10 flex min-w-0 items-center gap-2.5">
+                    <button
+                        type="button"
+                        onClick={() => navigate(-1)}
+                        aria-label="Go back"
+                        className="psd-focus grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-body)] transition-colors hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)]"
+                    >
+                        <ArrowLeftIcon className="h-3.5 w-3.5" />
+                    </button>
+                    <div className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white shadow-sm">
+                        <ArchiveIcon className="size-4" strokeWidth={1.8} />
+                    </div>
+                    <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-[var(--psd-body)]">
+                            Legacy Records
+                        </div>
+                        <h1 className="mt-0.5 font-sans text-[16px] font-bold leading-tight tracking-[-0.01em] text-[var(--psd-heading)]">
+                            My Old Project Excel
+                        </h1>
+                    </div>
+                </div>
+                <p className="relative z-10 hidden text-xs text-[var(--psd-body)] md:block">
                     Projects you ran in Proman and R&amp;D OPS before Pragati, matched to you by
                     employee ID
                     {payload?.employee_id ? ` (${payload.employee_id})` : ""}.
@@ -452,7 +529,7 @@ const MyLegacyProjects: React.FC = () => {
             </section>
 
             {showAmountFootnote && (
-                <p className="-mt-2 text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                <p className="-mt-2 text-[11px] font-medium text-[var(--psd-body)]">
                     * Total of the listed titled projects only. Records found as a file but
                     with no matching entry in the legacy database carry no sanctioned amount,
                     so they are not counted.
@@ -472,7 +549,7 @@ const MyLegacyProjects: React.FC = () => {
             ) : (
                 <>
                     <div className="relative">
-                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
+                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--psd-muted)]" />
                         <input
                             type="text"
                             value={query}
@@ -482,42 +559,54 @@ const MyLegacyProjects: React.FC = () => {
                             }}
                             placeholder="Search by title, project no., PI, agency, department, sanction letter, file name…"
                             aria-label="Search legacy projects"
-                            className="h-10 w-full rounded-lg border border-[#D4D4D8] bg-white pl-9 pr-9 text-[13px] text-[#27272A] placeholder:text-[#A1A1AA] focus:border-[#4A6CF7] focus:outline-none focus:ring-2 focus:ring-[#4A6CF7]/20 dark:border-[#52525B] dark:bg-[#18181B] dark:text-[#E4E4E7]"
+                            className="h-10 w-full rounded-lg border border-[var(--psd-border)] bg-[var(--psd-surface)] pl-9 pr-9 text-[13px] text-[var(--psd-heading)] placeholder:text-[var(--psd-muted)] focus:border-[var(--psd-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--psd-primary)]/20 text-[var(--psd-heading)]"
                         />
                         {query && (
                             <button
                                 type="button"
                                 onClick={() => setQuery("")}
                                 aria-label="Clear search"
-                                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[#71717A] hover:bg-[#F4F4F5] hover:text-[#18181B] dark:hover:bg-[#27272A] dark:hover:text-[#E4E4E7]"
+                                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[var(--psd-body)] hover:bg-[var(--psd-bg)] hover:text-[var(--psd-heading)]"
                             >
                                 <XIcon className="h-3.5 w-3.5" />
                             </button>
                         )}
                     </div>
 
-                    <div className="flex gap-1 border-b border-[#E4E4E7] dark:border-[#3F3F46]">
-                        {systems.map((system) => (
-                            <button
-                                key={system.source_system}
-                                type="button"
-                                onClick={() => {
-                                    setActiveSystem(system.source_system);
-                                    setActiveCategory("all");
-                                }}
-                                className={cn(
-                                    "px-3 py-2 text-[12px] font-bold transition-colors",
-                                    system.source_system === activeSystem
-                                        ? "border-b-2 border-[#4A6CF7] text-[#4A6CF7]"
-                                        : "text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#E4E4E7]",
-                                )}
-                            >
-                                {system.source_system}{" "}
-                                {terms.length > 0
-                                    ? `(${system.projects.filter((p) => matchesSearch(p, terms)).length} matching)`
-                                    : `(${system.project_count} projects · ${system.file_count} files)`}
-                            </button>
-                        ))}
+                    <div role="tablist" className="flex flex-wrap items-center gap-1.5">
+                        {systems.map((system) => {
+                            const on = system.source_system === activeSystem;
+                            return (
+                                <button
+                                    key={system.source_system}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={on}
+                                    onClick={() => {
+                                        setActiveSystem(system.source_system);
+                                        setActiveCategory("all");
+                                    }}
+                                    className={cn(
+                                        "psd-focus flex h-9 items-center gap-2 rounded-full border px-3.5 text-[12.5px] font-bold transition-all duration-200",
+                                        on
+                                            ? "border-transparent bg-[var(--psd-primary)] text-white shadow-sm"
+                                            : "border-[var(--psd-border)] bg-[var(--psd-surface)] text-[var(--psd-body)] hover:border-[var(--psd-primary)] hover:text-[var(--psd-primary)]",
+                                    )}
+                                >
+                                    {system.source_system}
+                                    <span
+                                        className={cn(
+                                            "rounded-full px-1.5 text-[11px] leading-[18px] tabular-nums",
+                                            on ? "bg-white/25" : "bg-[var(--psd-bg)]",
+                                        )}
+                                    >
+                                        {terms.length > 0
+                                            ? `${system.projects.filter((p) => matchesSearch(p, terms)).length} matching`
+                                            : `${system.project_count} projects · ${system.file_count} files`}
+                                    </span>
+                                </button>
+                            );
+                        })}
                     </div>
 
                     {active && (
@@ -544,11 +633,7 @@ const MyLegacyProjects: React.FC = () => {
                                 const isSearching = terms.length > 0;
                                 const visible = isSearching || !onlyWithFiles ? matching : withFiles;
 
-                                const categoryCounts = new Map<CategoryKey, number>();
-                                visible.forEach((project) => {
-                                    const key = categoryOf(project);
-                                    categoryCounts.set(key, (categoryCounts.get(key) ?? 0) + 1);
-                                });
+                                const presentCategories = new Set(visible.map(categoryOf));
 
                                 const shown =
                                     activeCategory === "all"
@@ -560,11 +645,11 @@ const MyLegacyProjects: React.FC = () => {
                                     projects: shown.filter((p) => categoryOf(p) === category.key),
                                 })).filter((group) => group.projects.length > 0);
 
-                                // Only categories present in the current view get a chip, plus
+                                // Only categories present in the current view get a card, plus
                                 // the selected one so it can always be switched off again.
-                                const chips = CATEGORIES.filter(
+                                const cards = CATEGORIES.filter(
                                     (category) =>
-                                        categoryCounts.has(category.key) ||
+                                        presentCategories.has(category.key) ||
                                         category.key === activeCategory,
                                 );
 
@@ -575,69 +660,64 @@ const MyLegacyProjects: React.FC = () => {
                                     emptyLabel = `No ${active.source_system} projects match "${query.trim()}".`;
                                 }
 
-                                const chipClass = (selected: boolean) =>
-                                    cn(
-                                        "flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors",
-                                        selected
-                                            ? "border-[#4A6CF7] bg-[#4A6CF7] text-white"
-                                            : "border-[#D4D4D8] bg-white text-[#52525B] hover:bg-[#F4F4F5] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]",
-                                    );
-
                                 return (
                                     <>
                                         {!isSearching && hiddenCount > 0 && (
-                                            <label className="flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                                            <label className="flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-[var(--psd-body)]">
                                                 <input
                                                     type="checkbox"
                                                     checked={onlyWithFiles}
                                                     onChange={(event) =>
                                                         setOnlyWithFiles(event.target.checked)
                                                     }
-                                                    className="h-3.5 w-3.5 accent-[#4A6CF7]"
+                                                    className="h-3.5 w-3.5 accent-[var(--psd-primary)]"
                                                 />
                                                 Only show projects with an Excel file
-                                                <span className="text-[#A1A1AA]">
+                                                <span className="text-[var(--psd-muted)]">
                                                     ({hiddenCount} without)
                                                 </span>
                                             </label>
                                         )}
 
                                         {visible.length > 0 && (
-                                            <div className="flex flex-wrap gap-1.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setActiveCategory("all")}
-                                                    className={chipClass(activeCategory === "all")}
-                                                >
-                                                    All
-                                                    <span className="opacity-70">{visible.length}</span>
-                                                </button>
-                                                {chips.map((category) => (
-                                                    <button
-                                                        key={category.key}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setActiveCategory(
-                                                                activeCategory === category.key
-                                                                    ? "all"
-                                                                    : category.key,
-                                                            )
-                                                        }
-                                                        className={chipClass(
-                                                            activeCategory === category.key,
-                                                        )}
-                                                    >
-                                                        {category.label}
-                                                        <span className="opacity-70">
-                                                            {categoryCounts.get(category.key) ?? 0}
-                                                        </span>
-                                                    </button>
-                                                ))}
+                                            <div className="space-y-2">
+                                                <p className="text-[12px] font-semibold text-[var(--psd-body)]">
+                                                    Total sanctioned amount by category
+                                                    <span className="font-medium text-[var(--psd-body)]">
+                                                        {" "}
+                                                        · select a card to filter the list
+                                                    </span>
+                                                </p>
+                                                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+                                                    <CategoryCard
+                                                        label="All categories"
+                                                        projects={visible}
+                                                        selected={activeCategory === "all"}
+                                                        onClick={() => setActiveCategory("all")}
+                                                    />
+                                                    {cards.map((category) => (
+                                                        <CategoryCard
+                                                            key={category.key}
+                                                            label={category.label}
+                                                            projects={visible.filter(
+                                                                (p) => categoryOf(p) === category.key,
+                                                            )}
+                                                            selected={activeCategory === category.key}
+                                                            onClick={() =>
+                                                                setActiveCategory(
+                                                                    activeCategory === category.key
+                                                                        ? "all"
+                                                                        : category.key,
+                                                                )
+                                                            }
+                                                        />
+                                                    ))}
+                                                </div>
                                             </div>
                                         )}
 
                                         {isSearching && shown.length > 0 && (
-                                            <p className="text-[11px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                                            <p className="text-[11px] font-semibold text-[var(--psd-body)]">
                                                 {shown.length} matching{" "}
                                                 {shown.length === 1 ? "project" : "projects"}
                                             </p>
@@ -650,9 +730,9 @@ const MyLegacyProjects: React.FC = () => {
                                         ) : (
                                             groups.map((group) => (
                                                 <div key={group.key} className="space-y-2">
-                                                    <h2 className="flex items-center gap-2 pt-2 text-[12px] font-extrabold uppercase tracking-wide text-[#3F3F46] dark:text-[#D4D4D8]">
+                                                    <h2 className="font-sans flex items-center gap-2 pt-2 text-[12px] font-extrabold uppercase tracking-wide text-[var(--psd-heading)]">
                                                         {group.label}
-                                                        <span className="rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[10px] text-[#71717A] dark:bg-[#3F3F46] dark:text-[#A1A1AA]">
+                                                        <span className="rounded-full bg-[var(--psd-primary-light)] px-2 py-0.5 text-[10px] text-[var(--psd-primary)]">
                                                             {group.projects.length}
                                                         </span>
                                                     </h2>

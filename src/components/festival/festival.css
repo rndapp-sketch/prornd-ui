@@ -1,0 +1,50 @@
+/* Movement for the festival decorations (FestivalDecor.tsx). Only transform and opacity, so it stays cheap. */
+.fest-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: fest-flicker 1.1s ease-in-out infinite alternate; }
+.fest-blink { animation: fest-blink 1.6s ease-in-out infinite alternate; }
+/* the garland's lights, which are on every page: they change in steps, all at the same moments (their delays
+   are multiples of 0.4s), so that the strip is repainted a few times a second instead of sixty */
+.fest-twinkle { animation: fest-blink 1.6s steps(4) infinite alternate; }
+.fest-spin { transform-box: fill-box; transform-origin: center; animation: fest-spin 30s linear infinite; }
+.fest-sway { transform-origin: 50% 0; animation: fest-sway 3.2s ease-in-out infinite alternate; }
+.fest-beat { transform-box: fill-box; transform-origin: center; animation: fest-beat 0.9s ease-in-out infinite; }
+
+.fest-particle { position: absolute; will-change: transform; animation-iteration-count: infinite; animation-timing-function: linear; }
+.fest-fall { top: -24px; animation-name: fest-fall; }
+.fest-rise { bottom: -12px; animation-name: fest-rise; }
+.fest-puff { animation-name: fest-puff; animation-timing-function: ease-out; }
+
+/* a rocket climbs for the first third, then its burst opens in the same spot */
+.fest-launch { opacity: 0; animation: fest-launch infinite; }
+.fest-burst { opacity: 0; animation: fest-burst infinite; }
+
+@keyframes fest-flicker { from { transform: scale(1, 1) rotate(-2deg); } to { transform: scale(0.9, 1.12) rotate(3deg); } }
+@keyframes fest-blink { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes fest-spin { to { transform: rotate(360deg); } }
+@keyframes fest-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes fest-beat { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) scale(1.04); } }
+/* --fest-travel is the height of the area the pieces cross */
+@keyframes fest-fall { from { transform: translate(0, 0) rotate(0); } 50% { transform: translate(18px, calc(var(--fest-travel) / 2)) rotate(180deg); } to { transform: translate(-8px, var(--fest-travel)) rotate(360deg); } }
+@keyframes fest-rise { from { transform: translate(0, 0); opacity: 0.95; } to { transform: translate(14px, calc(var(--fest-travel) * -1)); opacity: 0; } }
+@keyframes fest-puff { 0% { transform: scale(0.1); opacity: 0; } 25% { opacity: 0.55; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes fest-launch { 0% { opacity: 1; transform: translateY(var(--fest-travel)); animation-timing-function: cubic-bezier(0.3, 0.6, 0.6, 1); } 34% { opacity: 1; transform: translateY(0); } 35%, 100% { opacity: 0; transform: translateY(0); } }
+@keyframes fest-burst { 0%, 33% { opacity: 0; transform: scale(0.05); animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1); } 36% { opacity: 1; } 64% { opacity: 1; transform: scale(1); } 90%, 100% { opacity: 0; transform: scale(1.1) translateY(8%); } }
+
+/* uploaded pictures on a scene */
+.fest-picture-sway { transform-origin: 50% 100%; animation: fest-sway 2.4s ease-in-out infinite alternate; }
+.fest-picture-float { animation: fest-float 2.8s ease-in-out infinite alternate; }
+@keyframes fest-float { from { transform: translateY(0); } to { transform: translateY(-14%); } }
+
+/* the sign-in page's feature tiles move up, clear of the scene along the bottom */
+@media (min-height: 700px) {
+  :root:has(.fest-login-scene) .fest-keep-clear { padding-bottom: calc(clamp(120px, 21vh, 170px) + 6px); }
+}
+
+/* the greeting card while it is scrolled out of sight */
+[data-fest-resting] * { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fest-picture-sway, .fest-picture-float,
+  .fest-flame, .fest-blink, .fest-twinkle, .fest-spin, .fest-sway, .fest-beat { animation: none; }
+  .fest-particle, .fest-launch { display: none; }
+  .fest-burst { animation: none; opacity: 0.8; }
+}
