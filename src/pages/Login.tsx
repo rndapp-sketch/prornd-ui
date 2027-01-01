@@ -6,6 +6,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useFrappeAuth } from 'frappe-react-sdk';
 import { DotMatrixCanvas } from '@/components/DotMatrixCanvas';
 import PermanentStaffRegistration from '@/components/PermanentStaffRegistration';
+import { FestivalGreeting } from '@/components/festival/FestivalDecor';
 
 import {
   Eye,
@@ -404,7 +405,7 @@ const Login: React.FC = () => {
           <div aria-hidden="true" className="pointer-events-none absolute left-[81%] top-[77%] h-[11%] w-[12%]" style={dots("255,255,255", 0.9)} />
 
           {/* Content */}
-          <div className="relative z-10 flex h-full flex-col justify-between py-[5.5vh] pl-[4.6vw] pr-[20%]">
+          <div className="fest-keep-clear relative z-10 flex h-full flex-col justify-between py-[5.5vh] pl-[4.6vw] pr-[20%]">
             <div>
               <p className="text-[12px] font-bold uppercase tracking-[0.3em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.7)]">
                 Indian Institute of Technology Guwahati
@@ -492,7 +493,9 @@ const Login: React.FC = () => {
                   <div className="mb-3 flex items-center justify-center">
                     <img src={`${import.meta.env.BASE_URL}pragati_rnd_logo.png`} alt="PRAGATI R&D Logo" className="h-[104px] w-auto object-contain dark:drop-shadow-[0_0_10px_rgba(255,255,255,0.95)] dark:brightness-125 dark:contrast-110" />
                   </div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#64748B] dark:text-[#A1A1AA]">Authorized Access</p>
+                  <FestivalGreeting>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#64748B] dark:text-[#A1A1AA]">Authorized Access</p>
+                  </FestivalGreeting>
                   <h2
                     className="mt-1.5 text-[22px] font-bold leading-tight text-[#243040] dark:text-[#E4E4E7]"
                     style={{ fontFamily: "'Playfair Display', 'Merriweather', Georgia, 'Times New Roman', serif" }}

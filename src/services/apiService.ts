@@ -356,6 +356,7 @@ export const loanRequestAPI = {
     submit: `${API_BASE}.loan_request.loan_request.submit_loan_request`,
     getWorkflowActions: `${API_BASE}.loan_request.loan_request.get_loan_request_workflow_actions`,
     performAction: `${API_BASE}.loan_request.loan_request.perform_loan_request_action`,
+    getApplicantContext: `${API_BASE}.loan_request.loan_applicant.get_applicant_context`,
 };
 
 // UC (Utilization Certificate) Request API endpoints

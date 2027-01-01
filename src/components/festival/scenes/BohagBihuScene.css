@@ -1,0 +1,67 @@
+/* Bohag Bihu scene. One beat is 0.6s for everybody; the girls' phrase is eight beats (4.8s):
+   four with the hands at the back of the waist, four with the hands raised. */
+.fs-bohag-row { isolation: isolate; position: absolute; bottom: 5cqh; display: flex; justify-content: space-between; align-items: flex-end; }
+.fs-bohag-row > * { flex: none; }
+.fs-bohag-field-wide { width: 78cqw; }
+.fs-bohag-row-wide { left: 58cqh; width: calc(62cqw - 58cqh); max-width: 640cqh; }
+
+.fs-bohag-phrase, .fs-bohag-upper-arm, .fs-bohag-forearm { animation: 4.8s ease-in-out infinite; }
+.fs-bohag-phrase { animation-name: fs-bohag-phrase; }
+.fs-bohag-upper-arm { transform: rotate(calc(var(--side) * 48deg)); animation-name: fs-bohag-upper-arm; }
+.fs-bohag-forearm { transform: rotate(calc(var(--side) * -87deg)); animation-name: fs-bohag-forearm; }
+/* The dance step: one foot stays under the body while the other is put out to the side, in turn. (Person's own
+   step brings the legs together so far that they look like one.) The first rule is the left leg, which
+   comes after the plaits if there are any; the second is the right leg. */
+.fs-bohag-boy .fest-bob { --lift: -1px !important; }
+.fs-bohag-boy .fest-bob > .fest-swing:first-of-type, .fs-bohag-boy .fest-bob > g[stroke-dasharray] + .fest-swing { --a: 2deg !important; --b: 15deg !important; }
+.fs-bohag-boy .fest-bob > .fest-swing:first-of-type + .fest-swing, .fs-bohag-boy .fest-bob > g[stroke-dasharray] + .fest-swing + .fest-swing { --a: -15deg !important; --b: -2deg !important; }
+
+.fs-bohag-note { opacity: 0; animation: fs-bohag-note 4.8s linear infinite; }
+
+@keyframes fs-bohag-phrase {
+  0%, 46% { transform: scale(1.02, 0.96); }
+  56%, 92% { transform: scale(1, 1); }
+  100% { transform: scale(1.02, 0.96); }
+}
+@keyframes fs-bohag-upper-arm {
+  0%, 44% { transform: rotate(calc(var(--side) * 48deg)); }
+  56% { transform: rotate(calc(var(--side) * 128deg)); }
+  62.5% { transform: rotate(calc(var(--side) * 120deg)); }
+  75% { transform: rotate(calc(var(--side) * 134deg)); }
+  87.5% { transform: rotate(calc(var(--side) * 122deg)); }
+  100% { transform: rotate(calc(var(--side) * 48deg)); }
+}
+@keyframes fs-bohag-forearm {
+  0%, 44% { transform: rotate(calc(var(--side) * -87deg)); }
+  56% { transform: rotate(calc(var(--side) * 20deg)); }
+  62.5% { transform: rotate(calc(var(--side) * 52deg)); }
+  68.75% { transform: rotate(calc(var(--side) * 22deg)); }
+  75% { transform: rotate(calc(var(--side) * 50deg)); }
+  81.25% { transform: rotate(calc(var(--side) * 22deg)); }
+  87.5% { transform: rotate(calc(var(--side) * 48deg)); }
+  100% { transform: rotate(calc(var(--side) * -87deg)); }
+}
+@keyframes fs-bohag-note {
+  0% { opacity: 0; transform: translate(0, 6cqh) rotate(-12deg) scale(0.6); }
+  15% { opacity: 1; }
+  35% { transform: translate(calc(var(--drift) * 0.7), 0) rotate(10deg) scale(1); }
+  65% { opacity: 1; transform: translate(calc(var(--drift) * 0.5), -6cqh) rotate(-8deg) scale(1); }
+  90%, 100% { opacity: 0; transform: translate(var(--drift), -13cqh) rotate(10deg) scale(1); }
+}
+
+/* narrower windows get a smaller troupe instead of a crowded one */
+@container (max-width: 1350px) { .fs-bohag-large { display: none; } }
+@container (max-width: 1000px) { .fs-bohag-medium { display: none; } }
+@container (max-width: 700px) {
+  .fs-bohag-row-wide { left: 4cqh; width: calc(100cqw - 8cqh); justify-content: space-evenly; }
+  .fs-bohag-field-wide { width: 135cqw; }
+  .fs-bohag-field-wide ~ .fs-bohag-tree { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-bohag-phrase, .fs-bohag-upper-arm, .fs-bohag-forearm { animation: none; }
+  .fs-bohag-raised .fs-bohag-upper-arm { transform: rotate(calc(var(--side) * 128deg)); }
+  .fs-bohag-raised .fs-bohag-forearm { transform: rotate(calc(var(--side) * 37deg)); }
+  .fs-bohag-note { animation: none; opacity: 1; }
+  .fs-bohag-note + .fs-bohag-note { display: none; }
+}

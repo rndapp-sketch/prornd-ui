@@ -29,6 +29,53 @@ function creditBannerPlugin(): Plugin {
     };
 }
 
+// Vite puts the app's stylesheet in <head>, where it would hold back the first paint. Moved to the end
+// of <body>, the loading screen draws immediately; the module script still waits for the stylesheet,
+// so the app itself never renders unstyled.
+function loaderFirstPlugin(): Plugin {
+    let loaderStyle = '';
+    return {
+        name: 'pragati-loader-first',
+        enforce: 'post',
+        configResolved(config) {
+            loaderStyle = String(config.env.VITE_LOADER_STYLE ?? '');
+        },
+        transformIndexHtml: {
+            order: 'post',
+            handler(html) {
+                const links: string[] = [];
+                const rest = html.replace('__PRAGATI_LOADER_STYLE__', loaderStyle).replace(/[ \t]*<link rel="stylesheet" crossorigin[^>]*>\n?/g, (link) => {
+                    links.push(link.trim());
+                    return '';
+                });
+                return rest.replace('</body>', `${links.map((l) => `  ${l}\n`).join('')}  </body>`);
+            },
+        },
+        // `vite preview` (production, see deploy-prod.sh) answers every file with "no-cache". The bundle
+        // has a hash in its name and the loader scenes rarely change, so let browsers keep them.
+        // If you edit a scene, rename the pragati-loader-2 folder.
+        configurePreviewServer(server) {
+            server.middlewares.use((req, res, next) => {
+                if (/^\/(assets|pragati-loader-2)\//.test(req.url ?? '')) {
+                    const writeHead = res.writeHead;
+                    res.writeHead = function (this: typeof res, ...args: unknown[]) {
+                        const headers = args[args.length - 1];
+                        const type = String((headers as Record<string, string>)?.['Content-Type'] ?? res.getHeader('Content-Type') ?? '');
+                        // a missing file falls back to index.html: never let that be cached
+                        if ((args[0] === 200 || args[0] === 304) && !type.includes('text/html')) {
+                            const value = 'public, max-age=31536000, immutable';
+                            if (headers && typeof headers === 'object') (headers as Record<string, string>)['Cache-Control'] = value;
+                            else res.setHeader('Cache-Control', value);
+                        }
+                        return (writeHead as (...a: unknown[]) => typeof res).apply(this, args);
+                    } as typeof res.writeHead;
+                }
+                next();
+            });
+        },
+    };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
     // Root base for both dev and prod — no /dev/ nginx-prefix special-casing.
@@ -40,7 +87,7 @@ export default defineConfig(() => ({
         // literal (what src/lib/leaderboard.ts's JSON.parse expects).
         __GIT_LEADERBOARD__: JSON.stringify(JSON.stringify(GIT_LEADERBOARD)),
     },
-    plugins: [react(), creditBannerPlugin()],
+    plugins: [react(), creditBannerPlugin(), loaderFirstPlugin()],
     server: {
         port: 8081,
         host: '0.0.0.0',

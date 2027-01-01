@@ -3,6 +3,42 @@ import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { CrispOrb } from '@/components/ui/crisp-orb';
 
+/**
+ * Which loading animation to show.
+ *   'crazy'   - the animated PRAGATI logo, 11 scenes (index.html, public/pragati-loader)   [default]
+ *   'classic' - the previous glowing orb + letter-by-letter PRAGATI word
+ *
+ * Revert to the classic one without a code change, any of:
+ *   - in a build:   VITE_LOADER_STYLE=classic   (.env)
+ *   - in a browser: localStorage.setItem('pragati-loader-style', 'classic')  (then reload)
+ *                   localStorage.removeItem('pragati-loader-style') to go back to the default
+ * Or change DEFAULT_LOADER_STYLE below.
+ */
+type LoaderStyle = 'crazy' | 'classic';
+const DEFAULT_LOADER_STYLE: LoaderStyle = 'crazy';
+const LOADER_STYLE_KEY = 'pragati-loader-style';
+
+declare global {
+    interface Window {
+        /**
+         * The animated PRAGATI loading screen. Defined inline in index.html so it can draw before this
+         * bundle has loaded. show() and hide() are counted, so every show() needs its own hide().
+         */
+        pragatiLoader?: { visibleSince: () => number; show: () => void; hide: () => void };
+    }
+}
+
+const getLoaderStyle = (): LoaderStyle => {
+    let chosen: string | null | undefined;
+    try {
+        chosen = localStorage.getItem(LOADER_STYLE_KEY);
+    } catch {
+        /* storage blocked: fall through to the build setting */
+    }
+    chosen = chosen || import.meta.env.VITE_LOADER_STYLE;
+    return chosen === 'classic' || chosen === 'crazy' ? chosen : DEFAULT_LOADER_STYLE;
+};
+
 const DEFAULT_DELAY = 650;
 const DEFAULT_MIN_DURATION = 3000;
 
@@ -136,16 +172,20 @@ export const GlobalLoaderHost: React.FC = () => {
 
     const [showLoader, setShowLoader] = useState(false);
     const shownAtRef = useRef<number | null>(null);
+    // Read once per mount so the animation can't change in the middle of a load.
+    const [loaderStyle] = useState<LoaderStyle>(getLoaderStyle);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout> | undefined;
 
         if (isLoading) {
-            // Only show loader after delay - prevents flash on quick loads
+            // Still up from the first page load: carry straight on, and count the time already shown
+            const alreadyUpSince = loaderStyle === 'crazy' ? window.pragatiLoader?.visibleSince() : 0;
+            // Otherwise only show loader after delay - prevents flash on quick loads
             timer = setTimeout(() => {
-                shownAtRef.current = Date.now();
+                shownAtRef.current ??= alreadyUpSince || Date.now();
                 setShowLoader(true);
-            }, delay);
+            }, alreadyUpSince ? 0 : delay);
         } else if (shownAtRef.current !== null) {
             // Loading finished: keep the loader up until it has been visible for minDuration
             const remaining = minDurationRef.current - (Date.now() - shownAtRef.current);
@@ -158,9 +198,17 @@ export const GlobalLoaderHost: React.FC = () => {
         return () => {
             if (timer) clearTimeout(timer);
         };
-    }, [isLoading, delay]);
+    }, [isLoading, delay, loaderStyle]);
 
-    if (!showLoader) return null;
+    const showAnimated = showLoader && loaderStyle === 'crazy';
+    useEffect(() => {
+        const loader = window.pragatiLoader;
+        if (!showAnimated || !loader) return;
+        loader.show();
+        return () => loader.hide();
+    }, [showAnimated]);
+
+    if (!showLoader || loaderStyle === 'crazy') return null;
 
     return createPortal(
         <div

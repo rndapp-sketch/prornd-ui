@@ -1,0 +1,57 @@
+/* The lamps are lit one after another, --wait seconds apart, burn for about 13 seconds and are lit afresh.
+   The flame, its halo and the light on the ground share the 16s round of their lamp. */
+.fs-diwali-flame, .fs-diwali-halo, .fs-diwali-pool { animation: fs-diwali-flame 16s linear var(--wait) infinite backwards; }
+/* 1em is the height of the lamp */
+.fs-diwali-halo { position: absolute; width: 4em; height: 4em; margin: 0 0 -2em -2em; animation-name: fs-diwali-halo; }
+.fs-diwali-pool { position: absolute; width: 2.8em; height: 0.8em; margin: 0 0 -0.4em -1.4em; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 214, 120, 0.75), rgba(251, 146, 60, 0.35) 45%, rgba(251, 146, 60, 0)); animation-name: fs-diwali-pool; }
+.fs-diwali-breath { width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 240, 180, 1), rgba(255, 200, 90, 0.62) 20%, rgba(255, 150, 50, 0.3) 46%, rgba(255, 125, 30, 0.09) 74%, rgba(255, 120, 30, 0)); animation: fs-diwali-breath 1.9s ease-in-out infinite alternate; }
+
+@keyframes fs-diwali-flame { 0% { opacity: 0; transform: scale(0.1); } 2.5% { opacity: 1; transform: scale(1.3); } 5%, 86% { opacity: 1; transform: scale(1); } 93%, 100% { opacity: 0; transform: scale(0.2); } }
+@keyframes fs-diwali-halo { 0% { opacity: 0; transform: scale(0.3); } 3.5% { opacity: 1; transform: scale(1.12); } 7%, 86% { opacity: 1; transform: scale(1); } 94%, 100% { opacity: 0; transform: scale(0.6); } }
+@keyframes fs-diwali-pool { 0% { opacity: 0; } 4%, 86% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes fs-diwali-breath { from { opacity: 0.72; transform: scale(0.92); } to { opacity: 1; transform: scale(1.08); } }
+
+/* evening light behind the login page's row of lamps, and the light of the lamp in the boy's hands */
+.fs-diwali-dusk { position: absolute; inset: 0; background: linear-gradient(to top, rgba(46, 16, 101, 0.94), rgba(64, 18, 98, 0.8) 40%, rgba(76, 24, 104, 0.42) 72%, rgba(88, 28, 110, 0)); }
+.fs-diwali-glow { position: absolute; width: 112cqh; height: 112cqh; margin: 0 0 -56cqh -56cqh; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 226, 140, 0.85), rgba(255, 180, 70, 0.45) 35%, rgba(255, 140, 40, 0.14) 68%, rgba(255, 140, 40, 0)); animation: fs-diwali-breath 1.6s ease-in-out -0.5s infinite alternate; }
+
+/* sparkler: three sets of rays flash in turn, and sparks fly off the tip */
+.fs-diwali-rays { animation: fs-diwali-rays 0.45s linear infinite; }
+.fs-diwali-spark { opacity: 0; animation: fs-diwali-spark 0.9s ease-out infinite; }
+@keyframes fs-diwali-rays { 0%, 100% { opacity: 0.25; transform: scale(0.7); } 40% { opacity: 1; transform: scale(1.05); } }
+@keyframes fs-diwali-spark { 0% { opacity: 0; transform: translate(0, 0) scale(1); } 12% { opacity: 1; } 65% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.3); } }
+
+/* the flowerpot cracker: every spark climbs, spreads and falls back a little */
+.fs-diwali-drop { opacity: 0; animation: fs-diwali-drop 1.3s infinite; }
+@keyframes fs-diwali-drop {
+  0% { opacity: 1; transform: translate(0, 0); animation-timing-function: cubic-bezier(0.15, 0.6, 0.5, 1); }
+  60% { opacity: 1; transform: translate(calc(var(--dx) * 0.62), var(--up)); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  100% { opacity: 0; transform: translate(var(--dx), calc(var(--up) * 0.45)); }
+}
+
+/* The dance step: one foot stays under the body while the other is put out to the side, in turn. (Person's own
+   step brings the legs together so far that they look like one.) The first rule is the left leg, which
+   comes after the plaits if there are any; the second is the right leg. */
+.fs-diwali-dance .fest-bob { --lift: -1px !important; }
+.fs-diwali-dance .fest-bob > .fest-swing:first-of-type, .fs-diwali-dance .fest-bob > g[stroke-dasharray] + .fest-swing { --a: 2deg !important; --b: 15deg !important; }
+.fs-diwali-dance .fest-bob > .fest-swing:first-of-type + .fest-swing, .fs-diwali-dance .fest-bob > g[stroke-dasharray] + .fest-swing + .fest-swing { --a: -15deg !important; --b: -2deg !important; }
+
+/* where the first two children stand; a phone has room for them and every second lamp only */
+.fs-diwali-card .fs-diwali-girl { --x: 19.5cqw; }
+.fs-diwali-card .fs-diwali-boy { --x: 80.5cqw; }
+.fs-diwali-wide .fs-diwali-girl { --x: 11cqw; }
+.fs-diwali-wide .fs-diwali-boy { --x: 39.7cqw; }
+@container (max-aspect-ratio: 380/100) {
+  .fs-diwali-spare { display: none; }
+  .fs-diwali-wide .fs-diwali-girl { --x: 27cqw; }
+  .fs-diwali-wide .fs-diwali-boy { --x: 66cqw; }
+}
+
+/* small windows have room for every second lamp only */
+@container (max-width: 1000px) { .fs-diwali-second { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-diwali-flame, .fs-diwali-halo, .fs-diwali-pool, .fs-diwali-breath, .fs-diwali-rays, .fs-diwali-glow { animation: none; }
+  .fs-diwali-spark { animation: none; opacity: 1; transform: translate(calc(var(--dx) * 0.7), calc(var(--dy) * 0.7)); }
+  .fs-diwali-drop { animation: none; opacity: 1; transform: translate(calc(var(--dx) * 0.62), var(--up)); }
+}

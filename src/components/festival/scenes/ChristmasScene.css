@@ -1,0 +1,71 @@
+/* Santa walks at 45cqh a second and takes one step every half second, 22.5cqh long: exactly the reach of
+   his legs, so his boots never slide. Everything repeats inside --loop (whole multiples of 9s): one step
+   cycle is 1s, he takes a gift out of the sack and lets it go every 3s, a gift lies on the snow for 9s. */
+.fs-xmas-walk, .fs-xmas-turn { animation: fs-xmas-cross var(--loop) linear infinite; }
+.fs-xmas-turn { animation-name: fs-xmas-turn; }
+
+/* the width of the window decides how long one crossing takes; his speed stays the same */
+.fs-xmas-wide { --loop: 9s; --far: 325cqh; --rest: 38cqh; --n1: 1; --n2: 1; --n3: 1; }
+@container (min-aspect-ratio: 325/100) { .fs-xmas-wide { --loop: 18s; --far: 730cqh; --rest: 253cqh; --n1: 0; } }
+@container (min-aspect-ratio: 730/100) { .fs-xmas-wide { --loop: 27s; --far: 1135cqh; --rest: 388cqh; --n2: 0; } }
+@container (min-aspect-ratio: 1135/100) { .fs-xmas-wide { --loop: 36s; --far: 1540cqh; --n3: 0; } }
+/* a phone has room for fewer trees */
+@container (max-aspect-ratio: 380/100) { .fs-xmas-spare { display: none; } .fs-xmas-snowman { --x: 58cqw; } }
+/* on the card he comes in from the right, turns round and goes back */
+.fs-xmas-card { --loop: 18s; --n1: 0; --n2: 1; --n3: 1; }
+
+@keyframes fs-xmas-cross { from { transform: translateX(-80cqh); } to { transform: translateX(var(--far)); } }
+@keyframes fs-xmas-turn {
+  0% { transform: translateX(2cqh) scaleX(-1); }
+  47.222% { transform: translateX(-380.5cqh) scaleX(-1); animation-timing-function: ease-in; }
+  48.32% { transform: translateX(-380.5cqh) scaleX(-0.35); }
+  48.34% { transform: translateX(-380.5cqh) scaleX(0.35); animation-timing-function: ease-out; }
+  49.444% { transform: translateX(-380.5cqh) scaleX(1); }
+  96.667%, 100% { transform: translateX(2cqh) scaleX(1); }
+}
+
+/* walking: the foot on the ground travels back evenly, the other knee bends and comes forward */
+.fs-xmas-thigh { animation: fs-xmas-thigh 1s linear infinite; }
+.fs-xmas-shin { animation: fs-xmas-shin 1s linear infinite; }
+.fs-xmas-boot { animation: fs-xmas-boot 1s linear infinite; }
+.fs-xmas-body { animation: fs-xmas-body 0.5s infinite; }
+@keyframes fs-xmas-thigh { 0% { transform: rotate(-30deg); } 50% { transform: rotate(30deg); animation-timing-function: ease-in-out; } 84% { transform: rotate(-36deg); } 100% { transform: rotate(-30deg); } }
+@keyframes fs-xmas-shin { 0%, 48% { transform: rotate(0deg); animation-timing-function: ease-out; } 68% { transform: rotate(62deg); animation-timing-function: ease-in-out; } 96%, 100% { transform: rotate(0deg); } }
+@keyframes fs-xmas-boot { 0% { transform: rotate(30deg); } 50% { transform: rotate(-30deg); } 68% { transform: rotate(-12deg); } 90% { transform: rotate(16deg); } 100% { transform: rotate(30deg); } }
+@keyframes fs-xmas-body { 0%, 100% { transform: translateY(4px); animation-timing-function: cubic-bezier(0.33, 0.67, 0.67, 1); } 50% { transform: translateY(0); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0.33); } }
+
+/* the near arm: two swings, then up to the sack and down again; it lets go at 100% */
+.fs-xmas-arm { animation: fs-xmas-arm 3s ease-in-out -2s infinite; }
+.fs-xmas-held { opacity: 0; animation: fs-xmas-held 9s linear infinite; }
+@keyframes fs-xmas-arm {
+  0% { transform: rotate(60deg); animation-timing-function: ease-out; }
+  16.7% { transform: rotate(-26deg); }
+  33.3% { transform: rotate(26deg); }
+  50% { transform: rotate(-22deg); }
+  72%, 79% { transform: rotate(116deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.7); }
+  100% { transform: rotate(60deg); }
+}
+@keyframes fs-xmas-held { 0%, 91% { opacity: 0; transform: scale(0.3); } 91.5% { opacity: 1; } 94%, 100% { opacity: 1; transform: scale(1); } }
+
+/* a gift: shown only in the first 9 seconds after it was let go, in which it falls, bounces, lies and fades */
+.fs-xmas-window { position: absolute; bottom: 3cqh; width: 21.6cqh; height: 21.6cqh; margin-left: -10.8cqh; animation: fs-xmas-window var(--loop) step-end infinite; animation-delay: calc(var(--at) - var(--loop) * 4); }
+.fs-xmas-gift, .fs-xmas-mark { animation: fs-xmas-gift 9s linear infinite; animation-delay: calc(var(--at) - var(--loop) * 4); }
+.fs-xmas-mark { position: absolute; left: 4%; bottom: -3%; width: 92%; height: 16%; border-radius: 50%; background: #1e3a5f; opacity: 0; animation-name: fs-xmas-mark; }
+@keyframes fs-xmas-window { 0% { opacity: 1; } 25% { opacity: var(--n3); } 33.333% { opacity: var(--n2); } 50%, 100% { opacity: var(--n1); } }
+@keyframes fs-xmas-gift {
+  0% { opacity: 1; transform: translate(8cqh, -23.1cqh) rotate(60deg) scale(1); animation-timing-function: cubic-bezier(0.45, 0.1, 0.9, 0.65); }
+  5% { opacity: 1; transform: translate(2.4cqh, 0.6cqh) rotate(4deg) scale(1.08, 0.88); animation-timing-function: cubic-bezier(0.1, 0.4, 0.6, 1); }
+  7.6% { opacity: 1; transform: translate(1.2cqh, -7cqh) rotate(-7deg) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 0.9, 0.6); }
+  10.2% { opacity: 1; transform: translate(0, 0.4cqh) rotate(0deg) scale(1.05, 0.94); }
+  11.6%, 86% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+  95%, 100% { opacity: 0; transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+@keyframes fs-xmas-mark { 0%, 2% { opacity: 0; } 5% { opacity: 0.2; } 7.6% { opacity: 0.1; } 10.2%, 86% { opacity: 0.2; } 95%, 100% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-xmas-walk, .fs-xmas-turn, .fs-xmas-thigh, .fs-xmas-shin, .fs-xmas-boot, .fs-xmas-body, .fs-xmas-arm, .fs-xmas-held, .fs-xmas-window, .fs-xmas-gift, .fs-xmas-mark { animation: none; }
+  .fs-xmas-walk { transform: translateX(var(--rest)); }
+  .fs-xmas-turn { transform: translateX(-181cqh) scaleX(1); }
+  .fs-xmas-arm { transform: rotate(28deg); }
+  .fs-xmas-mark { opacity: 0.2; }
+}

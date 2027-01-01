@@ -119,6 +119,8 @@ export function generateLoanRequestHtml(
     fundBreakupRows: any[] = [],
     activityEl: HTMLElement | null = null,
 ): string {
+    const applicantName = resolvedApplicantName || data.applicant_name || data.owner || "";
+
     // Date formatting
     const creation = data.creation
         ? new Date(data.creation).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
@@ -145,6 +147,19 @@ export function generateLoanRequestHtml(
         </table>`;
     }
 
+    // A Co-PI's loan: who approved it for the project and, for a PDF loan, whose PDF it is from
+    const appliedAsRow = data.applied_as === "Co-PI"
+        ? `<tr>
+                <td class="label">Applied As</td>
+                <td>Co-PI</td>
+                <td class="label">Project PI</td>
+                <td>${data.project_pi_name || data.project_pi || "-"}</td>
+            </tr>`
+        : "";
+    const lender = data.lender_employee_id
+        ? `<br>Lender: ${applicantName} (Employee ID ${data.lender_employee_id})`
+        : "";
+
     // Comments section
     const commentsSection = data.comments_if_any
         ? `<div class="section-title">Comments</div><div class="remarks">${data.comments_if_any}</div>`
@@ -152,7 +167,6 @@ export function generateLoanRequestHtml(
 
     const { html: activityHtml, count: activityCount } = buildActivityLog(activityEl);
     const fundBreakupHtml = buildFundBreakupTable(fundBreakupRows);
-    const applicantName = resolvedApplicantName || data.applicant_name || data.owner || "";
 
     const currentTime = new Date().toLocaleString("en-IN", {
         day: "2-digit", month: "short", year: "numeric",
@@ -170,8 +184,9 @@ export function generateLoanRequestHtml(
         .replace("{{PROJECT_TITLE}}",          resolvedProjectTitle || data.project_title || data.project_name || "-")
         .replace(/\{\{PROJECT_NUMBER\}\}/g,    data.project_number || "-")
         .replace("{{SELF_OTHER}}",             data.self_other || "-")
+        .replace("{{APPLIED_AS_ROW}}",         appliedAsRow)
         .replace("{{LOAN_FOR_SECTION}}",       loanForSection)
-        .replace("{{LOAN_ACCOUNT_TYPE}}",      data.loan_account_type || "-")
+        .replace("{{LOAN_ACCOUNT_TYPE}}",      (data.loan_account_type || "-") + lender)
         .replace("{{LOAN_AMOUNT}}",            fmtRupee(data.loan_amount))
         .replace("{{AMOUNT_IN_WORDS}}",        computeAmountInWords(data.loan_amount))
         .replace("{{FUND_BREAKUP_TABLE}}",     fundBreakupHtml)

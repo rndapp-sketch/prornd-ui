@@ -53,6 +53,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { GlobalLoader } from "@/components/ui/global-loader";
+import { FestivalAccent, FestivalAvatarDecor } from "@/components/festival/FestivalDecor";
 import { useSWRConfig } from "swr";
 import { useUserRoles } from "./UserRole";
 import { selectionCommitteeReportAPI } from "@/services/apiService";
@@ -869,7 +870,7 @@ export function AppSidebar() {
             >
                 {/* Header / Branding */}
                 <SidebarHeader className="relative gap-0 p-0 h-[55px] box-border justify-center overflow-hidden border-b border-[var(--psd-border)] bg-[var(--psd-surface)]/60 backdrop-blur-sm">
-                    <div aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-[linear-gradient(to_right,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)]" />
+                    <FestivalAccent className="absolute inset-x-0 top-0 h-[3px]" base="bg-[linear-gradient(to_right,#6842D9,#4775E8,#0DA875,#F59E0B,#F47721)]" />
                     <div className={cn(
                         "flex items-center transition-all duration-200",
                         expanded ? "px-[18px] gap-3 h-full" : "justify-center px-0 h-full",
@@ -1095,12 +1096,13 @@ export function AppSidebar() {
                                         : "justify-center",
                                 )}
                             >
-                                <div className="flex items-center justify-center flex-shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white font-bold text-[14px] shadow-sm">
+                                <div className="relative flex items-center justify-center flex-shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-[#6842D9] to-[#4775E8] text-white font-bold text-[14px] shadow-sm">
                                     {userDoc?.user_image ? (
                                         <img src={frappeUrl(userDoc.user_image)} alt="Profile" className="w-full h-full rounded-full object-cover" />
                                     ) : (
                                         userDoc?.full_name?.charAt(0).toUpperCase() || "U"
                                     )}
+                                    <FestivalAvatarDecor />
                                 </div>
                                 {expanded && (
                                     <>
