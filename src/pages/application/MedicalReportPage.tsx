@@ -324,8 +324,8 @@ const MedicalReportPage: React.FC = () => {
                         <tbody>
                             <tr>
                                 <td style={{ verticalAlign: 'top' }}>
-                                    <div>श्री दिपोन लाल बैश्य</div>
-                                    <div style={{ fontWeight: 'bold' }}>Mr. Dipon Lal Baishya</div>
+                                    <div>श्री मानस ज्योति पाठक</div>
+                                    <div style={{ fontWeight: 'bold' }}>Mr. Manash Jyoti Pathak</div>
                                     <div style={{ marginTop: '8px' }}>अनुभाग प्रमुख(अनुसंधान एवं विकास प्रकोष्ठ))</div>
                                     <div style={{ fontWeight: 'bold' }}>HoS, Research and Development Cell(R&amp;D)</div>
                                 </td>

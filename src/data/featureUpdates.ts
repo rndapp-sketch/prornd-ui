@@ -32,6 +32,19 @@ export interface FeatureUpdate {
 
 export const featureUpdates: FeatureUpdate[] = [
     {
+        id: "medical-report-hos-name",
+        title: "New HoS R&D Name on the Medical Examination Letter",
+        date: "2027-01-01",
+        time: "15:27",
+        status: "live",
+        accent: "teal",
+        tags: ["Medical Report", "For R&D Staff"],
+        summary: "The medical examination request letter now carries the name of Mr. Manash Jyoti Pathak as Head of Section, R&D.",
+        highlights: [
+            "The name is updated in both Hindi and English at the top of the letter, on screen and in print",
+        ],
+    },
+    {
         id: "festival-decorations",
         title: "PRAGATI Dresses Up for Festivals",
         date: "2026-12-30",
