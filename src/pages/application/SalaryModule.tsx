@@ -471,6 +471,8 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
     const [desigFilter, setDesigFilter] = useState<string>("All");
     const [projectFilter, setProjectFilter] = useState<string>("All");
     const [convertedOnly, setConvertedOnly] = useState(false);
+    // Legend group picked by clicking a badge: only staff on that colour + title
+    const [highlightGroup, setHighlightGroup] = useState<string | null>(null);
     const [schemeFilter, setSchemeFilter] = useState<string>("All");
     // Primary staff-type tab — Research vs Consultancy staff are shown in entirely separate tabs
     // rather than an optional filter, so the two payrolls can never bleed into each other.
@@ -1654,7 +1656,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
             list = list.filter(r => r.project_no === projectFilter);
         }
         if (convertedOnly) {
-            list = list.filter(r => highlightOf(r.project_no));
+            // A project can be listed under more than one group, so match on the group's own project list.
+            const group = highlightGroup ? highlightLegend.find(e => `${e.color}|${e.title}` === highlightGroup) : undefined;
+            list = list.filter(r => group ? group.projects.has(normalizeProjectNo(r.project_no)) : highlightOf(r.project_no));
         }
         if (schemeFilter !== "All") {
             list = list.filter(r => {
@@ -1729,7 +1733,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
         // column header is clicked, that sort applies to every row.
         if (!highlightOn || sortKey !== "department") return sorted;
         return [...sorted.filter(r => highlightOf(r.project_no)), ...sorted.filter(r => !highlightOf(r.project_no))];
-    }, [records, search, deptFilter, desigFilter, projectFilter, convertedOnly, schemeFilter, staffTypeTab, projectTypeMap, schemeMap, sortKey, sortDir, selectedMonth, selectedYear, departmentLabels, resignedMap, periodExpiredIds, processedEmployees, payRecords, isPayableResigned, workingDaysOf, highlightOf, highlightOn, schemeNumberMap, tenureSummaryMap, gapFor, getRowInputs, proRataBasicOf, proRataHraOf]);
+    }, [records, search, deptFilter, desigFilter, projectFilter, convertedOnly, highlightGroup, highlightLegend, schemeFilter, staffTypeTab, projectTypeMap, schemeMap, sortKey, sortDir, selectedMonth, selectedYear, departmentLabels, resignedMap, periodExpiredIds, processedEmployees, payRecords, isPayableResigned, workingDaysOf, highlightOf, highlightOn, schemeNumberMap, tenureSummaryMap, gapFor, getRowInputs, proRataBasicOf, proRataHraOf]);
 
     // Staff active in the selected period, before any type/search/dept/etc. filtering —
     // used to decide whether to show the toolbar/table at all (a "no search results" state
@@ -2752,7 +2756,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                 return (
                                     <button
                                         type="button"
-                                        onClick={() => setConvertedOnly(v => !v)}
+                                        onClick={() => { setConvertedOnly(v => !v); setHighlightGroup(null); }}
                                         title="Staff on highlighted projects (set under Tools → Research Highlights)"
                                         className={cn(
                                             "inline-flex h-8 shrink-0 items-center gap-2 rounded-lg border px-3 text-[12px] font-bold transition-all",
@@ -2788,12 +2792,22 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                     {highlightLegend.length === 0 ? (
                                         <span className="text-[12px] text-zinc-500">No highlights set. Add them under Tools → Research Highlights.</span>
                                     ) : highlightLegend.map(e => (
-                                        <span key={`${e.color}|${e.title}`} className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2.5 py-1 text-[12px]">
+                                        <button
+                                            type="button"
+                                            key={`${e.color}|${e.title}`}
+                                            onClick={() => setHighlightGroup(g => g === `${e.color}|${e.title}` ? null : `${e.color}|${e.title}`)}
+                                            title={highlightGroup === `${e.color}|${e.title}` ? "Click to show all highlighted staff" : "Click to show only this group"}
+                                            className={cn(
+                                                "inline-flex items-center gap-2 rounded-lg border bg-white dark:bg-zinc-800 px-2.5 py-1 text-[12px] transition-all hover:border-zinc-400",
+                                                highlightGroup === `${e.color}|${e.title}` ? "border-zinc-800 ring-2 ring-zinc-800/30 dark:border-zinc-100 dark:ring-zinc-100/30" : "border-zinc-200 dark:border-zinc-700",
+                                                highlightGroup && highlightGroup !== `${e.color}|${e.title}` && "opacity-50",
+                                            )}
+                                        >
                                             <span className="h-3.5 w-3.5 shrink-0 rounded border border-black/10" style={{ backgroundColor: e.color }} />
                                             <span className="font-bold text-zinc-800 dark:text-zinc-100">{e.title}</span>
                                             <span className="font-mono text-[10px] uppercase text-zinc-500">{e.color}</span>
                                             <span className="rounded-full bg-zinc-100 dark:bg-zinc-700 px-1.5 text-[10px] font-bold text-zinc-600 dark:text-zinc-300" title="Staff on these projects">{e.staff}</span>
-                                        </span>
+                                        </button>
                                     ))}
                                 </div>
                             )}
@@ -2816,7 +2830,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ fullPage = false }) => {
                                 if (activeCount === 0) return null;
                                 return (
                                     <button
-                                        onClick={() => { setSearch(""); setDeptFilter("All"); setDesigFilter("All"); setProjectFilter("All"); setSchemeFilter("All"); setConvertedOnly(false); }}
+                                        onClick={() => { setSearch(""); setDeptFilter("All"); setDesigFilter("All"); setProjectFilter("All"); setSchemeFilter("All"); setConvertedOnly(false); setHighlightGroup(null); }}
                                         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 text-[12px] font-bold text-red-700 transition-all hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-400 dark:hover:bg-red-950/30"
                                     >
                                         <X className="h-3.5 w-3.5" />

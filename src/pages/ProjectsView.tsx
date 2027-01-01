@@ -918,6 +918,44 @@ export function ProjectsView({ initialTab }: ProjectsViewProps) {
     return result;
   };
 
+  // --- Delete gate: a project can only be deleted by its owner if it has NO Fund
+  // Sanction and NO Fund Received linked to it at all (any workflow_state, not just
+  // "Sanction Approved") ---
+  const { data: allSanctionsAny } = useFrappeGetDocList("Fund Sanction", {
+    fields: ["refnum_prj_num"],
+    limit: 2000,
+  });
+  const anySanctionProjectsSet = React.useMemo(() => {
+    const s = new Set<string>();
+    (allSanctionsAny ?? []).forEach((doc: any) => {
+      if (doc.refnum_prj_num) s.add(doc.refnum_prj_num);
+    });
+    return s;
+  }, [allSanctionsAny]);
+
+  // Fund Received.prjreg_title stores the Project Registration name (p.name), same
+  // convention as Fund Sanction.refnum_prj_num
+  const { data: allFundReceived } = useFrappeGetDocList("Fund Received", {
+    fields: ["prjreg_title"],
+    limit: 2000,
+  });
+  const fundReceivedProjectsSet = React.useMemo(() => {
+    const s = new Set<string>();
+    (allFundReceived ?? []).forEach((doc: any) => {
+      if (doc.prjreg_title) s.add(doc.prjreg_title);
+    });
+    return s;
+  }, [allFundReceived]);
+
+  // "Endorsement Approved" itself is excluded regardless of funds, but later states
+  // like "Approved" (whether Sanction Approved or still Pending Sanction) are fine to
+  // delete as long as no Fund Sanction/Fund Received is actually linked yet
+  const canDeleteProject = (p: any) =>
+    p.owner === currentUser &&
+    p.workflow_state !== "Endorsement Approved" &&
+    !anySanctionProjectsSet.has(p.name) &&
+    !fundReceivedProjectsSet.has(p.name);
+
   // An overhead fund (PDF / DPF / IDF / SWF / STWF) is credited automatically when a
   // consultancy deposit slip distributes the institute share — it is never sanctioned,
   // and the Sanction tab and journey are hidden for it everywhere else. So the sanction
@@ -1352,21 +1390,20 @@ export function ProjectsView({ initialTab }: ProjectsViewProps) {
                         </TableCell>
                         <TableCell className="px-3 py-2 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1">
-                            {p.workflow_state === "Draft" &&
-                              p.owner === currentUser && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 w-7 p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setConfirmDeleteProject(p);
-                                  }}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                  <span className="sr-only">Delete</span>
-                                </Button>
-                              )}
+                            {canDeleteProject(p) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteProject(p);
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                                <span className="sr-only">Delete</span>
+                              </Button>
+                            )}
                             {p.workflow_state === "Endorsement Approved" ? (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
@@ -1604,7 +1641,7 @@ export function ProjectsView({ initialTab }: ProjectsViewProps) {
               <Trash2 className="h-5 w-5 text-rose-500 mt-0.5 shrink-0" />
               <div>
                 <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                  Delete Draft Project
+                  Delete Project
                 </h2>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
                   Are you sure you want to delete{" "}
